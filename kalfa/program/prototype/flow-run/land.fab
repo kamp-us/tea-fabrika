@@ -1,21 +1,23 @@
 // land.fab: one ticket to a merged pull request
 from "/project/kamp-us/packs/fabrikalfa" use build, ci, review, deliver
-from "/users/ada/agents" use scout
 
+// A run names two agents, one to build and one to review. review refuses to start with an agent that already builds.
 args --ticket build.ticket
-     --by review.by = @scout
+     --builder build.by
+     --reviewer review.by
 
 // NOT RULED: the spelling of this line. It mirrors the args line: the script's own input, then where it goes inside.
 // Fields fit by name, as on an edge. A mapping is written where the two ends differ: inputs fix builder.fix { notes: why }
 inputs fix builder.fix
 
-build --ticket $ticket as builder
+build --ticket $ticket --by $builder as builder
 ci as ci
-review --by $by as reviewer
+review --by $reviewer as reviewer
 deliver as merger
 
 @builder: pushed    -> @ci.check
 @builder: stuck     -> stopped!
+@reviewer: stuck    -> stopped!
 @ci: passed         -> @reviewer.check
 @ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
                        then -> stopped!

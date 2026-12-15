@@ -1,12 +1,14 @@
 // PROTOTYPE, throwaway, never merged. Fake `build`, `ci`, `review` and `deliver`: the declarations `land.fab` is checked
 // against, and handlers that emit whatever the scripted run says next. Each fake stands in for a program another
-// ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck`, `ci`
-// emits `passed { head }`, `failed { why }` or `canceled { account }`, `review` emits `approved { head }` or `changes { head, notes }`,
+// ticket designs. What each one emits is the list in the flow answer: `build` emits `pushed { head }` or `stuck { why }`, `ci`
+// emits `passed { head }`, `failed { why }` or `canceled { account }`, `review` emits `approved { head }`, `changes { head, notes }`
+// or `stuck { why }`, as https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536 settles,
 // `deliver` emits `landed { head }`, `failed { why }`, `replaced { head }` or `withdrawn { account }`, as
 // https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681 settles.
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
 import { Program, State, Tool } from "../../src/index.ts";
-import { declare, dieAt, F, program, type Runnable, say, type Values } from "./declare.ts";
+import { dollars } from "./data.ts";
+import { declare, dieAt, F, type HiddenArgs, program, type Runnable, say, spentAs, type Values } from "./declare.ts";
 
 // ── the scripted run ────────────────────────────────────────────────────────
 
@@ -35,20 +37,78 @@ const got = (as: string, input: string, fields: Values) => {
 /** One plan entry can hold several outcomes joined by `+`: the fake emits each, in order, in the one step. */
 const each = (outcome: string) => outcome.split("+");
 
+// ── the agents: sessions and turns ──────────────────────────────────────────
+
+/**
+ * The sessions open on each agent, as Agents (0066) keeps them: one per agent, per person, per room (0134), and the
+ * programs whose steps use it. A fake: the real step opens its session through Agents. Here `build` and `review` open
+ * theirs in their init, and the flow starts every step before any turn, so `review` sees what `build` opened.
+ */
+export class Agents extends Context.Service<Agents, { readonly sessions: Map<string, Set<string>> }>()("prototype/flow-run/Agents") {}
+export const agentsLayer = () => Layer.sync(Agents, () => Agents.of({ sessions: new Map() }));
+
+/** The harness each fake agent runs on. Codex reports no cost. */
+const harnessOf: Readonly<Record<string, "claude" | "codex">> = { forge: "claude", scout: "claude", loom: "codex" };
+
+const agentOf = (by: string) => by.replace(/^@/u, "");
+const roomOf = (listener: string | null) => (listener ?? "").split("/")[0]!;
+
+/** What an agent step reads of its args: its agent, and the hidden ones. */
+type Hidden = HiddenArgs & { readonly by: string };
+
+/** Opens the agent's session for this step's person in this room, or rejoins it. */
+const openSession = Effect.fn(function* (program: string, args: Hidden) {
+  const { sessions } = yield* Effect.service(Agents);
+  const key = `${agentOf(args.by)}'s session for ${args.$for ?? "nobody"} in ${roomOf(args.$listener)}`;
+  const users = sessions.get(key) ?? new Set<string>();
+  yield* say(`${args.$as.padEnd(9)}${users.has(program) ? "rejoins" : "opens"} ${key}`);
+  sessions.set(key, users.add(program));
+});
+
+/** The class names why a start was refused: a start that fails carries its error's class, never its words. */
+export class AgentAlreadyBuildsHere extends Error {
+  override readonly name = "AgentAlreadyBuildsHere";
+}
+
+/** How many turns each agent step has run: a turn's id is its step and this number. */
+const BuildTurns = State.make("build.turns", { schema: Schema.Finite, defaultValue: () => 0 });
+const ReviewTurns = State.make("review.turns", { schema: Schema.Finite, defaultValue: () => 0 });
+
+/** A turn that ends with no answer gives one of these stop reasons, and the step emits `stuck { why }`. */
+const STOPS = ["max_tokens", "refusal", "max_turn_requests", "unfit"];
+
+/**
+ * One agent turn: the plan says how it ended and may name its cost, `changes $1.30`. A turn with no cost named costs
+ * the step's usual amount, and a harness that reports none gives none, never zero. The turn ends: the step says so,
+ * tells the flow the cost, and only then emits what the turn answered. No step retries a turn by itself.
+ */
+const turn = Effect.fn(function* (turns: typeof BuildTurns | typeof ReviewTurns, usual: number, args: Hidden, words: (outcome: string) => string) {
+  const [entry, price] = (yield* Next(args.$as)).split(" $") as [string, string | undefined];
+  const number = (yield* turns) + 1;
+  yield* turns.set(number);
+  const agent = agentOf(args.by);
+  const cost = harnessOf[agent] === "codex" ? null : price === undefined ? usual : Number(price);
+  const answered = each(entry).map((outcome) => (STOPS.includes(outcome) ? `${outcome}, no answer` : words(outcome))).join(" + ");
+  yield* say(`${args.$as.padEnd(9)}${agent}'s turn ${number} ends: ${answered}, ${cost === null ? "cost not reported" : dollars(cost)}`);
+  yield* spentAs(args)(number, cost);
+  return each(entry);
+});
+
+
 // ── build ───────────────────────────────────────────────────────────────────
 
 export const Build = declare("build", {
-  args: { ticket: F.ticket },
+  args: { ticket: F.ticket, by: F.agent },
   inputs: { fix: { notes: F.text } },
-  events: { pushed: { head: F.commit }, stuck: {} },
+  events: { pushed: { head: F.commit }, stuck: { why: F.text } },
 });
 
 const Pushes = State.make("build.pushes", { schema: Schema.Finite, defaultValue: () => 0 });
 
-const work = Effect.fn(function* (as: string, emit: (event: any, fields: any) => Effect.Effect<void, never, any>) {
-  for (const outcome of each(yield* Next(as))) {
-    if (outcome === "stuck") {
-      yield* emit("stuck", {});
+const work = Effect.fn(function* (args: Hidden, emit: (event: any, fields: any) => Effect.Effect<void, never, any>) {
+  for (const outcome of yield* turn(BuildTurns, 2, args, () => "done")) {
+    if (STOPS.includes(outcome)) {
+      yield* emit("stuck", { why: outcome });
     } else {
       const pushes = (yield* Pushes) + 1;
       yield* Pushes.set(pushes);
@@ -57,16 +117,20 @@ const work = Effect.fn(function* (as: string, emit: (event: any, fields: any) =>
   }
 });
 
-export const build = program(Build, {
-  started: (_, { as, emit }) => work(as, emit),
-  // Two places a scripted run can make this step die: before it pushes, and after it pushed.
-  fix: (fields, { as, emit }) =>
-    got(as, "fix", fields).pipe(
-      Effect.andThen(dieAt(`${as}:fix`, "before it pushes", `${as}'s process dies here, in the middle of the fix (before it pushes)`)),
-      Effect.andThen(work(as, emit)),
-      Effect.andThen(dieAt(`${as}:fix`, "after it pushed", `${as}'s process dies here, in the middle of the fix (after it pushed)`)),
-    ),
-});
+export const build = program(
+  Build,
+  {
+    started: (_, { args, emit }) => work(args, emit),
+    // Two places a scripted run can make this step die: before it pushes, and after it pushed.
+    fix: (fields, { args, as, emit }) =>
+      got(as, "fix", fields).pipe(
+        Effect.andThen(dieAt(`${as}:fix`, "before it pushes", `${as}'s process dies here, in the middle of the fix (before it pushes)`)),
+        Effect.andThen(work(args, emit)),
+        Effect.andThen(dieAt(`${as}:fix`, "after it pushed", `${as}'s process dies here, in the middle of the fix (after it pushed)`)),
+      ),
+  },
+  (args) => openSession("build", args),
+);
 
 // ── ci ──────────────────────────────────────────────────────────────────────
 
@@ -94,18 +158,35 @@ export const ci = program(Ci, {
 export const Review = declare("review", {
   args: { by: F.agent },
   inputs: { check: { head: F.commit } },
-  events: { approved: { head: F.commit }, changes: { head: F.commit, notes: F.text } },
+  events: { approved: { head: F.commit }, changes: { head: F.commit, notes: F.text }, stuck: { why: F.text } },
 });
 
-export const review = program(Review, {
-  check: Effect.fn(function* (fields, { as, emit }) {
-    yield* got(as, "check", fields);
-    for (const outcome of each(yield* Next(as))) {
-      if (outcome === "changes") yield* emit("changes", { head: fields.head, notes: "rename the flag" });
-      else yield* emit("approved", { head: fields.head });
-    }
-  }),
+/** `review` refuses to start with an agent that already builds in that room for that person: it wrote the code. */
+const refuseItsBuilder = Effect.fn(function* (args: Hidden) {
+  const { sessions } = yield* Effect.service(Agents);
+  const agent = agentOf(args.by);
+  const room = roomOf(args.$listener);
+  if (sessions.get(`${agent}'s session for ${args.$for ?? "nobody"} in ${room}`)?.has("build") === true) {
+    yield* say(`${args.$as.padEnd(9)}refuses to start: ${agent} already builds in ${room} for ${args.$for}, and a reviewer must be an agent that wrote none of the code`);
+    return yield* Effect.fail(new AgentAlreadyBuildsHere());
+  }
+  yield* openSession("review", args);
 });
+
+export const review = program(
+  Review,
+  {
+    check: Effect.fn(function* (fields, { args, as, emit }) {
+      yield* got(as, "check", fields);
+      for (const outcome of yield* turn(ReviewTurns, 1, args, (one) => (one === "changes" ? "changes" : "approved"))) {
+        if (STOPS.includes(outcome)) yield* emit("stuck", { why: outcome });
+        else if (outcome === "changes") yield* emit("changes", { head: fields.head, notes: "rename the flag" });
+        else yield* emit("approved", { head: fields.head });
+      }
+    }),
+  },
+  (args) => refuseItsBuilder(args),
+);
 
 // ── deliver ──────────────────────────────────────────────────────────────────
 

@@ -6,7 +6,7 @@ import { Journal, Process } from "../../src/index.ts";
 import { SupervisorMemory } from "../../src/SupervisorMemory.ts";
 import { check, type Declarations, errors, type Sender, warnings, worstCase, worstCaseBySearch } from "./data.ts";
 import { Heard, resetFaults, Started, say, Typed, trace } from "./declare.ts";
-import { Build, build, Ci, ci, Deliver, deliver, planLayer, Review, restarted, review } from "./fakes.ts";
+import { agentsLayer, Build, build, Ci, ci, Deliver, deliver, planLayer, Review, restarted, review } from "./fakes.ts";
 import { AddEdge, AddStep, declarationsOf, makeFlow, type Registry, scriptDeclaration } from "./flow.ts";
 import { ParseError, parse, resolve } from "./parse.ts";
 
@@ -27,6 +27,11 @@ const registry: Registry = {
 const flow = makeFlow(registry);
 
 const ROOM = "land-7";
+/** The room's budget setting, in dollars. PICK: its first value would come from what hand runs have cost. */
+const ROOM_BUDGET = 50;
+/** A run names two agents: forge builds and scout reviews. */
+const LAND = "land --ticket 7 --builder forge --reviewer scout as t7";
+const LAND_ARGS = { ticket: "7", builder: "forge", reviewer: "scout" };
 let sends = 0;
 const id = () => `app-${++sends}`;
 
@@ -72,7 +77,7 @@ const read = (line: string, by: Sender): Read => {
     if (step === undefined) return { _tag: "send", to: ROOM, message: AddEdge.make({ edge: script.edges[0], line }), notes: [] };
     const text = registry.scripts[step.program];
     if (text === undefined && registry.declarations[step.program] === undefined) return { _tag: "refused", why: `no program ${step.program}` };
-    if (text === undefined) return { _tag: "send", to: ROOM, message: AddStep.make({ step, line }), notes: [] };
+    if (text === undefined) return { _tag: "send", to: ROOM, message: AddStep.make({ step, line, by: by.name }), notes: [] };
     // `land --ticket 7 as t7` is short for `flow land.fab --ticket 7 as t7`: the file is read and checked whole.
     const data = resolve(parse(text), step.args, registry.declarations);
     const found = check(data, declarationsOf(registry, data), { file: true });
@@ -82,7 +87,7 @@ const read = (line: string, by: Sender): Read => {
     const parts = worst.parts.map((part) => `${part.times} ${part.edge.from}:${part.edge.event}`).join(" + ");
     // A warning is shown and the script still starts.
     const warned = warnings(found).map((one) => `warning, ${one.code}: ${one.message}`);
-    return { _tag: "send", to: ROOM, message: AddStep.make({ step, line }), notes: [...warned, `worst case: ${worst.total} sends through capped edges (${parts})`] };
+    return { _tag: "send", to: ROOM, message: AddStep.make({ step, line, by: by.name }), notes: [...warned, `worst case: ${worst.total} sends through capped edges (${parts})`] };
   } catch (error) {
     if (error instanceof ParseError) return { _tag: "refused", why: error.message };
     throw error;
@@ -148,6 +153,7 @@ const scenario = (
   plan: Readonly<Record<string, ReadonlyArray<string>>>,
   body: (tools: Tools) => Effect.Effect<void, any, any>,
   faultPlan: Readonly<Record<string, number>> = {},
+  budget: number = ROOM_BUDGET,
 ) => ({
   key,
   run: Effect.gen(function* () {
@@ -156,22 +162,22 @@ const scenario = (
     const process = yield* Process;
     // The room's flow: the same program, started with no lines. It hears its steps, here only `t7`.
     yield* process.startChild(
-      { name: Process.Name.make(ROOM), program: flow, args: { self: ROOM, data: { steps: [], edges: [] }, $as: ROOM, $listener: null } } as any,
+      { name: Process.Name.make(ROOM), program: flow, args: { self: ROOM, data: { steps: [], edges: [], budget }, $as: ROOM, $listener: null, $for: null } } as any,
       { id: id() },
     );
     yield* process.send(Process.Name.make(ROOM), Started.make({}), { id: id() });
     yield* body({ exec, settle, process });
     yield* settle;
     console.log(`\n══ ${title}`);
-    console.log(`   the fakes play: ${JSON.stringify(plan)}${Object.keys(faultPlan).length === 0 ? "" : `   faults: ${JSON.stringify(faultPlan)}`}`);
+    console.log(`   the fakes play: ${JSON.stringify(plan)}${Object.keys(faultPlan).length === 0 ? "" : `   faults: ${JSON.stringify(faultPlan)}`}${budget === ROOM_BUDGET ? "" : `   room budget: $${budget}`}`);
     for (const line of trace) console.log(line);
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory, SupervisorMemory.layer, planLayer(plan))),
+    Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory, SupervisorMemory.layer, planLayer(plan), agentsLayer())),
   ) as Effect.Effect<void>,
 });
 
-const land = ({ exec, settle }: Tools) => Effect.andThen(exec("ada", "land --ticket 7 as t7"), settle);
+const land = ({ exec, settle }: Tools, line: string = LAND) => Effect.andThen(exec("ada", line), settle);
 
 /**
  * Ends one step of t7 from outside, at once. STAND-IN for a person's `kill`: whether a person may name a step inside a
@@ -281,8 +287,8 @@ const scenarios = [
       if (Option.isSome(where)) yield* tools.process.exit(where.value.pid, "kill", { id: id() });
       yield* tools.settle;
       yield* say("          (the app killed t7, and now starts it again under the same name)");
-      const data = resolve(parse(registry.scripts["land"]!), { ticket: "7" }, registry.declarations);
-      const answer = yield* tools.process.startChild({ name, program: flow, args: { self: name, data, $as: "t7", $listener: ROOM } } as any, { id: id() }) as Effect.Effect<any, never, any>;
+      const data = { ...resolve(parse(registry.scripts["land"]!), LAND_ARGS, registry.declarations), budget: ROOM_BUDGET };
+      const answer = yield* tools.process.startChild({ name, program: flow, args: { self: name, data, $as: "t7", $listener: ROOM, $for: "ada" } } as any, { id: id() }) as Effect.Effect<any, never, any>;
       yield* say(`          start answered: ${answer._tag}`);
       yield* tools.process.send(name, Started.make({}), { id: id() });
       yield* tools.settle;
@@ -298,10 +304,10 @@ const scenarios = [
     Effect.gen(function* () {
       yield* tools.exec("noor", "biuld --ticket 7 as builder");
       yield* land(tools);
-      yield* tools.exec("noor", "land --ticket 7 as t7");
+      yield* tools.exec("noor", LAND);
       yield* tools.settle;
       yield* expect("the typo never left fabsh", count(/fabsh refuses the line, nothing is sent: no program biuld/u) === 1);
-      yield* expect("the taken name was refused by the room's flow, with an event", count(/land-7 +emits refused \{ line: land --ticket 7 as t7, why: the name t7 is taken \}/u) === 1);
+      yield* expect("the taken name was refused by the room's flow, with an event", count(/land-7 +emits refused \{ line: land --ticket 7 --builder forge --reviewer scout as t7, why: the name t7 is taken \}/u) === 1);
     }),
   ),
   scenario(
@@ -321,7 +327,7 @@ const scenarios = [
   ),
   scenario("room", "12. A room, line by line: holes just happen", {}, (tools) =>
     Effect.gen(function* () {
-      yield* tools.exec("ada", "build --ticket 7 as builder");
+      yield* tools.exec("ada", "build --ticket 7 --by @forge as builder");
       yield* tools.settle;
       yield* tools.exec("ada", "review --by @scout as reviewer");
       yield* tools.exec("noor", "@builder: pushed -> @reviewer.check");
@@ -330,7 +336,7 @@ const scenarios = [
       yield* tools.settle;
       yield* tools.exec("noor", "@reviewer: approved -> @merger.ready");
       yield* tools.exec("noor", "@reviewer: approved -> @builder.fix");
-      yield* tools.exec("ada", "build --ticket 8");
+      yield* tools.exec("ada", "build --ticket 8 --by @forge");
       yield* tools.settle;
       yield* expect("the first push came before any edge, so it is a hole", count(/· @builder: pushed -> \?/u) === 1);
       yield* expect("the edge typed later took the next push", count(/reviewer +got check \{ head: a2 \}/u) === 1);
@@ -382,7 +388,7 @@ const scenarios = [
   ),
   scenario("bare", "16. A script with a -> ? and no inputs line: a warning, and stop is the only answer", threeChanges, (tools) =>
     Effect.gen(function* () {
-      yield* tools.exec("ada", "bare --ticket 7 as t7");
+      yield* tools.exec("ada", "bare --ticket 7 --builder forge --reviewer scout as t7");
       yield* tools.settle;
       yield* expect("fabsh warned before it started the script, and started it", count(/warning, hole-without-answer: .*a person can only answer this -> \? by stopping the flow/u) === 1 && count(/land-7 +starts t7 from bare: started/u) === 1);
       yield* expect("the hole opened", count(/· @reviewer: changes -> \?/u) === 1);
@@ -435,7 +441,7 @@ const scenarios = [
   ),
   scenario("gone-edge", "19. A room, line by line: an edge sends to a step that was killed", { reviewer: ["changes"] }, (tools) =>
     Effect.gen(function* () {
-      yield* tools.exec("ada", "build --ticket 7 as builder");
+      yield* tools.exec("ada", "build --ticket 7 --by @forge as builder");
       yield* tools.exec("ada", "review --by @scout as reviewer");
       yield* tools.exec("noor", "@reviewer: changes -> @builder.fix");
       yield* tools.settle;
@@ -454,7 +460,7 @@ const scenarios = [
     { ci: ["failed", "passed"] },
     (tools) =>
       Effect.gen(function* () {
-        yield* tools.exec("ada", "guarded --ticket 7 as t7");
+        yield* tools.exec("ada", "guarded --ticket 7 --builder forge --reviewer scout as t7");
         yield* tools.settle;
         yield* expect("the flow heard ended, and its own line took it: no hole", count(/t7 +hears builder: ended \{ reason: defect \}/u) === 1 && count(/· @builder: ended/u) === 0);
         yield* expect("the flow ended stopped, and said why", count(/t7 +emits stopped \{ why: builder ended \(defect\) \}/u) === 1);
@@ -514,11 +520,67 @@ const scenarios = [
       yield* expect("the merger was ended with the other three steps", count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
     }),
   ),
+  // ── round 3: two agents, stuck, and the budget ──
+  scenario("same-agent-twice", "26. One agent is named to build and to review: the run stops at its start", {}, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools, "land --ticket 7 --builder scout --reviewer scout as t7");
+      yield* expect("review refused to start, and said why", count(/reviewer +refuses to start: scout already builds in land-7 for ada, and a reviewer must be an agent that wrote none of the code/u) === 1 && count(/t7 +starts reviewer from review: not_started \(AgentAlreadyBuildsHere\)/u) === 1);
+      yield* expect("the run stopped at its start, with the reason, and the room heard it", count(/t7 +emits stopped \{ why: reviewer did not start \(AgentAlreadyBuildsHere\) \}/u) === 1 && count(/land-7 +hears t7: stopped/u) === 1);
+      yield* expect("no turn ran: no step got an input, and nothing was pushed", count(/'s turn \d+ ends/u) === 0 && count(/ got /u) === 0 && count(/emits pushed/u) === 0);
+      yield* expect("nothing was spent: $0", count(/Nothing was spent: \$0\.00 of \$50\.00/u) === 1 && count(/budget check/u) === 0);
+      yield* expect("the two steps started before it were ended, and the merger never started", count(/^ {10}(builder|ci): ended$/u) === 2 && count(/starts merger/u) === 0);
+      yield* expect("the room reads the reason only as a class name: a start that fails carries no words", count(/land-7 +hears t7: stopped \{ why: reviewer did not start \(AgentAlreadyBuildsHere\) \}/u) === 1, "gap");
+    }),
+  ),
+  // The plan has an answer after max_tokens: a retry would use it, approve, and land.
+  scenario("reviewer-stuck", "27. The reviewer's turn ends on max_tokens: the run stops, and nothing retries", { reviewer: ["max_tokens", "approved"] }, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools);
+      yield* expect("the turn ended with no answer, and review emitted stuck with the stop reason", count(/scout's turn 1 ends: max_tokens, no answer/u) === 1 && count(/reviewer +emits stuck \{ why: max_tokens \}/u) === 1);
+      yield* expect("the run stopped with that reason, once", count(/t7 +emits stopped \{ why: max_tokens \}/u) === 1);
+      yield* expect("no retry: one reviewer turn, one check, and the plan's next answer was never used", count(/scout's turn \d+ ends/u) === 1 && count(/reviewer +got check/u) === 1 && count(/emits approved/u) === 0);
+      yield* expect("nothing went back to the builder, and the four steps were ended", count(/-> builder\.fix/u) === 0 && count(/^ {10}(builder|ci|reviewer|merger): ended$/u) === 4);
+      yield* expect("the turn with no answer was still billed", count(/t7 +hears reviewer's turn 1 cost: \$1\.00/u) === 1);
+    }),
+  ),
+  scenario(
+    "over-budget",
+    "28. The run passes its $10 budget: one question, no turn starts while it waits, and $20 lets it land",
+    { builder: ["good $4.10", "good $3.40", "good $2.60"], ci: ["failed", "passed", "passed"], reviewer: ["changes $1.30", "approved $0.90"] },
+    (tools) =>
+      Effect.gen(function* () {
+        yield* land(tools);
+        yield* expect("the budget was shown when the run started, before any turn", at(/t7 +runs with a budget of \$10\.00/u) < at(/'s turn 1 ends/u));
+        yield* expect("the budget was checked as each turn ended, and under it nothing asked", count(/budget check: spent \$(4\.10|7\.50|8\.80) of \$10\.00$/u) === 3);
+        yield* expect("the turn that passed it ended first, then the run asked its starter, once", count(/t7 +asks ada: \$11\.40 spent of \$10\.00\. Go on\?/u) === 1 && at(/forge's turn 3 ends: done, \$2\.60/u) < at(/t7 +asks ada/u));
+        yield* tools.exec("ada", '@t7 fix --notes "one more thing"');
+        yield* tools.settle;
+        yield* expect("a fix sent while it waits is refused: it would start a turn", count(/refused: it waits on its budget question, and no new turn starts while it waits/u) === 1);
+        const waiting = trace.slice(at(/t7 +asks ada/u));
+        yield* expect("no turn started while it waited: the push to ci was held, and no step got an input", count(/held: ci\.check \{ head: a3 \}/u) === 1 && waiting.filter((line) => / got |'s turn \d+ ends/u.test(line)).length === 0);
+        yield* tools.exec("ada", "@t7 budget --amount 20");
+        yield* tools.settle;
+        yield* expect("ada's answer named $20, and only then the held push went out", count(/answered by ada: go on, the budget is \$20\.00/u) === 1 && count(/-> ci\.check \{ head: a3 \} +held until the answer/u) === 1 && at(/ci +got check \{ head: a3 \}/u) > at(/t7 +gets budget/u));
+        yield* expect("the run went on and landed, with no second question", count(/t7 +emits done/u) === 1 && count(/t7 +asks/u) === 1 && count(/budget check: spent \$12\.30 of \$20\.00$/u) === 1);
+        yield* expect("each turn's cost reached the flow as a message beside the step's events: the design says the flow sums the costs, not how it hears them", count(/t7 +hears (builder|reviewer)'s turn \d+ cost: \$/u) === 5, "gap");
+      }),
+    {},
+    10,
+  ),
+  scenario("cost-not-reported", "29. The reviewer runs on a harness that reports no cost: not reported, never zero", {}, (tools) =>
+    Effect.gen(function* () {
+      yield* land(tools, "land --ticket 7 --builder forge --reviewer loom as t7");
+      yield* expect("the reviewer's turn ended with its cost not reported, and the flow heard it so", count(/loom's turn 1 ends: approved, cost not reported/u) === 1 && count(/t7 +hears reviewer's turn 1 cost: not reported/u) === 1);
+      yield* expect("the budget check says so, and does not count it as zero", count(/budget check: spent at least \$2\.00 of \$50\.00; reviewer turn 1 not reported, not counted as \$0$/u) === 1);
+      yield* expect("no line shows any cost as $0.00", count(/\$0\.00/u) === 0);
+      yield* expect("the run landed", count(/t7 +emits done/u) === 1);
+    }),
+  ),
 ];
 
 // ── the checker and the worst case, before any run ──────────────────────────
 
-const data = resolve(parse(registry.scripts["land"]!), { ticket: "7" }, registry.declarations);
+const data = resolve(parse(registry.scripts["land"]!), LAND_ARGS, registry.declarations);
 const declarations = declarationsOf(registry, data);
 console.log("══ land.fab, read and checked");
 console.log(`   ${data.steps.length} steps: ${data.steps.map((step) => `${step.name} = ${step.program}${JSON.stringify(step.args)}`).join(", ")}`);
@@ -536,7 +598,7 @@ console.log(`   the script's own declaration: args ${Object.keys(own.args).join(
 console.log("   not counted in the worst case: each input a person sends to the flow is one more send");
 
 // The same file without its inputs line: the checker warns, and the script still runs.
-const bare = resolve(parse(registry.scripts["bare"]!), { ticket: "7" }, registry.declarations);
+const bare = resolve(parse(registry.scripts["bare"]!), LAND_ARGS, registry.declarations);
 console.log("══ the same file without its inputs line");
 for (const one of check(bare, declarationsOf(registry, bare), { file: true })) console.log(`   ${one.level}, ${one.code}: ${one.message}`);
 
@@ -546,7 +608,7 @@ const broken = registry.scripts["land"]!
   .replace("@builder: stuck     -> stopped!\n", "")
   .replace(" max 1 then -> stopped!", "");
 try {
-  const bad = resolve(parse(broken), { ticket: "7" }, registry.declarations);
+  const bad = resolve(parse(broken), LAND_ARGS, registry.declarations);
   console.log("══ the same file with three mistakes");
   for (const one of check(bad, declarationsOf(registry, bad), { file: true })) console.log(`   ${one.level}, ${one.code}: ${one.message}`);
 } catch (error) {

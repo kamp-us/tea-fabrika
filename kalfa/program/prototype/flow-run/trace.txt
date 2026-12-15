@@ -1,22 +1,23 @@
 ══ land.fab, read and checked
-   4 steps: builder = build{"ticket":"7"}, ci = ci{}, reviewer = review{"by":"@scout"}, merger = deliver{}
+   4 steps: builder = build{"ticket":"7","by":"forge"}, ci = ci{}, reviewer = review{"by":"scout"}, merger = deliver{}
    e1  @builder: pushed -> @ci.check
    e2  @builder: stuck -> stopped!
-   e3  @ci: passed -> @reviewer.check
-   e4  @ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!
-   e5  @ci: canceled -> stopped!
-   e6  @reviewer: changes -> @builder.fix max 2 then -> ?
-   e7  @reviewer: approved -> @merger.ready
-   e8  @merger: landed -> done!
-   e9  @merger: failed -> @builder.fix { notes: why } max 1 then -> stopped!
-   e10 @merger: replaced -> @ci.check max 3 then -> stopped!
-   e11 @merger: withdrawn -> stopped!
+   e3  @reviewer: stuck -> stopped!
+   e4  @ci: passed -> @reviewer.check
+   e5  @ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!
+   e6  @ci: canceled -> stopped!
+   e7  @reviewer: changes -> @builder.fix max 2 then -> ?
+   e8  @reviewer: approved -> @merger.ready
+   e9  @merger: landed -> done!
+   e10 @merger: failed -> @builder.fix { notes: why } max 1 then -> stopped!
+   e11 @merger: replaced -> @ci.check max 3 then -> stopped!
+   e12 @merger: withdrawn -> stopped!
    in  inputs fix builder.fix   (takes {"notes":"notes"})
    checker: no mistakes
    worst case from the edges alone: 15 (9 from [ci: failed], 2 from [reviewer: changes], 1 from [merger: failed], 3 from [merger: replaced])
    worst case by trying every run:  15
    that run: builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: changes > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: failed > builder: pushed > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: replaced > ci: passed > reviewer: approved > merger: failed > builder: stuck
-   the script's own declaration: args ticket, by; inputs fix { notes }; events done, stopped, refused
+   the script's own declaration: args ticket, builder, reviewer; inputs fix { notes }; events done, stopped, refused
    not counted in the worst case: each input a person sends to the flow is one more send
 ══ the same file without its inputs line
    warning, hole-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input that goes to builder
@@ -26,14 +27,20 @@
 
 ══ 1. The happy path
    the fakes play: {}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -43,7 +50,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -66,14 +76,20 @@ land-7   hears t7: done   #1
 
 ══ 2. ci fails twice, then passes
    the fakes play: {"ci":["failed","failed","passed"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -83,7 +99,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -93,7 +112,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $6.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -103,7 +125,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a3 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $7.00 of $50.00
 t7       hears reviewer: approved { head: a3 }   #1
           -> merger.ready { head: a3 }   
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -125,14 +150,20 @@ land-7   hears t7: done   #1
 
 ══ 3. The reviewer's changes refill the ci cap
    the fakes play: {"ci":["failed","failed","failed","passed","failed","failed","failed","passed"],"reviewer":["changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -142,7 +173,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -152,7 +186,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $6.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -162,7 +199,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
           caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -172,13 +212,19 @@ t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
           caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a4, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a4, notes: rename the flag }   #1
           the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 5 ends: done, $2.00
 builder  emits pushed { head: a5 }   #5
+t7       hears builder's turn 5 cost: $2.00
+          budget check: spent $11.00 of $50.00
 t7       hears builder: pushed { head: a5 }   #5
           -> ci.check { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -188,7 +234,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #5
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 6 ends: done, $2.00
 builder  emits pushed { head: a6 }   #6
+t7       hears builder's turn 6 cost: $2.00
+          budget check: spent $13.00 of $50.00
 t7       hears builder: pushed { head: a6 }   #6
           -> ci.check { head: a6 }   
           caps: ci:failed 1/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -198,7 +247,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #6
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
           caps: ci:failed 2/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 7 ends: done, $2.00
 builder  emits pushed { head: a7 }   #7
+t7       hears builder's turn 7 cost: $2.00
+          budget check: spent $15.00 of $50.00
 t7       hears builder: pushed { head: a7 }   #7
           -> ci.check { head: a7 }   
           caps: ci:failed 2/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -208,7 +260,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #7
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
           caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 8 ends: done, $2.00
 builder  emits pushed { head: a8 }   #8
+t7       hears builder's turn 8 cost: $2.00
+          budget check: spent $17.00 of $50.00
 t7       hears builder: pushed { head: a8 }   #8
           -> ci.check { head: a8 }   
           caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -218,7 +273,10 @@ t7       hears ci: passed { head: a8 }   #8
           -> reviewer.check { head: a8 }   
           caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a8 }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a8 }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $18.00 of $50.00
 t7       hears reviewer: approved { head: a8 }   #2
           -> merger.ready { head: a8 }   
           caps: ci:failed 3/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -240,14 +298,20 @@ land-7   hears t7: done   #1
 
 ══ 4. ci fails four times in a row
    the fakes play: {"ci":["failed","failed","failed","failed"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -257,7 +321,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -267,7 +334,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #2
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 2 of 3
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $6.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 2/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -277,7 +347,10 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #3
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 3 of 3
           caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 3/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -299,14 +372,20 @@ land-7   hears t7: stopped { why: check: post.spec.ts:41 expected 2, got 3 }   #
 
 ══ 5. The reviewer asks for changes three times: a hole, then a person fills it
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -316,12 +395,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -331,12 +416,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -346,7 +437,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -362,7 +456,10 @@ t7       gets fix { notes: do what the review asked }   from ada, a person
           [@reviewer: changes -> ?] answered by ada
           open holes: none
 builder  got fix { notes: do what the review asked }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $11.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -372,7 +469,10 @@ t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
+reviewer scout's turn 4 ends: approved, $1.00
 reviewer emits approved { head: a4 }   #4
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $12.00 of $50.00
 t7       hears reviewer: approved { head: a4 }   #4
           -> merger.ready { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -395,14 +495,20 @@ land-7   hears t7: done   #1
 
 ══ 6. The landing fails, and then fails again
    the fakes play: {"merger":["failed","failed"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -412,7 +518,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -422,7 +531,10 @@ t7       hears merger: failed { why: main moved under a1 }   #1
           -> builder.fix { notes: main moved under a1 }   cap 1 of 1
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
 builder  got fix { notes: main moved under a1 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
@@ -432,7 +544,10 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a2 }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: approved { head: a2 }   #2
           -> merger.ready { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 1/1, merger:replaced 0/3
@@ -453,14 +568,20 @@ land-7   hears t7: stopped { why: main moved under a2 }   #1
 
 ══ 7. The same event twice: two real events with the same fields
    the fakes play: {"ci":["passed+passed"],"reviewer":["changes","changes"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -474,52 +595,70 @@ t7       hears ci: passed { head: a1 }   #2
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
 reviewer got check { head: a1 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #2
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $4.00 of $50.00
+builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
+builder  emits pushed { head: a2 }   #2
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $6.00 of $50.00
 builder  got fix { notes: rename the flag }
-builder  emits pushed { head: a2 }   #2
-builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
+ci       got check { head: a2 }
+ci       emits passed { head: a2 }   #3
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
-ci       got check { head: a2 }
-ci       emits passed { head: a2 }   #3
-ci       got check { head: a3 }
-ci       emits passed { head: a3 }   #4
 t7       hears ci: passed { head: a2 }   #3
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a3 }
+ci       emits passed { head: a3 }   #4
+reviewer got check { head: a2 }
+reviewer scout's turn 3 ends: approved, $1.00
+reviewer emits approved { head: a2 }   #3
 t7       hears ci: passed { head: a3 }   #4
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
-reviewer got check { head: a2 }
-reviewer emits approved { head: a2 }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 reviewer got check { head: a3 }
+reviewer scout's turn 4 ends: approved, $1.00
 reviewer emits approved { head: a3 }   #4
 t7       hears reviewer: approved { head: a2 }   #3
           -> merger.ready { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $10.00 of $50.00
+merger   got ready { head: a2 }
+merger   emits landed { head: a2 }   #1
 t7       hears reviewer: approved { head: a3 }   #4
           -> merger.ready { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
-merger   got ready { head: a2 }
-merger   emits landed { head: a2 }   #1
-merger   got ready { head: a3 }
-merger   emits landed { head: a3 }   #2
 t7       hears merger: landed { head: a2 }   #1
           -> done!
 t7       emits done   #1
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #2
           builder: ended
 land-7   hears t7: done   #1
           · @t7: done -> ?   no edge takes this event
@@ -537,14 +676,20 @@ t7       hears merger: landed { head: a3 }   #2
 
 ══ 8. The flow's process dies in the middle of handling an event, and starts again
    the fakes play: {"ci":["failed","passed"],"reviewer":["changes","approved"]}   faults: {"t7:ci#1@after every send":1,"t7:builder#2@after the first send":1,"t7:merger#1@after every send":1}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -558,8 +703,11 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
 land-7   hears that t7 crashed and was started again (restart 1): it goes on from its last finished step
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           !! the flow's process dies here (after the first send), and its supervisor starts it again
@@ -573,13 +721,19 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $5.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #1
           the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $7.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -589,7 +743,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a3 }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $8.00 of $50.00
 t7       hears reviewer: approved { head: a3 }   #2
           -> merger.ready { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -624,14 +781,20 @@ land-7   hears that t7 crashed and was started again (restart 3): it goes on fro
 
 ══ 9. The flow is killed from outside and started again by hand
    the fakes play: {"reviewer":["changes","changes","changes","changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -641,12 +804,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -656,12 +825,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -671,7 +846,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -680,6 +858,7 @@ land-7   hears t7: ended { reason: killed }   (made by the runner: the step is g
           · @t7: ended -> ?   no edge takes this event
           (the app killed t7, and now starts it again under the same name)
           start answered: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
 t7       starts builder from build: already_started
 t7       starts ci from ci: already_started
 t7       starts reviewer from review: already_started
@@ -688,7 +867,10 @@ ada      $ @t7 fix --notes "do what the review asked"
 t7       gets fix { notes: do what the review asked }   from ada, a person
           -> builder.fix { notes: do what the review asked }   passed on for ada
 builder  got fix { notes: do what the review asked }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -698,12 +880,18 @@ t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
+reviewer scout's turn 4 ends: changes, $1.00
 reviewer emits changes { head: a4, notes: rename the flag }   #4
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a4, notes: rename the flag }   #4
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 5 ends: done, $2.00
 builder  emits pushed { head: a5 }   #5
+t7       hears builder's turn 5 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a5 }   #5
           -> ci.check { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -713,7 +901,10 @@ t7       hears ci: passed { head: a5 }   #5
           -> reviewer.check { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a5 }
+reviewer scout's turn 5 ends: approved, $1.00
 reviewer emits approved { head: a5 }   #5
+t7       hears reviewer's turn 5 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: approved { head: a5 }   #5
           -> merger.ready { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -738,14 +929,20 @@ land-7   hears t7: done   #1
    the fakes play: {}
 noor     $ biuld --ticket 7 as builder
           fabsh refuses the line, nothing is sent: no program biuld
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -755,7 +952,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -771,9 +971,9 @@ land-7   hears t7: done   #1
           reviewer: ended
           merger: ended
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
-noor     $ land --ticket 7 as t7
+noor     $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
-land-7   emits refused { line: land --ticket 7 as t7, why: the name t7 is taken }   #1
+land-7   emits refused { line: land --ticket 7 --builder forge --reviewer scout as t7, why: the name t7 is taken }   #1
    HELD  the typo never left fabsh
    HELD  the taken name was refused by the room's flow, with an event
 
@@ -784,10 +984,16 @@ ada      $ both --ticket 7 as b7
           warning, hole-without-answer: [@reviewer: changes -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input
           worst case: 0 sends through capped edges ()
 land-7   starts b7 from both: started
+b7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 b7       starts builder from build: started
 b7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 b7       starts reviewer from review: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+b7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 b7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           !! the flow's process dies here (after the first send), and its supervisor starts it again
@@ -798,6 +1004,7 @@ ci       got check { head: a1 }
 ci       emits passed { head: a1 }   #1
 land-7   hears that b7 crashed and was started again (restart 1): it goes on from its last finished step
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
 b7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
@@ -805,13 +1012,18 @@ b7       hears ci: passed { head: a1 }   #1
 b7       emits done   #1
           builder: ended
 reviewer got check { head: a1 }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #2
 land-7   hears b7: done   #1
           · @b7: done -> ?   no edge takes this event
           ci: ended
           reviewer: ended
+b7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 b7       hears reviewer: approved { head: a1 }   #1
           dropped: the flow has ended done
+b7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $4.00 of $50.00
 b7       hears reviewer: approved { head: a1 }   #2
           dropped: the flow has ended done
    HELD  the flow died once, between the two sends of one event
@@ -821,31 +1033,46 @@ b7       hears reviewer: approved { head: a1 }   #2
 
 ══ 12. A room, line by line: holes just happen
    the fakes play: {}
-ada      $ build --ticket 7 as builder
+ada      $ build --ticket 7 --by @forge as builder
+builder  opens forge's session for ada in land-7
 land-7   starts builder from build: started
+builder  forge's turn 1 ends: done, $2.00
 builder  emits pushed { head: a1 }   #1
+land-7   hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 land-7   hears builder: pushed { head: a1 }   #1
           · @builder: pushed -> ?   no edge takes this event
 ada      $ review --by @scout as reviewer
 noor     $ @builder: pushed -> @reviewer.check
+reviewer opens scout's session for ada in land-7
 land-7   starts reviewer from review: started
 land-7   wires @builder: pushed -> @reviewer.check
 ada      $ @builder fix --notes "rename the flag"
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+land-7   hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 land-7   hears builder: pushed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
 reviewer got check { head: a2 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a2 }   #1
+land-7   hears reviewer's turn 1 cost: $1.00
+          budget check: spent $5.00 of $50.00
 land-7   hears reviewer: approved { head: a2 }   #1
           · @reviewer: approved -> ?   no edge takes this event
 noor     $ @reviewer: approved -> @merger.ready
 noor     $ @reviewer: approved -> @builder.fix
-ada      $ build --ticket 8
+ada      $ build --ticket 8 --by @forge
 land-7   emits refused { line: @reviewer: approved -> @merger.ready, why: [@reviewer: approved -> @merger.ready] no step merger }   #1
 land-7   emits refused { line: @reviewer: approved -> @builder.fix, why: [@reviewer: approved -> @builder.fix] fix needs notes, and approved carries no notes; a loop through builder has no cap; a loop through reviewer has no cap }   #2
+build    rejoins forge's session for ada in land-7
 land-7   starts build from build: started
+build    forge's turn 1 ends: done, $2.00
 build    emits pushed { head: a1 }   #1
+land-7   hears build's turn 1 cost: $2.00
+          budget check: spent $7.00 of $50.00
 land-7   hears build: pushed { head: a1 }   #1
           · @build: pushed -> ?   no edge takes this event
    HELD  the first push came before any edge, so it is a hole
@@ -856,14 +1083,20 @@ land-7   hears build: pushed { head: a1 }   #1
 
 ══ 13. A line that reaches into a flow's steps is refused
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -873,12 +1106,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -888,12 +1127,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -903,7 +1148,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -914,14 +1162,20 @@ ada      $ @t7/builder fix --notes "do what the review asked"
 
 ══ 14. An agent answers an open hole and is refused, then a person answers
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -931,12 +1185,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -946,12 +1206,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -961,7 +1227,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -980,7 +1249,10 @@ t7       gets fix { notes: do what the review asked }   from ada, a person
           [@reviewer: changes -> ?] answered by ada
           open holes: none
 builder  got fix { notes: do what the review asked }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $11.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -990,7 +1262,10 @@ t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
+reviewer scout's turn 4 ends: approved, $1.00
 reviewer emits approved { head: a4 }   #4
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $12.00 of $50.00
 t7       hears reviewer: approved { head: a4 }   #4
           -> merger.ready { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1010,14 +1285,20 @@ land-7   hears t7: done   #2
 
 ══ 15. Holes with no step behind them: an input that matches none leaves them all open
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1027,12 +1308,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -1042,12 +1329,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1057,7 +1350,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1076,7 +1372,10 @@ t7       gets fix { notes: do what the review asked }   from ada, a person
           [@reviewer: changes -> ?] answered by ada
           open holes: @ci: ended -> ?, @reviewer: ended -> ?
 builder  got fix { notes: do what the review asked }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $11.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1088,7 +1387,10 @@ t7       gets fix { notes: try once more }   from ada, a person
           3 holes stay open: none was waiting to send to builder
           open holes: @ci: ended -> ?, @reviewer: ended -> ?, @builder: pushed -> ?
 builder  got fix { notes: try once more }
+builder  forge's turn 5 ends: done, $2.00
 builder  emits pushed { head: a5 }   #5
+t7       hears builder's turn 5 cost: $2.00
+          budget check: spent $13.00 of $50.00
 t7       hears builder: pushed { head: a5 }   #5
           · @builder: pushed -> ?   ci is gone (killed), so nothing can take check
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1098,15 +1400,21 @@ t7       hears builder: pushed { head: a5 }   #5
 
 ══ 16. A script with a -> ? and no inputs line: a warning, and stop is the only answer
    the fakes play: {"reviewer":["changes","changes","changes","approved"]}
-ada      $ bare --ticket 7 as t7
+ada      $ bare --ticket 7 --builder forge --reviewer scout as t7
           warning, hole-without-answer: [@reviewer: changes -> @builder.fix max 2 then -> ?] a person can only answer this -> ? by stopping the flow: the script takes no input that goes to builder
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from bare: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1116,12 +1424,18 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: changes { head: a1, notes: rename the flag }   #1
           -> builder.fix { notes: rename the flag }   cap 1 of 2
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
@@ -1131,12 +1445,18 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: changes, $1.00
 reviewer emits changes { head: a2, notes: rename the flag }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: changes { head: a2, notes: rename the flag }   #2
           -> builder.fix { notes: rename the flag }   cap 2 of 2
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1146,7 +1466,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: changes, $1.00
 reviewer emits changes { head: a3, notes: rename the flag }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: changes { head: a3, notes: rename the flag }   #3
           · @reviewer: changes -> ?   reviewer: changes came after its cap of 2 was used up
           caps: ci:failed 0/3, reviewer:changes 2/2, merger:failed 0/1, merger:replaced 0/3
@@ -1171,14 +1494,20 @@ land-7   hears t7: ended { reason: shutdown }   (made by the runner: the step is
 
 ══ 17. The builder crashes once in the middle of a fix, and is started again
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@after it pushed":1}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1188,10 +1517,14 @@ t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
           -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
           !! builder's process dies here, in the middle of the fix (after it pushed)
 builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $4.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1202,7 +1535,10 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a2 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $5.00 of $50.00
 t7       hears reviewer: approved { head: a2 }   #1
           -> merger.ready { head: a2 }   
           caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1227,14 +1563,20 @@ land-7   hears t7: done   #1
 
 ══ 18. The builder is gone for good in the middle of a fix: a hole right away
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@before it pushes":3}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1267,13 +1609,18 @@ land-7   hears t7: refused { line: @t7 fix --notes "try it again", why: builder 
 
 ══ 19. A room, line by line: an edge sends to a step that was killed
    the fakes play: {"reviewer":["changes"]}
-ada      $ build --ticket 7 as builder
+ada      $ build --ticket 7 --by @forge as builder
 ada      $ review --by @scout as reviewer
 noor     $ @reviewer: changes -> @builder.fix
+builder  opens forge's session for ada in land-7
 land-7   starts builder from build: started
+builder  forge's turn 1 ends: done, $2.00
 builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 land-7   starts reviewer from review: started
 land-7   wires @reviewer: changes -> @builder.fix
+land-7   hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 land-7   hears builder: pushed { head: a1 }   #1
           · @builder: pushed -> ?   no edge takes this event
 noor     $ kill builder
@@ -1283,7 +1630,10 @@ land-7   hears builder: ended { reason: killed }   (made by the runner: the step
    HELD  the room heard at once that the builder was gone, as a hole
 ada      $ @reviewer check --head a1
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: changes, $1.00
 reviewer emits changes { head: a1, notes: rename the flag }   #1
+land-7   hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 land-7   hears reviewer: changes { head: a1, notes: rename the flag }   #1
           · @reviewer: changes -> ?   builder is gone (killed), so nothing can take fix
    HELD  the reviewer asked for changes, and the edge had a gone step at its end: a hole
@@ -1291,14 +1641,20 @@ land-7   hears reviewer: changes { head: a1, notes: rename the flag }   #1
 
 ══ 20. A script that catches ended: the builder is gone for good, and the flow ends stopped
    the fakes play: {"ci":["failed","passed"]}   faults: {"builder:fix@before it pushes":3}
-ada      $ guarded --ticket 7 as t7
+ada      $ guarded --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from guarded: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1329,14 +1685,20 @@ land-7   hears t7: stopped { why: builder ended (defect) }   #1
 
 ══ 21. ci's build is canceled: the flow ends stopped
    the fakes play: {"ci":["canceled"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1358,14 +1720,20 @@ land-7   hears t7: stopped { why: ci: canceled }   #1
 
 ══ 22. A new commit after ready: the change goes back to ci, passes review again, and lands
    the fakes play: {"merger":["replaced","landed"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1375,7 +1743,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1391,7 +1762,10 @@ t7       hears ci: passed { head: a1x }   #2
           -> reviewer.check { head: a1x }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
 reviewer got check { head: a1x }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a1x }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $4.00 of $50.00
 t7       hears reviewer: approved { head: a1x }   #2
           -> merger.ready { head: a1x }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
@@ -1413,14 +1787,20 @@ land-7   hears t7: done   #1
 
 ══ 23. The change is withdrawn after ready: the flow ends stopped
    the fakes play: {"merger":["withdrawn"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1430,7 +1810,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1452,14 +1835,20 @@ land-7   hears t7: stopped { why: merger: withdrawn }   #1
 
 ══ 24. A person sends fix four times while the merger waits for a yes, and then the yes lands it
    the fakes play: {"merger":["wait","wait","wait","wait","wait"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1469,7 +1858,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1479,7 +1871,10 @@ ada      $ @t7 fix --notes "typo one"
 t7       gets fix { notes: typo one }   from ada, a person
           -> builder.fix { notes: typo one }   passed on for ada
 builder  got fix { notes: typo one }
+builder  forge's turn 2 ends: done, $2.00
 builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $2.00
+          budget check: spent $5.00 of $50.00
 t7       hears builder: pushed { head: a2 }   #2
           -> ci.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1489,7 +1884,10 @@ t7       hears ci: passed { head: a2 }   #2
           -> reviewer.check { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a2 }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a2 }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: approved { head: a2 }   #2
           -> merger.ready { head: a2 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1500,7 +1898,10 @@ ada      $ @t7 fix --notes "typo two"
 t7       gets fix { notes: typo two }   from ada, a person
           -> builder.fix { notes: typo two }   passed on for ada
 builder  got fix { notes: typo two }
+builder  forge's turn 3 ends: done, $2.00
 builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.00
+          budget check: spent $8.00 of $50.00
 t7       hears builder: pushed { head: a3 }   #3
           -> ci.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1510,7 +1911,10 @@ t7       hears ci: passed { head: a3 }   #3
           -> reviewer.check { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a3 }
+reviewer scout's turn 3 ends: approved, $1.00
 reviewer emits approved { head: a3 }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $9.00 of $50.00
 t7       hears reviewer: approved { head: a3 }   #3
           -> merger.ready { head: a3 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1521,7 +1925,10 @@ ada      $ @t7 fix --notes "typo three"
 t7       gets fix { notes: typo three }   from ada, a person
           -> builder.fix { notes: typo three }   passed on for ada
 builder  got fix { notes: typo three }
+builder  forge's turn 4 ends: done, $2.00
 builder  emits pushed { head: a4 }   #4
+t7       hears builder's turn 4 cost: $2.00
+          budget check: spent $11.00 of $50.00
 t7       hears builder: pushed { head: a4 }   #4
           -> ci.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1531,7 +1938,10 @@ t7       hears ci: passed { head: a4 }   #4
           -> reviewer.check { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a4 }
+reviewer scout's turn 4 ends: approved, $1.00
 reviewer emits approved { head: a4 }   #4
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $12.00 of $50.00
 t7       hears reviewer: approved { head: a4 }   #4
           -> merger.ready { head: a4 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1542,7 +1952,10 @@ ada      $ @t7 fix --notes "typo four"
 t7       gets fix { notes: typo four }   from ada, a person
           -> builder.fix { notes: typo four }   passed on for ada
 builder  got fix { notes: typo four }
+builder  forge's turn 5 ends: done, $2.00
 builder  emits pushed { head: a5 }   #5
+t7       hears builder's turn 5 cost: $2.00
+          budget check: spent $14.00 of $50.00
 t7       hears builder: pushed { head: a5 }   #5
           -> ci.check { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1552,7 +1965,10 @@ t7       hears ci: passed { head: a5 }   #5
           -> reviewer.check { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a5 }
+reviewer scout's turn 5 ends: approved, $1.00
 reviewer emits approved { head: a5 }   #5
+t7       hears reviewer's turn 5 cost: $1.00
+          budget check: spent $15.00 of $50.00
 t7       hears reviewer: approved { head: a5 }   #5
           -> merger.ready { head: a5 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1580,14 +1996,20 @@ land-7   hears t7: done   #1
 
 ══ 25. Commits t7 did not make arrive four times while the merger waits: three go back, the fourth stops the flow
    the fakes play: {"merger":["wait+replaced","wait+replaced","wait+replaced","wait+replaced"]}
-ada      $ land --ticket 7 as t7
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
           worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
 land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
 t7       starts builder from build: started
 t7       starts ci from ci: started
-builder  emits pushed { head: a1 }   #1
+reviewer opens scout's session for ada in land-7
 t7       starts reviewer from review: started
 t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
 t7       hears builder: pushed { head: a1 }   #1
           -> ci.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1597,7 +2019,10 @@ t7       hears ci: passed { head: a1 }   #1
           -> reviewer.check { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
 reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: approved, $1.00
 reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
 t7       hears reviewer: approved { head: a1 }   #1
           -> merger.ready { head: a1 }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
@@ -1614,7 +2039,10 @@ t7       hears ci: passed { head: a1x }   #2
           -> reviewer.check { head: a1x }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
 reviewer got check { head: a1x }
+reviewer scout's turn 2 ends: approved, $1.00
 reviewer emits approved { head: a1x }   #2
+t7       hears reviewer's turn 2 cost: $1.00
+          budget check: spent $4.00 of $50.00
 t7       hears reviewer: approved { head: a1x }   #2
           -> merger.ready { head: a1x }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 1/3
@@ -1631,7 +2059,10 @@ t7       hears ci: passed { head: a1xx }   #3
           -> reviewer.check { head: a1xx }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 2/3
 reviewer got check { head: a1xx }
+reviewer scout's turn 3 ends: approved, $1.00
 reviewer emits approved { head: a1xx }   #3
+t7       hears reviewer's turn 3 cost: $1.00
+          budget check: spent $5.00 of $50.00
 t7       hears reviewer: approved { head: a1xx }   #3
           -> merger.ready { head: a1xx }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 2/3
@@ -1648,7 +2079,10 @@ t7       hears ci: passed { head: a1xxx }   #4
           -> reviewer.check { head: a1xxx }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
 reviewer got check { head: a1xxx }
+reviewer scout's turn 4 ends: approved, $1.00
 reviewer emits approved { head: a1xxx }   #4
+t7       hears reviewer's turn 4 cost: $1.00
+          budget check: spent $6.00 of $50.00
 t7       hears reviewer: approved { head: a1xxx }   #4
           -> merger.ready { head: a1xxx }   
           caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 3/3
@@ -1671,6 +2105,223 @@ land-7   hears t7: stopped { why: merger: replaced came after its cap of 3 was u
    HELD  each of the three passed ci and review again, and reached the merger as a ready
    HELD  the fourth stopped the flow, with its reason, once
    HELD  the merger was ended with the other three steps
+
+══ 26. One agent is named to build and to review: the run stops at its start
+   the fakes play: {}
+ada      $ land --ticket 7 --builder scout --reviewer scout as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens scout's session for ada in land-7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer refuses to start: scout already builds in land-7 for ada, and a reviewer must be an agent that wrote none of the code
+t7       starts reviewer from review: not_started (AgentAlreadyBuildsHere)
+t7       stops before any turn: reviewer did not start (AgentAlreadyBuildsHere). Nothing was spent: $0.00 of $50.00
+t7       emits stopped { why: reviewer did not start (AgentAlreadyBuildsHere) }   #1
+          builder: ended
+land-7   hears t7: stopped { why: reviewer did not start (AgentAlreadyBuildsHere) }   #1
+          · @t7: stopped -> ?   no edge takes this event
+          ci: ended
+   HELD  review refused to start, and said why
+   HELD  the run stopped at its start, with the reason, and the room heard it
+   HELD  no turn ran: no step got an input, and nothing was pushed
+   HELD  nothing was spent: $0
+   HELD  the two steps started before it were ended, and the merger never started
+   GAP   the room reads the reason only as a class name: a start that fails carries no words
+
+══ 27. The reviewer's turn ends on max_tokens: the run stops, and nothing retries
+   the fakes play: {"reviewer":["max_tokens","approved"]}
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in land-7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer scout's turn 1 ends: max_tokens, no answer, $1.00
+reviewer emits stuck { why: max_tokens }   #1
+t7       hears reviewer's turn 1 cost: $1.00
+          budget check: spent $3.00 of $50.00
+t7       hears reviewer: stuck { why: max_tokens }   #1
+          -> stopped!   why: max_tokens
+t7       emits stopped { why: max_tokens }   #1
+          builder: ended
+land-7   hears t7: stopped { why: max_tokens }   #1
+          · @t7: stopped -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  the turn ended with no answer, and review emitted stuck with the stop reason
+   HELD  the run stopped with that reason, once
+   HELD  no retry: one reviewer turn, one check, and the plan's next answer was never used
+   HELD  nothing went back to the builder, and the four steps were ended
+   HELD  the turn with no answer was still billed
+
+══ 28. The run passes its $10 budget: one question, no turn starts while it waits, and $20 lets it land
+   the fakes play: {"builder":["good $4.10","good $3.40","good $2.60"],"ci":["failed","passed","passed"],"reviewer":["changes $1.30","approved $0.90"]}   room budget: $10
+ada      $ land --ticket 7 --builder forge --reviewer scout as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       runs with a budget of $10.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens scout's session for ada in land-7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $4.10
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $4.10
+          budget check: spent $4.10 of $10.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
+t7       hears ci: failed { why: check: post.spec.ts:41 expected 2, got 3 }   #1
+          -> builder.fix { notes: check: post.spec.ts:41 expected 2, got 3 }   cap 1 of 3
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+builder  got fix { notes: check: post.spec.ts:41 expected 2, got 3 }
+builder  forge's turn 2 ends: done, $3.40
+builder  emits pushed { head: a2 }   #2
+t7       hears builder's turn 2 cost: $3.40
+          budget check: spent $7.50 of $10.00
+t7       hears builder: pushed { head: a2 }   #2
+          -> ci.check { head: a2 }   
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a2 }
+ci       emits passed { head: a2 }   #2
+t7       hears ci: passed { head: a2 }   #2
+          -> reviewer.check { head: a2 }   
+          caps: ci:failed 1/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a2 }
+reviewer scout's turn 1 ends: changes, $1.30
+reviewer emits changes { head: a2, notes: rename the flag }   #1
+t7       hears reviewer's turn 1 cost: $1.30
+          budget check: spent $8.80 of $10.00
+t7       hears reviewer: changes { head: a2, notes: rename the flag }   #1
+          the cap of [@ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> stopped!] is full again
+          -> builder.fix { notes: rename the flag }   cap 1 of 2
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+builder  got fix { notes: rename the flag }
+builder  forge's turn 3 ends: done, $2.60
+builder  emits pushed { head: a3 }   #3
+t7       hears builder's turn 3 cost: $2.60
+          budget check: spent $11.40 of $10.00
+t7       asks ada: $11.40 spent of $10.00. Go on? Answer @t7 budget --amount <dollars>, or stop t7
+t7       hears builder: pushed { head: a3 }   #3
+          held: ci.check { head: a3 }, no new turn starts while the budget question waits
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  the budget was shown when the run started, before any turn
+   HELD  the budget was checked as each turn ended, and under it nothing asked
+   HELD  the turn that passed it ended first, then the run asked its starter, once
+ada      $ @t7 fix --notes "one more thing"
+t7       gets fix { notes: one more thing }   from ada, a person
+          refused: it waits on its budget question, and no new turn starts while it waits
+t7       emits refused { line: @t7 fix --notes "one more thing", why: it waits on its budget question, and no new turn starts while it waits }   #1
+land-7   hears t7: refused { line: @t7 fix --notes "one more thing", why: it waits on its budget question, and no new turn starts while it waits }   #1
+          · @t7: refused -> ?   no edge takes this event
+   HELD  a fix sent while it waits is refused: it would start a turn
+   HELD  no turn started while it waited: the push to ci was held, and no step got an input
+ada      $ @t7 budget --amount 20
+t7       gets budget { amount: 20 }   from ada, a person
+          [budget question] answered by ada: go on, the budget is $20.00
+          -> ci.check { head: a3 }   held until the answer
+ci       got check { head: a3 }
+ci       emits passed { head: a3 }   #3
+t7       hears ci: passed { head: a3 }   #3
+          -> reviewer.check { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a3 }
+reviewer scout's turn 2 ends: approved, $0.90
+reviewer emits approved { head: a3 }   #2
+t7       hears reviewer's turn 2 cost: $0.90
+          budget check: spent $12.30 of $20.00
+t7       hears reviewer: approved { head: a3 }   #2
+          -> merger.ready { head: a3 }   
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a3 }
+merger   emits landed { head: a3 }   #1
+t7       hears merger: landed { head: a3 }   #1
+          -> done!
+t7       emits done   #2
+          builder: ended
+land-7   hears t7: done   #2
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 1/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  ada's answer named $20, and only then the held push went out
+   HELD  the run went on and landed, with no second question
+   GAP   each turn's cost reached the flow as a message beside the step's events: the design says the flow sums the costs, not how it hears them
+
+══ 29. The reviewer runs on a harness that reports no cost: not reported, never zero
+   the fakes play: {}
+ada      $ land --ticket 7 --builder forge --reviewer loom as t7
+          worst case: 15 sends through capped edges (9 ci:failed + 2 reviewer:changes + 1 merger:failed + 3 merger:replaced)
+land-7   starts t7 from land: started
+t7       runs with a budget of $50.00, a room setting, checked each time a turn ends
+builder  opens forge's session for ada in land-7
+t7       starts builder from build: started
+t7       starts ci from ci: started
+reviewer opens loom's session for ada in land-7
+t7       starts reviewer from review: started
+t7       starts merger from deliver: started
+builder  forge's turn 1 ends: done, $2.00
+builder  emits pushed { head: a1 }   #1
+t7       hears builder's turn 1 cost: $2.00
+          budget check: spent $2.00 of $50.00
+t7       hears builder: pushed { head: a1 }   #1
+          -> ci.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+ci       got check { head: a1 }
+ci       emits passed { head: a1 }   #1
+t7       hears ci: passed { head: a1 }   #1
+          -> reviewer.check { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+reviewer got check { head: a1 }
+reviewer loom's turn 1 ends: approved, cost not reported
+reviewer emits approved { head: a1 }   #1
+t7       hears reviewer's turn 1 cost: not reported
+          budget check: spent at least $2.00 of $50.00; reviewer turn 1 not reported, not counted as $0
+t7       hears reviewer: approved { head: a1 }   #1
+          -> merger.ready { head: a1 }   
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+merger   got ready { head: a1 }
+merger   emits landed { head: a1 }   #1
+t7       hears merger: landed { head: a1 }   #1
+          -> done!
+t7       emits done   #1
+          builder: ended
+land-7   hears t7: done   #1
+          · @t7: done -> ?   no edge takes this event
+          ci: ended
+          reviewer: ended
+          merger: ended
+          caps: ci:failed 0/3, reviewer:changes 0/2, merger:failed 0/1, merger:replaced 0/3
+   HELD  the reviewer's turn ended with its cost not reported, and the flow heard it so
+   HELD  the budget check says so, and does not count it as zero
+   HELD  no line shows any cost as $0.00
+   HELD  the run landed
 
 ══ every check, in one list
    HELD  the flow ends done
@@ -1774,3 +2425,26 @@ land-7   hears t7: stopped { why: merger: replaced came after its cap of 3 was u
    HELD  each of the three passed ci and review again, and reached the merger as a ready
    HELD  the fourth stopped the flow, with its reason, once
    HELD  the merger was ended with the other three steps
+   HELD  review refused to start, and said why
+   HELD  the run stopped at its start, with the reason, and the room heard it
+   HELD  no turn ran: no step got an input, and nothing was pushed
+   HELD  nothing was spent: $0
+   HELD  the two steps started before it were ended, and the merger never started
+   GAP   the room reads the reason only as a class name: a start that fails carries no words
+   HELD  the turn ended with no answer, and review emitted stuck with the stop reason
+   HELD  the run stopped with that reason, once
+   HELD  no retry: one reviewer turn, one check, and the plan's next answer was never used
+   HELD  nothing went back to the builder, and the four steps were ended
+   HELD  the turn with no answer was still billed
+   HELD  the budget was shown when the run started, before any turn
+   HELD  the budget was checked as each turn ended, and under it nothing asked
+   HELD  the turn that passed it ended first, then the run asked its starter, once
+   HELD  a fix sent while it waits is refused: it would start a turn
+   HELD  no turn started while it waited: the push to ci was held, and no step got an input
+   HELD  ada's answer named $20, and only then the held push went out
+   HELD  the run went on and landed, with no second question
+   GAP   each turn's cost reached the flow as a message beside the step's events: the design says the flow sums the costs, not how it hears them
+   HELD  the reviewer's turn ended with its cost not reported, and the flow heard it so
+   HELD  the budget check says so, and does not count it as zero
+   HELD  no line shows any cost as $0.00
+   HELD  the run landed

@@ -215,5 +215,6 @@ export const resolve = (script: Script, given: Readonly<Record<string, string>>,
     const fields = inner === undefined ? Object.keys(one.wrote) : [...new Set([...Object.keys(inner), ...Object.keys(one.wrote)])];
     return { name: one.name, to: one.to, input: one.input, text: one.text, take: Object.fromEntries(fields.map((field) => [field, one.wrote[field] ?? field])) };
   });
-  return { steps, edges, inputs };
+  // The budget is a room setting, not the script's: the flow that starts the script fills it in.
+  return { steps, edges, inputs, budget: null };
 };

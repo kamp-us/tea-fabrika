@@ -5,7 +5,8 @@
 // program is the room's flow, which starts empty and takes one line at a time. Round 1 asked three things: `emit` at
 // run time, a flow hearing each event once and in order (caps, `per`, a hole, both endings), and a restart in the
 // middle that sends nothing twice. Round 2 adds four rulings: a flow takes its own inputs, nothing outside sends to its
-// steps, a hole is answered by an input to the flow, and a step that is gone is never silence.
+// steps, a hole is answered by an input to the flow, and a step that is gone is never silence. Round 3 adds three: a run
+// names two agents and review refuses its own builder, a turn with no answer is `stuck { why }`, and a run has a budget.
 // Run it with: node prototype/flow-run/run.ts   (from kalfa/program)
 import { Effect, Option, Schedule, Schema } from "effect";
 import { Process, Program, State } from "../../src/index.ts";
@@ -13,8 +14,10 @@ import { SupervisorMemory } from "../../src/SupervisorMemory.ts";
 import {
   type Action,
   answer,
+  BUDGET,
   check,
   type Declarations,
+  dollars,
   type Edge,
   ENDED,
   empty,
@@ -27,9 +30,10 @@ import {
   handle,
   open,
   showHole,
+  spend,
   type Step,
 } from "./data.ts";
-import { declare, dieAt, emitAs, F, Heard, hidden, type Runnable, Started, say, sayCause, showEvent, Typed } from "./declare.ts";
+import { declare, dieAt, emitAs, F, Heard, hidden, type Runnable, Spent, Started, say, sayCause, showEvent, Typed } from "./declare.ts";
 import { parse, resolve } from "./parse.ts";
 
 /** What a flow can start: programs with their declarations, and scripts by the name a line starts them with. */
@@ -47,7 +51,7 @@ export const Flow = declare("flow", {
 });
 
 /** One line for the room's flow: a step to start, or an edge to wire. PLACEHOLDER names, the design has not named them. */
-export const AddStep = Schema.TaggedStruct("step", { step: Schema.Any, line: Schema.String });
+export const AddStep = Schema.TaggedStruct("step", { step: Schema.Any, line: Schema.String, by: Schema.String });
 export const AddEdge = Schema.TaggedStruct("edge", { edge: Schema.Any, line: Schema.String });
 
 const Data = State.make("flow.data", { schema: Schema.Any, defaultValue: (): FlowData => empty });
@@ -118,7 +122,7 @@ export const makeFlow = (registry: Registry): Runnable => {
   const flow: Runnable = (
     Program.make("flow", { args: Schema.Struct({ self: Schema.String, data: Schema.Any, ...hidden }) }) as any
   ).pipe(
-    Program.inputs(Schema.Union([Started, Heard, AddStep, AddEdge, Typed, Process.Down]) as any, (message: any, { args }: any) =>
+    Program.inputs(Schema.Union([Started, Heard, Spent, AddStep, AddEdge, Typed, Process.Down]) as any, (message: any, { args }: any) =>
       Effect.gen(function* () {
         const me: string = args.$as;
         const emit = emitAs(args);
@@ -130,25 +134,47 @@ export const makeFlow = (registry: Registry): Runnable => {
           yield* Refs.update((refs: Readonly<Record<string, string>>) => ({ ...refs, [step]: ref }));
         });
 
-        const start = Effect.fn(function* (step: Step) {
+        /** Starts one step for a person, and answers what the start answered. A step that refuses to start says why in its class. */
+        const start = Effect.fn(function* (step: Step, person: string | null) {
           const script = registry.scripts[step.program];
+          const budget = ((yield* Data) as FlowData).budget;
           const child =
             script === undefined
-              ? { program: registry.programs[step.program]!, args: { ...step.args, $as: step.name, $listener: args.self } }
+              ? { program: registry.programs[step.program]!, args: { ...step.args, $as: step.name, $listener: args.self, $for: person } }
               : {
                   program: supervised,
                   args: {
                     self: nameOf(step.name),
-                    data: resolve(parse(script), step.args, registry.declarations),
+                    // A script's run gets the room's budget: the budget is a room setting.
+                    data: { ...resolve(parse(script), step.args, registry.declarations), budget },
                     $as: step.name,
                     $listener: args.self,
+                    $for: person,
                   },
                 };
           const answer = yield* Process.startChild({ name: nameOf(step.name), ...child } as any) as Effect.Effect<any, never, any>;
-          yield* say(`${me.padEnd(9)}starts ${step.name} from ${step.program}: ${answer._tag}`);
+          const why = answer._tag === "not_started" ? ` (${answer.reason.class})` : "";
+          yield* say(`${me.padEnd(9)}starts ${step.name} from ${step.program}: ${answer._tag}${why}`);
           if (answer._tag === "started" || answer._tag === "already_started") yield* watch(step.name);
-          // The first message. An init is not a step, so a program's work starts with `started`.
-          if (answer._tag === "started") yield* Process.send(nameOf(step.name), Started.make({})).pipe(Effect.ignore);
+          return answer;
+        });
+
+        /** The first message. An init is not a step, so a program's work starts with `started`. */
+        const begin = (step: string) => Process.send(nameOf(step), Started.make({})).pipe(Effect.ignore);
+
+        /** A flow owns its steps, so its ending ends them. It stops watching first: these ends are its own doing. */
+        const endSteps = Effect.fn(function* (steps: ReadonlyArray<string>, gone: Readonly<Record<string, string>>) {
+          const refs: Readonly<Record<string, string>> = yield* Refs;
+          for (const ref of Object.values(refs)) yield* Process.demonitor(ref as any);
+          yield* Refs.set({});
+          for (const step of steps) {
+            const was = gone[step];
+            const ended = yield* Process.terminateChild(nameOf(step)).pipe(
+              Effect.as(was === undefined ? "ended" : "was gone already"),
+              Effect.catchTag("NotChild", () => Effect.succeed(was === undefined ? "NOT ENDED, the flow is not its parent any more" : "was gone already")),
+            );
+            yield* say(`          ${step}: ${ended}`);
+          }
         });
 
         /** Handles one event of one of this flow's steps: a step's own, or the runner's `ended`. */
@@ -185,18 +211,7 @@ export const makeFlow = (registry: Registry): Runnable => {
             } else {
               yield* say(`          -> ${action.ending}!${action.why === null ? "" : `   why: ${action.why}`}`);
               yield* emit(action.ending, action.why === null ? {} : { why: action.why });
-              // A flow owns its steps, so its ending ends them. It stops watching first: these ends are its own doing.
-              const refs: Readonly<Record<string, string>> = yield* Refs;
-              for (const ref of Object.values(refs)) yield* Process.demonitor(ref as any);
-              yield* Refs.set({});
-              for (const step of data.steps) {
-                const was = result.state.gone[step.name];
-                const ended = yield* Process.terminateChild(nameOf(step.name)).pipe(
-                  Effect.as(was === undefined ? "ended" : "was gone already"),
-                  Effect.catchTag("NotChild", () => Effect.succeed(was === undefined ? "NOT ENDED, the flow is not its parent any more" : "was gone already")),
-                );
-                yield* say(`          ${step.name}: ${ended}`);
-              }
+              yield* endSteps(data.steps.map((step) => step.name), result.state.gone);
             }
           }
           const after: FlowState = yield* Now;
@@ -208,7 +223,41 @@ export const makeFlow = (registry: Registry): Runnable => {
         if (message._tag === "started") {
           const data: FlowData = { ...empty, ...args.data };
           yield* Data.set(data);
-          for (const step of data.steps) yield* start(step);
+          yield* Now.update((state: FlowState) => ({ ...state, budget: data.budget }));
+          if (data.steps.length > 0 && data.budget !== null) {
+            yield* say(`${me.padEnd(9)}runs with a budget of ${dollars(data.budget)}, a room setting, checked each time a turn ends`);
+          }
+          // Every step is started before any gets its first message, so a step that refuses to start stops the run
+          // before any turn.
+          const running: Array<string> = [];
+          const fresh: Array<string> = [];
+          for (const step of data.steps) {
+            const answer = yield* start(step, args.$for);
+            if (answer._tag === "not_started") {
+              const why = `${step.name} did not start (${answer.reason.class})`;
+              yield* say(`${me.padEnd(9)}stops before any turn: ${why}. Nothing was spent: $0.00 of ${data.budget === null ? "no budget" : dollars(data.budget)}`);
+              yield* Now.update((state: FlowState) => ({ ...state, ended: { ending: "stopped", why } }));
+              yield* emit("stopped", { why });
+              yield* endSteps(running, {});
+              return;
+            }
+            if (answer._tag === "started" || answer._tag === "already_started") running.push(step.name);
+            if (answer._tag === "started") fresh.push(step.name);
+          }
+          for (const step of fresh) yield* begin(step);
+          return;
+        }
+
+        if (message._tag === "spent") {
+          // One agent turn ended. The budget is checked here, between turns, and never in the middle of one.
+          const before: FlowState = yield* Now;
+          const result = spend(before, message);
+          yield* Now.set(result.state);
+          yield* say(`${me.padEnd(9)}hears ${message.from}'s turn ${message.turn} cost: ${message.cost === null ? "not reported" : dollars(message.cost)}`);
+          for (const action of result.actions) {
+            if (action._tag === "note") yield* say(`          ${action.note}`);
+            else yield* say(`${me.padEnd(9)}asks ${args.$for ?? "a person"}: ${action.note} Answer @${me} ${BUDGET} --amount <dollars>, or stop ${me}`);
+          }
           return;
         }
 
@@ -227,7 +276,10 @@ export const makeFlow = (registry: Registry): Runnable => {
             return;
           }
           yield* Data.set(next);
-          yield* start(step);
+          // A line in the room is started for the person who typed it.
+          const answer = yield* start(step, message.by);
+          if (answer._tag === "started") yield* begin(step.name);
+          if (answer._tag === "not_started") yield* emit("refused", { line: message.line, why: `${step.name} did not start (${answer.reason.class})` });
           return;
         }
 
@@ -262,7 +314,7 @@ export const makeFlow = (registry: Registry): Runnable => {
               yield* emit("refused", { line: said.line, why: reply.why });
             } else if (reply._tag === "send") {
               yield* Process.send(nameOf(reply.to), { _tag: reply.input, ...reply.fields }).pipe(
-                Effect.andThen(say(`          -> ${reply.to}.${showEvent(reply.input, reply.fields)}   passed on for ${said.by.name}`)),
+                Effect.andThen(say(`          -> ${reply.to}.${showEvent(reply.input, reply.fields)}   ${reply.note ?? `passed on for ${said.by.name}`}`)),
                 Effect.catchTag("NoProcess", () => say(`          ${reply.to} is not running, so nothing took ${reply.input}`)),
               );
             } else if (reply._tag === "answered") {

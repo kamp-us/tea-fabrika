@@ -89,8 +89,20 @@ export const Sender = Schema.Struct({ name: Schema.String, kind: Schema.Literals
 export const Typed = Schema.TaggedStruct("typed", { name: Schema.String, fields: Values, by: Sender, line: Schema.String });
 export type Typed = typeof Typed.Type;
 
-/** The hidden args: the name this process has in its flow, and the process that hears its events, or none. */
-export const hidden = { $as: Schema.String, $listener: Schema.NullOr(Schema.String) };
+/**
+ * The hidden args: the name this process has in its flow, the process that hears its events, or none, and the person it
+ * works for: who started its flow, or none for the room's own flow. STAND-IN: the package carries no starter on a start,
+ * so it travels as plain data, as a typed line's sender does.
+ */
+export const hidden = { $as: Schema.String, $listener: Schema.NullOr(Schema.String), $for: Schema.NullOr(Schema.String) };
+
+/**
+ * One agent turn's cost, told to the listener when the turn ends, before the turn's events. `cost` is null when the
+ * harness reports none (Codex), never zero. STAND-IN: the design says the flow sums each turn's cost, not how it hears
+ * it. It is not an event, so no line of a script can name it.
+ */
+export const Spent = Schema.TaggedStruct("spent", { from: Schema.String, turn: Schema.Finite, cost: Schema.NullOr(Schema.Finite) });
+export type Spent = typeof Spent.Type;
 
 // ── emit ────────────────────────────────────────────────────────────────────
 
@@ -153,6 +165,13 @@ export const emitAs = (hiddenArgs: { readonly $as: string; readonly $listener: s
     );
   });
 
+/** Tells the listener what one turn of this process cost. A tool, like `emit`: a step run again tells it once. */
+export const spentAs = (hiddenArgs: { readonly $as: string; readonly $listener: string | null }) =>
+  Effect.fn(function* (turn: number, cost: number | null) {
+    if (hiddenArgs.$listener === null) return;
+    yield* Process.send(Process.Name.make(hiddenArgs.$listener), Spent.make({ from: hiddenArgs.$as, turn, cost })).pipe(Effect.catchTag("NoProcess", () => Effect.void));
+  });
+
 // ── a declaration becomes a program ─────────────────────────────────────────
 
 type Emit<Ev extends Readonly<Record<string, Fields>>> = <K extends keyof Ev & string>(
@@ -160,10 +179,13 @@ type Emit<Ev extends Readonly<Record<string, Fields>>> = <K extends keyof Ev & s
   fields: TypeOf<Ev[K]>,
 ) => Effect.Effect<void, never, any>;
 
+/** The hidden args, as a step reads them. */
+export type HiddenArgs = { readonly $as: string; readonly $listener: string | null; readonly $for: string | null };
+
 type HandlersOf<D extends Declaration> = {
   readonly [K in keyof D["inputs"] | "started"]?: (
     fields: K extends keyof D["inputs"] ? TypeOf<D["inputs"][K]> : Record<never, never>,
-    given: { readonly args: TypeOf<D["args"]>; readonly as: string; readonly emit: Emit<D["events"]> },
+    given: { readonly args: TypeOf<D["args"]> & HiddenArgs; readonly as: string; readonly emit: Emit<D["events"]> },
   ) => Effect.Effect<void, never, any>;
 };
 
@@ -180,9 +202,12 @@ export const inputSchema = (declaration: Declaration) =>
 /** Any program made here, as a start takes it. Its types are erased: this is a prototype. */
 export type Runnable = Program.Program<string, any, any, never, never, Process, any>;
 
-/** Gives a declaration its handlers, one per input, and makes the real program. */
-export const program = <D extends Declaration>(declaration: D, handlers: HandlersOf<D>): Runnable =>
-  (Program.make(declaration.name, { args: Schema.Struct({ ...schemasOf(declaration.args), ...hidden }) as any }) as any).pipe(
+/** What a program's init is given: its args, hidden ones too. A failed init stops the start: the start answers `not_started`. */
+type InitOf<D extends Declaration> = (args: TypeOf<D["args"]> & HiddenArgs) => Effect.Effect<void, any, any>;
+
+/** Gives a declaration its handlers, one per input, and an init when it has one, and makes the real program. */
+export const program = <D extends Declaration>(declaration: D, handlers: HandlersOf<D>, init?: InitOf<D>): Runnable => {
+  const made = (Program.make(declaration.name, { args: Schema.Struct({ ...schemasOf(declaration.args), ...hidden }) as any }) as any).pipe(
     Program.inputs(inputSchema(declaration) as any, (message: any, { args }: any) => {
       // A typed line names the input in its `name`. The receiver is the gate: a name it does not take is refused here.
       const typed = message._tag === "typed";
@@ -193,3 +218,5 @@ export const program = <D extends Declaration>(declaration: D, handlers: Handler
       return handler(fields, { args, as: args.$as, emit: emitAs(args) }).pipe(Effect.tapCause(sayCause(args.$as)));
     }),
   );
+  return init === undefined ? made : made.pipe((Program.init as any)(({ args }: any) => init(args)));
+};

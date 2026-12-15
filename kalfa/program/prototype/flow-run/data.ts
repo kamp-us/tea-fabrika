@@ -57,9 +57,11 @@ export interface FlowData {
   readonly steps: ReadonlyArray<Step>;
   readonly edges: ReadonlyArray<Edge>;
   readonly inputs: ReadonlyArray<FlowInput>;
+  /** The run's dollar budget, a room setting, or none (the checker's and the search's data). */
+  readonly budget: number | null;
 }
 
-export const empty: FlowData = { steps: [], edges: [], inputs: [] };
+export const empty: FlowData = { steps: [], edges: [], inputs: [], budget: null };
 
 /**
  * The one event the runner makes for a step, which no program declares: the step is gone for good.
@@ -92,9 +94,17 @@ export interface FlowState {
   /** The steps that are gone for good, each with the reason its last life ended. */
   readonly gone: Readonly<Record<string, string>>;
   readonly ended: { readonly ending: "done" | "stopped"; readonly why: string | null } | null;
+  /** Each agent turn's cost, by turn id (the step and its turn), or null when its harness reported none. */
+  readonly costs: Readonly<Record<string, number | null>>;
+  /** The budget now: the room setting at start, or the amount a person named when asked. */
+  readonly budget: number | null;
+  /** The budget question, while it waits for a person. */
+  readonly asking: { readonly spent: number; readonly budget: number } | null;
+  /** The sends held while the budget question waits: no new turn starts. */
+  readonly held: ReadonlyArray<Extract<Action, { _tag: "send" }>>;
 }
 
-export const first: FlowState = { used: {}, seen: {}, holes: [], gone: {}, ended: null };
+export const first: FlowState = { used: {}, seen: {}, holes: [], gone: {}, ended: null, costs: {}, budget: null, asking: null, held: [] };
 
 export const open = (state: FlowState): ReadonlyArray<Hole> => state.holes.filter((hole) => hole.answeredBy === null);
 export const showHole = (hole: Hole) => `@${hole.from}: ${hole.event} -> ?`;
@@ -187,9 +197,69 @@ export const handle = (
   const done = ended as FlowState["ended"];
   if (done !== null) actions.push({ _tag: "end", ending: done.ending, why: done.why, note: "" });
 
+  // The budget question waits: no new turn starts, so every send is held until a person answers. An ending still ends.
+  // PICK: the flow holds every send, a ci check too, and not only those that start an agent's turn.
+  const held = [...state.held];
+  const out = actions.map((action): Action => {
+    if (action._tag !== "send" || state.asking === null) return action;
+    held.push(action);
+    const fields = Object.entries(action.fields).map(([k, v]) => `${k}: ${v}`).join(", ");
+    return { _tag: "note", note: `held: ${action.to}.${action.input}${fields === "" ? "" : ` { ${fields} }`}, no new turn starts while the budget question waits` };
+  });
+
   const seen = runnerMade ? state.seen : { ...state.seen, [heard.from]: heard.seq };
-  return { state: { used, seen, holes, gone, ended: done }, actions };
+  return { state: { ...state, used, seen, holes, gone, ended: done, held }, actions: out };
 };
+
+// ── the budget ──────────────────────────────────────────────────────────────
+
+/** One agent turn's cost, as its step tells the flow when the turn ends. Null: its harness reports none. */
+export interface TurnCost {
+  readonly from: string;
+  readonly turn: number;
+  readonly cost: number | null;
+}
+
+export const dollars = (amount: number) => `$${amount.toFixed(2)}`;
+
+/** What the run has spent: the sum of the costs that were reported, and the turns whose cost was not. */
+export const spentOf = (state: FlowState) => {
+  const all = Object.entries(state.costs);
+  const total = Math.round(all.reduce((sum, [, cost]) => sum + (cost ?? 0), 0) * 100) / 100;
+  return { total, unreported: all.filter(([, cost]) => cost === null).map(([id]) => id) };
+};
+
+/** The run's spending as a person reads it. A cost that was not reported is named, never counted as zero. */
+export const showSpent = (state: FlowState) => {
+  const { total, unreported } = spentOf(state);
+  const of = state.budget === null ? "" : ` of ${dollars(state.budget)}`;
+  if (unreported.length === 0) return `spent ${dollars(total)}${of}`;
+  return `spent at least ${dollars(total)}${of}; ${unreported.join(", ")} not reported, not counted as $0`;
+};
+
+/**
+ * One turn's cost in. The budget is checked here, when a turn has ended, and never in the middle of one. When the total
+ * passes the budget, the flow asks a person once, and holds every send until the answer. A turn id seen before is not
+ * billed twice: a step started again after a crash rejoins its turn.
+ */
+export const spend = (
+  state: FlowState,
+  paid: TurnCost,
+): { readonly state: FlowState; readonly actions: ReadonlyArray<{ readonly _tag: "note" | "ask"; readonly note: string }> } => {
+  const id = `${paid.from} turn ${paid.turn}`;
+  if (id in state.costs) return { state, actions: [{ _tag: "note", note: `not billed twice: ${id} was counted before` }] };
+  const next: FlowState = { ...state, costs: { ...state.costs, [id]: paid.cost } };
+  const check = { _tag: "note", note: `budget check: ${showSpent(next)}` } as const;
+  const { total } = spentOf(next);
+  if (next.budget === null || total <= next.budget || next.asking !== null || next.ended !== null) return { state: next, actions: [check] };
+  return {
+    state: { ...next, asking: { spent: total, budget: next.budget } },
+    actions: [check, { _tag: "ask", note: `${dollars(total)} spent of ${dollars(next.budget)}. Go on?` }],
+  };
+};
+
+/** PLACEHOLDER name: the input that answers the budget question, `budget --amount 20`. The design has not named it. */
+export const BUDGET = "budget";
 
 /** Who sent an input. STAND-IN: the package carries no sender, so it travels as plain data in the message. */
 export interface Sender {
@@ -206,7 +276,7 @@ export interface Said {
 }
 
 export type Reply =
-  | { readonly _tag: "send"; readonly to: string; readonly input: string; readonly fields: Values }
+  | { readonly _tag: "send"; readonly to: string; readonly input: string; readonly fields: Values; readonly note?: string }
   | { readonly _tag: "refused"; readonly why: string }
   | { readonly _tag: "answered"; readonly hole: Hole; readonly by: string }
   | { readonly _tag: "note"; readonly note: string };
@@ -223,6 +293,8 @@ export const answer = (
 ): { readonly state: FlowState; readonly replies: ReadonlyArray<Reply> } => {
   const refuse = (why: string) => ({ state, replies: [{ _tag: "refused", why } as const] });
   if (state.ended !== null) return refuse(`the flow has ended ${state.ended.ending}`);
+  if (said.name === BUDGET) return answerBudget(state, said);
+  if (state.asking !== null) return refuse(`it waits on its budget question, and no new turn starts while it waits`);
   const input = data.inputs.find((one) => one.name === said.name);
   if (input === undefined) {
     const takes = data.inputs.map((one) => one.name).join(", ");
@@ -247,6 +319,24 @@ export const answer = (
   }
   const holes = state.holes.map((hole) => (closing.includes(hole) ? { ...hole, answeredBy: said.by.name } : hole));
   return { state: { ...state, holes }, replies };
+};
+
+/**
+ * The answer to the budget question: a person names a new amount, and the held sends go out. Stopping the run is
+ * `stop`, as for any hole. Changing the budget when nothing asks waits: the design has not built it.
+ */
+const answerBudget = (state: FlowState, said: Said): { readonly state: FlowState; readonly replies: ReadonlyArray<Reply> } => {
+  const refuse = (why: string) => ({ state, replies: [{ _tag: "refused", why } as const] });
+  if (state.asking === null) return refuse("no budget question is open, and changing the budget on the line waits");
+  if (said.by.kind === "agent") return refuse("it is waiting on a person, and an agent cannot answer the budget question");
+  const amount = Number(said.fields["amount"]);
+  if (!Number.isFinite(amount)) return refuse(`${BUDGET} needs --amount, in dollars`);
+  if (amount <= state.asking.spent) return refuse(`${dollars(amount)} is not more than the ${dollars(state.asking.spent)} spent: name more, or stop the flow`);
+  const replies: Array<Reply> = [
+    { _tag: "note", note: `[budget question] answered by ${said.by.name}: go on, the budget is ${dollars(amount)}` },
+    ...state.held.map((send) => ({ _tag: "send", to: send.to, input: send.input, fields: send.fields, note: "held until the answer" }) as const),
+  ];
+  return { state: { ...state, budget: amount, asking: null, held: [] }, replies };
 };
 
 // ── the checker ─────────────────────────────────────────────────────────────

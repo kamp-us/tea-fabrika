@@ -19,6 +19,21 @@ event of its steps once and in order, and does a restart in the middle send noth
    one last event the runner makes, `ended { reason }` (a placeholder name). With no line for it, that is a hole. An
    edge that sends to a gone step opens a hole.
 
+**Round 3** puts three rulings from https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536 into it:
+
+1. A run names two agents. `land --ticket 7 --builder forge --reviewer scout as t7` fills
+   `build --ticket $ticket --by $builder` and `review --by $reviewer`. `review` refuses to start when its agent already
+   builds in that room for that person, and the run stops before any turn, with $0 spent.
+2. A turn that ends with no answer (`max_tokens`, `refusal`, `max_turn_requests`, or an answer that does not fit) makes
+   the step emit `stuck { why }` with the stop reason. `review` has `stuck` too, and `land.fab` has
+   `@reviewer: stuck -> stopped!`. No step retries by itself.
+3. A run has a dollar budget, a room setting, shown when it starts and checked each time a turn ends. When the total
+   passes it, the flow asks its starter once and starts no new turn while it waits. The answer is
+   `@t7 budget --amount 20`, and the run goes on, or `stop t7`. A cost the harness does not report is shown as "not
+   reported", never as zero. So a run whose costs all go unreported is never asked: the budget cannot catch it. Each
+   fake turn costs $2 (build) or $1 (review) unless the plan names a cost, `changes $1.30`. The room's budget is $50
+   unless a scenario sets it.
+
 ## Run
 
 From `kalfa/program`:
@@ -27,7 +42,8 @@ From `kalfa/program`:
 node prototype/flow-run/run.ts            # every run, each with its trace, then every check in one list
 node prototype/flow-run/run.ts restart    # one run: happy, failed-twice, refill, failed-four, hole, land-failed, twice,
                                           # restart, again, typo, both, room, and from round 2: reach, agent,
-                                          # two-holes, bare, crash, gone, gone-edge, caught, canceled, replaced, withdrawn, fix-during-wait, and outside-pushes
+                                          # two-holes, bare, crash, gone, gone-edge, caught, canceled, replaced, withdrawn, fix-during-wait, and outside-pushes,
+                                          # and from round 3: same-agent-twice, reviewer-stuck, over-budget, and cost-not-reported
 nice -n 15 ../../node_modules/.bin/tsc -p prototype/flow-run
 ```
 
@@ -35,15 +51,20 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
 
 ## Files
 
-- `land.fab`: the script, as the flow answer has it, with its `inputs` line. `both.fab`: two edges on one event.
+- `land.fab`: the script, as the flow answer has it, with its `inputs` line, its two agents and the reviewer's `stuck`.
+  `both.fab`: two edges on one event.
   `run.ts` makes two more scripts from `land.fab`: `bare` (no `inputs` line) and `guarded` (one more line,
   `@builder: ended -> stopped!`).
 - `parse.ts`: text to a script, and a script with its args to flow data.
 - `data.ts`: the flow data, `handle` (one event in, the new state and what to do out, no Effect), `answer` (the same
-  for one input sent to the flow itself), the checker, and the worst case counted two ways.
+  for one input sent to the flow itself), `spend` (one turn's cost in, and the budget check), the checker, and the worst
+  case counted two ways.
 - `declare.ts`: a declaration with events, `emit`, the one shape of a typed line, and the planned deaths.
 - `flow.ts`: the `flow` program. The same program is a script's flow and the room's flow.
-- `fakes.ts`: the four fake programs and the plan they follow. `ci` emits `passed { head }`, `failed { why }` or
+- `fakes.ts`: the four fake programs and the plan they follow. `build` and `review` are agent steps: each opens its
+  agent's session in its init, in a table that stands in for Agents (0066), one session per agent, per person, per room
+  (0134). Each turn says how it ended and what it cost. The agents are `forge` and `scout` on Claude, and `loom` on
+  Codex, which reports no cost. `ci` emits `passed { head }`, `failed { why }` or
   `canceled { account }`, as https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435 settles. `deliver` takes `ready { head }`
   and emits `landed { head }`, `failed { why }`, `replaced { head }` or `withdrawn { account }`, as
   https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681 settles.
@@ -72,5 +93,21 @@ A check line reads `HELD` or `BROKE`. A `GAP` line is something the run shows th
   pushes as the run's own GitHub App.
 - **A person's yes.** `deliver` has one input in the design, `ready`. The fake also takes `yes`, which the app sends by
   hand, to stand for a person's review on GitHub.
+- **Who started the run.** A step works for the person who started its flow. The package carries no starter on a
+  start, so it travels as a hidden arg, `$for`, as plain data, like a typed line's sender. The room's flow passes the
+  typer of each line it starts.
+- **Starting every step first.** The flow starts every step before it sends any its `started`, so a step that refuses
+  to start stops the run before any turn. A refused start is the package's own `not_started`, from a failed init.
+- **Why a start was refused.** COUNTED AS A GAP. A failed start answers only its error's class, never its words. So
+  the flow's `stopped { why }` and the room read `reviewer did not start (AgentAlreadyBuildsHere)`, and the full reason
+  is only in the reviewer's own trace line. The design does not say how a refusal's words reach the person.
+- **A turn's cost.** COUNTED AS A GAP. The design says the flow sums each turn's cost, not how it hears it. Here a step
+  sends `spent { turn, cost }` to its listener when a turn ends, before the turn's events, as a tool, so a step run
+  again after a crash tells it once. It is not an event, so no line of a script can name it. A turn the flow already
+  counted is not billed twice.
+- **The budget's answer.** PLACEHOLDER name: `budget --amount <dollars>`, an input every flow takes, which no script
+  declares. A person answers; an agent is refused. Changing the budget when nothing asks waits, as the ruling says.
+  PICK: while the question waits, the flow holds every send, a ci check too, not only those that start a turn, and
+  refuses an input to a step.
 - **A "no" to the typer.** A flow that refuses an input emits `refused`. The room has no line for it, so the room shows
   it as a hole. The design wants only the typer to see it.

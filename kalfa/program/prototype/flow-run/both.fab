@@ -3,7 +3,7 @@ from "/project/kamp-us/packs/fabrikalfa" use build, ci, review
 
 args --ticket build.ticket
 
-build --ticket $ticket as builder
+build --ticket $ticket --by @forge as builder
 ci as ci
 review --by @scout as reviewer
 
@@ -16,3 +16,4 @@ review --by @scout as reviewer
 @ci: canceled       -> stopped!
 @reviewer: approved -> ?
 @reviewer: changes  -> ?
+@reviewer: stuck    -> stopped!
