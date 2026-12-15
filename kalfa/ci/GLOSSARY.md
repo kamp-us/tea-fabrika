@@ -58,8 +58,9 @@ and asks for the endings after it.
 _Avoid_: offset, cursor, sequence, revision (the Ledger's word, which counts every entry)
 
 **Canceler**:
-What stopped a canceled build: a person, and with later tickets the asker, a preempt, the floor or triage. Today CI
-sends no cancel of its own, so a cancel the host reports is a person's.
+What stopped a canceled build: a person, the asker, and with later tickets a preempt, the floor or triage. The asker is
+a canceler when the step that asked for the build is gone for good, by a stop, a kill or its flow ending. A crash and
+restart is not. Today CI sends no cancel of its own, so a cancel the host reports is a person's.
 _Avoid_: by, canceled by, actor, source
 
 **Watch**:
@@ -152,6 +153,10 @@ _Avoid_: run, workflow run, host status; last seen, updated time (for a running 
 **Job verdict**:
 Whether one job passed or failed. Only the jobs that count decide the build's verdict.
 _Avoid_: job result, job status, conclusion
+
+**Job notes**:
+The short lines a host pins to one job, each with a file, a line and a message. A failed build's why is made from them.
+_Avoid_: annotations, problems, diagnostics
 
 **Report**:
 What the host said of each job of one build when it ended: each job's name with its job verdict. CI keeps the whole
