@@ -12,9 +12,10 @@
 //   list    where the open list sits: below the prompt (as bash, zsh, fish), over (in place of the questions),
 //           row (one more row above the prompt), inline (on the prompt line). ctrl+t steps through them.
 //   open    tab: only when asked. at: by itself after "@". all: by itself at any word.
-//   case    exact: Enter refuses @Scout with one guess. any: a capital never matters. Tab forgives a capital in both.
+// A capital is not a switch (ruled 2026-12-16): Tab forgives it and writes the real name. Enter is exact, so @Scout is
+// refused with one guess.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light]
-//        [--list=below|over|row|inline] [--open=tab|at|all] [--case=exact|any]
+//        [--list=below|over|row|inline] [--open=tab|at|all]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -22,8 +23,8 @@ let mode = args.includes("lines") ? "lines" : "live";
 const FAST = args.includes("--fast"), IDS = args.includes("--ids"), STOP = Number(opt("stop", 400));
 const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "tokens-light"];
 let color = process.env.NO_COLOR ? "off" : opt("color", "rich");
-const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], CASES = ["exact", "any"];
-let place = opt("list", "below"), openOn = opt("open", "tab"), anyCase = opt("case", "exact") === "any";
+const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"];
+let place = opt("list", "below"), openOn = opt("open", "tab");
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
@@ -47,11 +48,10 @@ const w = (s) => out.write(s);
 
 const ME = "ada", ROOM = "land-7", PROMPT = `${ROOM}> `;
 const SIX = ["ps", "summon", "stop", "kill", "help", "exit"];          // fabsh's own words
-const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "case"];   // programs; all but the first two are the try's own switches
+const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open"];   // programs; all but the first two are the try's own switches
 const WORDS = new Set([...SIX, ...PROGRAMS]);
 const NAMES = new Set(["ada", "noor", "scout", "forge"]);
-// case any: a name is lower case, so a capital can only mean that one name
-const canon = (nm) => (anyCase && !NAMES.has(nm) && NAMES.has(nm.toLowerCase()) ? nm.toLowerCase() : nm);
+// a name is lower case: a capital at Enter is refused, with the real name as the one guess
 const noName = (nm) => `no ${nm} here` + (NAMES.has(nm.toLowerCase()) ? `. did you mean @${nm.toLowerCase()}` : "");
 // A 16 color theme has red, yellow and green for state and blue for "your turn". These four are what is left for names.
 const PEOPLE = ["ada", "noor", "scout", "forge"], PALETTE = [96, 95, 36, 35];
@@ -116,7 +116,7 @@ function next() {
   return ev;
 }
 
-const bare = (t) => canon(t.slice(1).replace(/[^\w-]+$/, ""));
+const bare = (t) => t.slice(1).replace(/[^\w-]+$/, "");
 const known = (t) => t[0] === "@" && NAMES.has(bare(t));
 const mentions = (text) => text.split(/(\s+)/).map((t) => (known(t) ? hue(nameHue(bare(t)) || 35, t) : t)).join("");
 function syn(text) { // tones for a typed line: the talk mark, a word fabsh knows, a name, a flag
@@ -149,7 +149,7 @@ function fmt(ev, tail = "", pad = 0, o = {}) {
 // The table: what each program declares. A word after a flag or "as" takes a hint (free text) or a kind of name.
 const AGENTS = ["scout", "forge"], isFlow = (nm) => /^t\d+$/.test(nm);
 const TAKES = { __proto__: null, "--ticket": "a ticket number", as: "a new name", "--builder": "agent", "--reviewer": "agent" };
-const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS, case: CASES };
+const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS };
 const names = (kind, skip) => [...NAMES].filter((nm) => nm !== skip && (kind === "agent" ? AGENTS.includes(nm) : kind === "flow" ? isFlow(nm) : true)).map((nm) => "@" + nm);
 function candidates(line) { // { start: where the word under the cursor begins, list: what fits there, hint: for when nothing does }
   const chat = line[0] === "#", start = chat ? (line.match(/@\S*$/)?.index ?? line.length) : line.search(/\S*$/);
@@ -190,7 +190,7 @@ function tab() {
 function promptRow() {
   const room = cols - 1 - PROMPT.length, shown = cut(input, room);
   const bad = input[0] !== "#" && !comp?.open && input.match(/@(\S+)/), left = room - [...shown].length;
-  const note = bad && !NAMES.has(canon(bad[1])) && left > 12 ? cut(`  no ${bad[1]} here`, left) : "";
+  const note = bad && !NAMES.has(bad[1]) && left > 12 ? cut(`  no ${bad[1]} here`, left) : "";
   const c = comp?.open && place === "inline" && mode === "live" && candidates(input);   // list inline: on this row, after the cursor
   const tail = c ? (left > 1 ? cut("  " + listText(c, " "), left) : "") : note || (left > 1 ? cut(guess(), left) : "");   // else the note, else the faint guess
   const paint = c && c.list.length ? mentions(tail) : dim(tail);
@@ -287,8 +287,7 @@ function lookKey(k) {
 }
 
 function submit() {
-  let line = input.trim(); input = ""; refused = false; quiet = false;
-  if (anyCase) line = line.replace(/@([\w-]+)/g, (m, nm) => "@" + canon(nm));   // case any: the line is kept with the real name
+  const line = input.trim(); input = ""; refused = false; quiet = false;
   if (!line) return redraw();
   hist.push(line);
   const tell = (text, loud = "note") => say(E(clock, "to you", "·", text, loud));
@@ -321,7 +320,7 @@ function submit() {
     tell("six words: ps summon stop kill help exit.  # says to the room.  @name sends an input", "say");
     tell("programs in this try: log @t7, and its own switches: live, lines, look (or PgUp)", "say");
     tell(`color: ${COLORS.join(" | ")}   (now: ${color})`, "say");
-    tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})   case: ${CASES.join(" | ")}   (now: ${anyCase ? "any" : "exact"})`, "say");
+    tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})`, "say");
   } else if (word === "ps") {
     for (const f of [...NAMES].filter((x) => /^t\d+$/.test(x))) tell(`@${f.padEnd(4)} ${tape.findLast((e) => e.who === f).text}`);
   } else if (word === "stop" || word === "kill") {
@@ -336,10 +335,10 @@ function submit() {
   } else if (word === "color") {
     if (COLORS.includes(arg)) { color = arg; tell(`try: color ${arg}. printed rows stay as they are. new rows and look back use it`); }
     else refuse(`color takes one of: ${COLORS.join(" ")}`);
-  } else if (word === "list" || word === "open" || word === "case") {
-    const set = { list: PLACES, open: OPENS, case: CASES }[word];
+  } else if (word === "list" || word === "open") {
+    const set = word === "list" ? PLACES : OPENS;
     if (!set.includes(arg)) refuse(`${word} takes one of: ${set.join(" ")}`);
-    else { if (word === "list") place = arg; else if (word === "open") openOn = arg; else anyCase = arg === "any"; tell(`try: ${word} ${arg}`); }
+    else { if (word === "list") place = arg; else openOn = arg; tell(`try: ${word} ${arg}`); }
   } else if (word === "look") openLook();
   else if (word === "summon" || word === "land") refuse(`this try has no ${word}`);
   else refuse(`no program ${word} here`);

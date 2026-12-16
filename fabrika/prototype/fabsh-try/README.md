@@ -17,23 +17,25 @@ what the screen shows.
 ## Completion, added 2026-12-16
 
 Tab fills what is sure, and a second Tab shows the list. A faint guess comes from your own earlier lines, and Right
-takes it. Enter runs only what is in the line. Three switches let a person compare. Each is a flag and also a typed
+takes it. Enter runs only what is in the line. Two switches let a person compare. Each is a flag and also a typed
 word at the prompt:
 
 - `list below|over|row|inline`: where the open list sits. `below` is the start: the waiting questions stay above
   the prompt and the list sits under it, as bash, zsh and fish do. `over` puts the list in place of the questions,
   `row` adds one row above the prompt, and `inline` puts it on the prompt line. Ctrl+T steps through them.
 - `open tab|at|all`: the list opens only on Tab, by itself after `@`, or by itself at any word.
-- `case exact|any`: Tab forgives a capital in both and writes the real name. `exact` refuses `@Scout` at Enter
-  with one guess. `any` keeps the line with the real name.
+
+A capital is not a switch. Tab forgives it and writes the real name, and Enter is exact: `@Scout` is refused with one
+guess.
 
 ```sh
-node fabrika/prototype/fabsh-try/fabsh-try.mjs --list=row --open=at --case=any
-node fabrika/prototype/fabsh-try/complete-check.mjs       # 25 cases in a private tmux server; name cases to run a few
+node fabrika/prototype/fabsh-try/fabsh-try.mjs --list=row --open=at
+node fabrika/prototype/fabsh-try/complete-check.mjs       # 24 cases in a private tmux server; name cases to run a few
 ```
 
-`land` is refused at Enter here. It is in the table so that its flags can be completed. Nothing in this section is
-decided: the owner has not ruled on where the list sits, how it opens or what a capital does.
+`land` is refused at Enter here. It is in the table so that its flags can be completed. Ruled by the owner on
+2026-12-16: where the list sits and how it opens are each a real setting, with no pick between their values yet, and
+a capital is never a setting. The start values here (below, Tab) are nobody's decision.
 
 ## What it showed
 

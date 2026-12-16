@@ -91,7 +91,7 @@ const cases = [
     const ok = /(\[|;)36m@scout/.test(s.rawAbove) && /(\[|;)35m@forge/.test(s.rawAbove);
     return [ok, `raw row=${JSON.stringify(s.rawAbove)}`, s];
   }],
-  // ---- added after the agent's base: the four places, the two ways to open, capitals, the tab label
+  // ---- added after the agent's base: the four places, the ways to open, capitals, the tab label
   ["m", "below (the start): questions stay above the prompt, the list sits under it", "live --list=below", async () => {
     await lit("stop @t"); await key("Tab"); const a = snap(); await lit("9"); await key("Tab"); const s = snap();
     const open = LIST3.test(a.below) && a.typed === "stop @t" && a.cx === PL + 7 && a.above.includes("@t8 raise") && a.above2.includes("@t7 fix");
@@ -127,15 +127,10 @@ const cases = [
     await lit("stop @T"); await key("Tab"); const s = snap();
     return [a.typed === "@scout " && s.typed === "stop @t" && LIST3.test(s.below), `@Sc -> ${JSON.stringify(a.typed)}; stop @T -> ${JSON.stringify(s.typed)} below=${JSON.stringify(s.below.trim())}`, s];
   }],
-  ["t1", "case exact: Enter refuses @Scout with one guess", "live", async () => {
+  ["t1", "Enter is exact: @Scout is refused with one guess, and nothing runs", "live", async () => {
     await line("@Scout hi"); await sleep(1200); const s = snap();
     const said = s.pane.some((r) => r.includes("no Scout here. did you mean @scout")), ran = s.pane.some((r) => /scout\s+#\s+@ada on it/.test(r));
     return [said && !ran, `refused with a guess=${said}, scout answered=${ran}`, s];
-  }],
-  ["t2", "case any: @Scout is @scout, kept with the real name", "live --case=any", async () => {
-    await line("@Scout hi"); await sleep(1200); const s = snap();
-    const kept = s.pane.some((r) => /ada\s+>\s+@scout hi/.test(r)), ran = s.pane.some((r) => /scout\s+#\s+@ada on it/.test(r)), said = s.pane.some((r) => r.includes("no Scout here"));
-    return [kept && ran && !said, `kept as @scout=${kept}, scout answered=${ran}, refused=${said}`, s];
   }],
   ["u", "<tab> on the question shows only on an empty line", "live --list=below", async () => {
     const a = snap(); await lit("s"); const s = snap();
