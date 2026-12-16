@@ -285,8 +285,9 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
   true of its moment.
 - **Linear:** No Linear answer for a terminal. Linear's views are web pages that repaint any part.
 - **Elm or OTP:** the view reads tokens, as an Elm view reads its model; a theme swap is a new value, not new code.
-- **WCAG:** 1.4.1 Use of Color, 1.4.3 Contrast (Minimum): every color drawn as text reaches 4.5:1. A screen reader
-  does not hear color. Needs a color-blind check, which nobody has run.
+- **WCAG:** 1.4.1 Use of Color, 1.4.3 Contrast (Minimum): a color drawn as text has to reach 4.5:1, and the dark
+  look's family shades were measured at that (S15). A screen reader does not hear color. Needs a color-blind check,
+  which nobody has run.
 
 ## S15: an actor's color comes from the person who started it
 

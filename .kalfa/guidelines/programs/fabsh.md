@@ -130,5 +130,5 @@ fabsh$ dismiss scout
 - No screen reader has run on the status and reply regions.
 - How fabsh looks (where the line sits, what an answer and a running line show) has a proposal with four drawn
   designs, never picked ([pull request 1254](https://github.com/kamp-us/tea-fabrika/pull/1254), closed). Its rules
-  are not carried here; a proposed page carries them now, on [fabsh's screen](./fabsh-screen.md).
+  are not carried here. How fabsh looks is proposed anew on [fabsh's screen](./fabsh-screen.md).
 - How a line in a long room talk feels with the `#room` prefix on every line is untested.
