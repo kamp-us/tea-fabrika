@@ -1,0 +1,1480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The room with ears, v5 on the grid: fabsh in one pane</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../tokens.css">
+<style>
+/*
+ * Round 5, seat grid-r2: ears-grid/v4.html refined (a wait said once, no private sign, Tab for the way out, air
+ * where the story breaks, syntax on typed lines). Round 4 said: the same page as combo-ears/v3.html, drawn on a terminal's
+ * character grid. Inside the pane: one face and one size (the person's config), one row height (--row), one bold.
+ * Hierarchy from four things only: where a thing sits, how bright it is (faint, plain, bright), reverse video
+ * (one span: where the keyboard is) and the one accent (the way out). Red is only the word for a failure.
+ */
+:root {
+  --tone-yours: var(--turn-text); /* the one accent: the way out of what waits on you. light indigo a11, dark indigo 11 */
+  --tone-broke: var(--stuck);     /* a failure's word, and nothing else. light red 12, dark red 11 */
+  --tone-peek: var(--surface-hover); /* the wash behind a peek's rows. slate a3 */
+  --row: 20px;                    /* the one row height */
+  /* Syntax, colors mode only. What a person's theme would supply; each passes 4.5:1 on the pane in both themes.
+     None is the accent (indigo), the failure red, or a state color (amber, green). */
+  --syn-word: light-dark(#107d98, #4ccce6);   /* a word fabsh knows. cyan 11 */
+  --syn-name: light-dark(#953ea3, #e796f3);   /* a name. plum 11 */
+  --syn-string: light-dark(#815e46, #dbb594); /* a quoted string. brown 11 */
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--surface-sunken); color: var(--text-primary); font: 400 var(--fs-body) / 1.5 var(--font); overflow: hidden; }
+button { font: inherit; color: inherit; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* ---------- The chassis, as it was in v3 (round one's page.css) ---------- */
+.frame { height: 100dvh; display: flex; flex-direction: column; }
+.with-bar .frame { height: calc(100dvh - 60px); }
+.topbar { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--s-4); height: 28px; padding: 0 var(--s-3); color: var(--tile-text); font: 400 var(--fs-small) / var(--s-5) var(--mono); white-space: nowrap; }
+.topbar .on { color: var(--tile-text-on); }
+.top-items { display: flex; gap: var(--s-4); align-items: center; }
+.inbox { border: 0; background: none; padding: 0; color: var(--tile-text); font: 400 var(--fs-small) / var(--s-5) var(--mono); cursor: pointer; }
+.inbox.some { color: var(--tile-text-on); font-weight: 500; }
+.topbar :focus-visible, .bar :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.desk { flex: 1; min-height: 0; display: grid; gap: var(--s-1); padding: 0 var(--s-1); }
+.l-one { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.l-2x2 { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.tile { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-lg); outline: 1px solid var(--tile-edge); outline-offset: -1px; background: var(--surface); }
+.tile.focused { outline-color: var(--tile-edge-on); }
+.titlebar { display: flex; flex: none; align-items: center; gap: var(--s-2); height: var(--s-5); padding-inline: var(--s-3); overflow: hidden; background: var(--tile-wash); color: var(--tile-text); font: 400 var(--fs-small) / var(--s-5) var(--mono); white-space: nowrap; user-select: none; }
+.tile.focused .titlebar { background: var(--tile-wash-on); }
+.tile.focused .tile-name { color: var(--tile-text-on); font-weight: 500; }
+.tile-state::before { content: "·" / ""; padding-right: var(--s-2); }
+.tile-id { margin-left: auto; }
+.statusbar { flex: none; display: flex; column-gap: var(--s-2); height: var(--s-5); padding: 0 var(--s-3); overflow: hidden; color: var(--tile-text-on); font: 400 var(--fs-small) / var(--s-5) var(--mono); white-space: nowrap; }
+.statusbar .way-out { margin-left: auto; color: var(--tile-text); }
+
+/* ---------- The pane: one grid of character cells ---------- */
+/* One face, one size, one row height. Every element inherits all three; nothing in the pane may set its own. */
+.pane { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 2ch 0 1ch;
+  font: 400 var(--size, 13px) / var(--row) var(--face, monospace); color: var(--text-primary); font-variant-ligatures: none; font-kerning: none; }
+.pane * { font-family: inherit; font-size: inherit; line-height: inherit; font-style: normal; letter-spacing: 0; text-decoration: none; }
+.pane b, .pane kbd { font-weight: 700; }
+.pane button { border: 0; background: none; padding: 0; margin: 0; color: inherit; cursor: pointer; text-align: inherit; font-weight: inherit; border-radius: 0; vertical-align: top; }
+.pane ::selection { background: var(--text-primary); color: var(--surface); }
+.fnt { color: var(--text-faint); }
+.broke { color: var(--tone-broke); }
+
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; scrollbar-width: none; }
+.log, .foot { margin: 0; padding: 0; }
+.log { margin-top: auto; }
+
+/* A row: time, name, a one-character sign, then the text. Each column starts at the same cell on every row.
+   A long line wraps under the text column, which stops at 100 characters. */
+.row { display: grid; grid-template-columns: 5ch 11ch 1ch minmax(0, 100ch); column-gap: 1ch; }
+.c-tm { color: var(--text-faint); white-space: nowrap; overflow: hidden; }
+.c-who { color: var(--text-faint); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-sg { color: var(--text-faint); white-space: pre; }
+.c-tx { min-width: 0; overflow-wrap: anywhere; }
+.res { display: inline-block; max-width: 100%; vertical-align: top; }
+.c-who .h { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Three brightness levels. faint: the machine and the past. plain: what was said. bright (the one bold):
+   what waits on you, a refusal's or an ending's first word, your name in a line, the prompt. */
+.row.hum .c-who, .row.hum .c-tx { color: var(--text-faint); }
+.row.bright .c-who, .row.bright .c-sg, .row.bright .c-tx { color: var(--text-primary); font-weight: 700; }
+.trouble { color: var(--text-primary); }
+
+/* What you can move to and press Enter on: a name, a fold's count, your old line, the way out.
+   Nothing is underlined. Where the keyboard is, the cell run is reversed: the one reversed span in a view. */
+.h:hover, .redo:hover, .fold:hover, .more:hover, .way:hover { color: var(--text-primary); }
+.fold, .more { color: var(--text-faint); white-space: nowrap; }
+.pane :focus-visible { outline: none; background: var(--text-primary); color: var(--surface) !important; }
+.pane :focus-visible * { color: var(--surface) !important; }
+
+/* Syntax, only on what was typed: the prompt, the > rows, and fabsh lines in help. Five kinds: a word fabsh knows
+   (sy-w), a name (sy-n), a flag (sy-f), a quoted string (sy-s), a talk mark or a comment (sy-c). off: one tone.
+   tones: no hue, only the grid's brightness levels and its one bold. colors: three quiet hues and the faint level. */
+[data-syntax="tones"] .pane .sy-w { font-weight: 700; }
+[data-syntax="tones"] .pane .sy-f, [data-syntax="tones"] .pane .sy-c { color: var(--text-faint); }
+[data-syntax="colors"] .pane .sy-w { color: var(--syn-word); }
+[data-syntax="colors"] .pane .sy-n { color: var(--syn-name); }
+[data-syntax="colors"] .pane .sy-s { color: var(--syn-string); }
+[data-syntax="colors"] .pane .sy-f, [data-syntax="colors"] .pane .sy-c { color: var(--text-faint); }
+/* A name fabsh cannot resolve, in the prompt before Enter: drawn faint, never colored or red (nothing has failed),
+   and said in words after the cursor. */
+.pane .sy-x { color: var(--text-faint) !important; }
+.unknown { color: var(--text-faint); padding-left: 2ch; }
+/* A folded row stays quiet: syntax never lifts it. */
+.row.hum [class^="sy-"] { color: inherit !important; font-weight: inherit !important; }
+
+/* A peek: a run of rows on a wash, under the line it opened from. A view, not a line. */
+.row.peek .c-tx { background: var(--tone-peek); padding: 0 1ch; }
+
+/* Command output: ps lines up by character; help is two columns of cells. */
+.ps { border-collapse: collapse; border-spacing: 0; }
+.ps th, .ps td { padding: 0 2ch 0 0; text-align: left; font-weight: 400; white-space: nowrap; vertical-align: top; }
+.ps thead th, .ps .who, .ps .tree, .ps .nr, .ps .note { color: var(--text-faint); }
+.ps .who { text-align: right; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 2ch; }
+.kv dd { color: var(--text-faint); }
+
+/* Since you left: a rule made of characters, for one reader. */
+.row.mark .c-tx { white-space: nowrap; overflow: hidden; color: var(--text-faint); }
+
+/* The foot: the present. The room now, what waits on you with its way out, then your prompt. */
+.room .c-tx { display: flex; flex-wrap: wrap; column-gap: 3ch; color: var(--text-faint); }
+.it { white-space: nowrap; }
+.pane [hidden] { display: none !important; }
+.it .nm { color: var(--text-primary); }
+.need .c-who, .need .c-sg { color: var(--text-primary); }
+.need .key { color: var(--text-primary); }
+.way { color: var(--text-primary); white-space: nowrap; }
+.way.ink { color: var(--tone-yours); }
+.prompt { cursor: text; }
+.prompt .c-who, .prompt .c-sg { color: var(--text-primary); font-weight: 700; }
+.field { position: relative; white-space: pre; overflow: hidden; }
+.field input { position: absolute; inset: 0; width: 100%; opacity: 0; border: 0; padding: 0; margin: 0; }
+.field input:focus-visible { background: none; }
+/* The cursor is a cell. Solid (reversed) while the prompt has the keyboard; hollow when something else has it. */
+.cursor { display: inline-block; width: 1ch; height: var(--row); vertical-align: top; box-shadow: inset 0 0 0 1px var(--text-faint); }
+.prompt:focus-within .cursor { background: var(--text-primary); box-shadow: none; }
+
+/* The typing sign: three dot characters. enabled: a bright dot walks; reduced: all three brighten in place; disabled: still. */
+.dots i { color: var(--text-faint); }
+[data-motion="enabled"] .dots i { animation: walk 1.2s steps(1, end) infinite; }
+[data-motion="enabled"] .dots i:nth-child(2) { animation-delay: 0.4s; }
+[data-motion="enabled"] .dots i:nth-child(3) { animation-delay: 0.8s; }
+[data-motion="reduced"] .dots i { animation: glow 2.4s ease-in-out infinite; }
+@keyframes walk { 0% { color: var(--text-primary); } 33% { color: var(--text-faint); } 100% { color: var(--text-faint); } }
+@keyframes glow { 0%, 100% { color: var(--text-faint); } 50% { color: var(--text-primary); } }
+
+/* A small pane: ps drops its notes, which a peek and help still give. */
+@container (max-width: 760px) { .ps .note { display: none; } }
+
+/* ---------- The switcher and the side panel: the page's own, never the design ---------- */
+.bar { position: fixed; left: 50%; bottom: var(--s-3); transform: translateX(-50%); z-index: 10; display: flex; align-items: center; gap: var(--s-1); max-width: calc(100vw - 16px); overflow-x: auto; padding: var(--s-1) var(--s-2); border-radius: var(--r-lg); background: var(--text-primary); color: var(--surface); font-size: var(--fs-small); white-space: nowrap; }
+.bar[hidden], .notes[hidden] { display: none; }
+.bar button { height: 28px; min-width: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r); background: none; cursor: pointer; }
+.bar button:hover { outline: 1px solid var(--surface); outline-offset: -1px; }
+.bar button[aria-pressed="true"] { background: var(--surface); color: var(--text-primary); font-weight: 500; }
+.bar :focus-visible { outline: 2px solid var(--surface); outline-offset: -3px; }
+.bar-label { padding: 0 var(--s-1); display: inline-block; min-width: 230px; text-align: center; }
+.bar-cap { padding: 0 var(--s-1) 0 var(--s-2); }
+.bar-sep { width: 1px; height: 16px; margin: 0 var(--s-1); background: var(--surface); opacity: 0.4; }
+.bar-group { display: inline-flex; gap: 2px; }
+.notes { position: fixed; top: 36px; right: var(--s-4); bottom: 76px; width: min(540px, calc(100vw - 32px)); z-index: 9; overflow: auto; padding: var(--s-5); border-radius: var(--r-lg); background: var(--surface-raised); outline: 1px solid var(--border-strong); }
+.notes h1 { font: 600 var(--fs-title) / 1.3 var(--font); padding-bottom: var(--s-2); }
+.notes h2 { font: 600 var(--fs-head) / 1.4 var(--font); padding: var(--s-4) 0 var(--s-1); }
+.notes p { padding-bottom: var(--s-2); }
+.notes li { padding: 0 0 var(--s-1) var(--s-3); text-indent: calc(-1 * var(--s-3)); }
+.notes li::before { content: "-" / ""; display: inline-block; width: var(--s-3); text-indent: 0; color: var(--text-faint); }
+.notes code, .notes pre { font-family: var(--mono); }
+.notes pre { margin: 0 0 var(--s-2); font: 400 var(--fs-small) / 1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The picker in the bar, the page's own: it stands in for a person's config. */
+.bar select { height: 28px; max-width: 220px; padding: 0 var(--s-1); border: 1px solid transparent; border-radius: var(--r); background: none; color: inherit; font: inherit; cursor: pointer; }
+.bar select:hover { border-color: var(--surface); }
+.bar-note { padding: 0 var(--s-1); font-weight: 500; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="polite" class="sr" aria-live="polite"></div>
+<aside id="notes" class="notes" aria-label="About this prototype" hidden></aside>
+<nav id="bar" class="bar" aria-label="Prototype switcher, not part of the design"></nav>
+<script>
+"use strict";
+(() => {
+/* ======================================================================================
+ * The facts. A fact says what happened. How loud it is for each reader, and so how it is
+ * drawn, is worked out when the pane is drawn. A printed line's words never change: a
+ * settled call keeps its words and loses only its weight, its way out and its clock.
+ * m: the first moment that holds the fact. seen: who hears it at all (none: everyone).
+ * branch: a fact only one later moment holds (N2b, N3, N4). obj: the thing a line names.
+ * day: 1 for after midnight (N1).
+ * ====================================================================================== */
+const AGENT_OF = { scout: "ada", forge: "ada", wren: "noor" };
+const isAgent = (n) => Object.hasOwn(AGENT_OF, n);
+const VIEWERS = ["ada", "noor", "scout", "forge"];
+
+const MOMENTS = [
+  { key: "1", label: "1 the run moving", clock: "16:42", viewer: "ada", scene: "main", at: 0 },
+  { key: "2", label: "2 reviewer comments", clock: "16:47", viewer: "ada", scene: "main", at: 1 },
+  { key: "3", label: "3 the question open", clock: "17:16", viewer: "ada", scene: "main", at: 2 },
+  { key: "3t7", label: "3, typing @t7 fix", clock: "17:16", viewer: "ada", scene: "main", at: 2, draft: '@t7 fix --notes "x"' },
+  { key: "3t9", label: "3, typing @t9 fix: no t9", clock: "17:16", viewer: "ada", scene: "main", at: 2, draft: '@t9 fix --notes "x"' },
+  { key: "4", label: "4 scout tries, refused", clock: "17:17", viewer: "scout", scene: "main", at: 3 },
+  { key: "5", label: "5 ada answers", clock: "17:19", viewer: "ada", scene: "main", at: 4 },
+  { key: "6", label: "6 merger waits for a yes", clock: "17:34", viewer: "ada", scene: "main", at: 5 },
+  { key: "6b", label: "6b noor peeks at the merger", clock: "17:35", viewer: "noor", scene: "main", at: 5, peek: { t: "17:33", who: "t7/merger" } },
+  { key: "7", label: "7 the end", clock: "17:41", viewer: "ada", scene: "main", at: 7 },
+  { key: "8", label: "8 ps", clock: "17:50", viewer: "ada", scene: "main", at: 8 },
+  { key: "B1", label: "B1 a busy room", clock: "17:16", viewer: "ada", scene: "b1", at: 0 },
+  { key: "B2", label: "B2 asked again", clock: "17:16", viewer: "ada", scene: "b2", at: 0 },
+  { key: "B3", label: "B3 a small pane", clock: "", viewer: "ada", scene: "b3", at: 0 },
+  { key: "B4", label: "B4 noor cancels ada's build", clock: "18:13", viewer: "ada", scene: "b4", at: 0 },
+  { key: "B4b", label: "B4b canceled, no name", clock: "18:16", viewer: "ada", scene: "b4b", at: 0 },
+  { key: "N1", label: "N1 the night, read at 08:30", clock: "08:30", day: 1, viewer: "ada", scene: "n1", at: 0 },
+  { key: "N2", label: "N2 an old handle", clock: "17:50", viewer: "ada", scene: "main", at: 8, branch: "N2", peek: { t: "16:42", who: "t7/builder" } },
+  { key: "N2b", label: "N2b a send to the old handle", clock: "17:51", viewer: "ada", scene: "main", at: 8, branch: "N2b" },
+  { key: "N3", label: "N3 help on a live thing", clock: "17:16", viewer: "ada", scene: "main", at: 2, branch: "N3" },
+  { key: "N4", label: "N4 the same line twice", clock: "17:52", viewer: "ada", scene: "main", at: 8, branch: "N4" },
+];
+
+/* Names, written to whoever reads them. Your own name is "you". Another person's agent is named by its person,
+   "ada's scout"; your own agent by its name alone. With no reader (a copy for pasting), every name is written out. */
+const nm = (name, v) => (name === v ? "you" : isAgent(name) && AGENT_OF[name] !== v ? `${AGENT_OF[name]}'s ${name}` : name);
+const fullName = (name) => (isAgent(name) ? `${AGENT_OF[name]}'s ${name}` : name);
+function you(name, v, verb) {
+  if (name === v) return verb === "is" ? "you are" : "you";
+  return verb === "is" ? `${nm(name, v)} is` : nm(name, v);
+}
+const poss = (name, v) => (name === v ? "your" : `${nm(name, v)}'s`);
+const agentOf = (name, v) => `${poss(AGENT_OF[name], v)} agent`;
+const youFirst = (names, v) => names.map((n) => you(n, v)).sort((a, b) => (a === "you" ? -1 : b === "you" ? 1 : 0));
+const listJoin = (list, word) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} ${word} ${list[list.length - 1]}`);
+const or = (names, v) => listJoin(youFirst(names, v), "or");
+const hereLine = (name) => (v) => (name === v ? [`you are here, ${agentOf(name, v)}`] : [{ c: name }, ` is here, ${agentOf(name, v)}`]);
+const sentAs = (as, v) => as.map((n) => (n === v ? "you" : n)).join(" + ");
+
+/* Whose run each flow is, and which agent runs which step. Every event carries everyone behind it (0142, 0143). */
+const RUN_OF = { t7: "ada", t8: "noor", t9: "ada" };
+const STEP_AGENT = { t7: { builder: "forge", reviewer: "scout" } };
+const ev = (flow, step, word, data) => ({ kind: "hum", flow, step, word, data: data || null, as: [RUN_OF[flow], ...(STEP_AGENT[flow] && STEP_AGENT[flow][step] ? [STEP_AGENT[flow][step]] : [])] });
+const othersIn = (f) => (f.as || []).some((n) => n !== RUN_OF[f.flow]) || (f.data && f.data.account && f.data.account !== RUN_OF[f.flow]);
+/* The events that mean something went wrong. A fold never hides them. */
+const TROUBLE = ["failed", "crashed", "stuck", "canceled"];
+
+const FIX_Q = "reviewer wants changes a third time. 2 of 2 fixes are used.";
+const ask = (flow, key, may, extra) => ({ who: flow, kind: "question", key, text: FIX_Q, may, fill: `@${flow} fix --notes "`, hint: `@${flow} fix --notes "…"`, ...extra });
+/* B4: one line, two people, each in their place. A person canceled on purpose: no red. */
+const canceledBy = (account) => (v) => [{ b: "stopped" }, ": ", you(account, v), " canceled ", poss("ada", v), " ", { c: "ci" }, " build on GitHub."];
+const canceledByNobody = (v) => [{ b: "stopped" }, ": ", poss("ada", v), " ", { c: "ci" }, " build was canceled on GitHub. Who canceled it is not known."];
+const answers = (flow) => (v) => ["answers ", { c: flow }, "'s question"];
+
+const MAIN = [
+  { m: 0, t: "16:36", who: "ada", kind: "typed", code: "summon scout", result: hereLine("scout") },
+  { m: 0, t: "16:36", who: "ada", kind: "typed", code: "summon forge", result: hereLine("forge") },
+  { m: 0, t: "16:38", who: "ada", kind: "typed", code: "land --ticket 7 --builder forge --reviewer scout as t7", result: [{ c: "t7" }, " started, budget $20"], obj: "k41" },
+  { m: 0, t: "16:40", who: "noor", kind: "talk", text: "is 7 the one that prints twice?" },
+  { m: 0, t: "16:40", who: "ada", kind: "talk", text: "yes. forge is on it" },
+  /* The line N2 opens later: it names the first t7's builder. Made up. */
+  { m: 0, t: "16:42", who: "t7/builder", obj: "m07", kind: "notice", word: "branched", text: "t7-prints-twice, from main" },
+  { m: 0, t: "16:42", who: "ada", kind: "typed", code: "@scout read --path post.spec" },
+  { m: 1, t: "16:43", who: "scout", kind: "talk", text: "post.spec prints #7 from two hooks. The second hook is new on this branch." },
+  { m: 1, t: "16:44", ...ev("t7", "builder", "pushed", { head: "c2" }) },
+  { m: 1, t: "16:46", ...ev("t7", "ci", "passed", { head: "c2" }) },
+  { m: 1, t: "16:47", who: "t7/reviewer", obj: "m09", kind: "notice", word: "commented", text: "post.spec loads two hooks now. On purpose?" },
+  { m: 2, t: "16:52", ...ev("t7", "reviewer", "changes") },
+  { m: 2, t: "16:58", ...ev("t7", "builder", "pushed", { head: "c3" }) },
+  { m: 2, t: "17:01", ...ev("t7", "ci", "passed", { head: "c3" }) },
+  { m: 2, t: "17:03", ...ev("t7", "reviewer", "changes") },
+  { m: 2, t: "17:05", ...ev("t7", "builder", "pushed", { head: "c4" }) },
+  { m: 2, t: "17:08", ...ev("t7", "ci", "passed", { head: "c4" }) },
+  { m: 2, t: "17:12", obj: "k41", ...ask("t7", "k41:changes", ["ada", "noor"]) },
+  /* N3: Ada asks fabsh about the six words, then about t7 while its question is open. */
+  { m: 2, t: "17:15", who: "ada", kind: "typed", code: "help", seen: ["ada"], output: "help", branch: "N3" },
+  { m: 2, t: "17:16", who: "ada", kind: "typed", code: "help t7", seen: ["ada"], output: "helpT7", branch: "N3" },
+  /* Moment 4, under the new ruling: answering a question is a room permission, off for agents in land-7. scout's
+     line goes as ada + scout and passes only if both may (0143). It is refused, and says what would work. */
+  { m: 3, t: "17:17", who: "scout", kind: "typed", code: '@t7 fix --notes "i can do this one"', seen: ["scout"],
+    refused: (v) => [{ b: "refused" }, `: in land-7, agents may not answer questions, and this went as ada + ${you("scout", v)}. `, cap(or(["ada", "noor"], v)), " may answer, or turn answering on for ", you("scout", v), " here."] },
+  { m: 4, t: "17:19", who: "ada", kind: "typed", code: '@t7 fix --notes "do what the review asked"', answers: "k41:changes", result: answers("t7") },
+  { m: 5, t: "17:27", ...ev("t7", "builder", "pushed", { head: "c5" }) },
+  { m: 5, t: "17:30", ...ev("t7", "ci", "passed", { head: "c5" }) },
+  { m: 5, t: "17:33", ...ev("t7", "reviewer", "approved", { head: "c5" }), to: "merger.ready" },
+  /* Delivery's wait. It counts in the inbox, like a question (round 3's ruling). "your yes" sits on this one line. */
+  { m: 5, t: "17:33", who: "t7/merger", obj: "m10", kind: "wait", key: "k41:yes:c5", may: ["ada", "noor"], head: "c5",
+    why: (v) => `The only yes ${v === "scout" ? "is yours" : `came from ${nm("scout", v)}`}, and here an agent's yes does not count for code.`, way: "approve c5 on GitHub" },
+  { m: 7, t: "17:36", who: "ada", kind: "typed", code: '@t7 fix --notes "rebase on main"' },
+  { m: 7, t: "17:39", who: "t7/builder", obj: "m07", kind: "notice", parts: [{ b: "crashed" }, " (timeout) and restarted: same id ", { c: "m07" }, ", now pid ", { c: "m07.2" }] },
+  { m: 7, t: "17:41", who: "t7/builder", obj: "m07", kind: "ended", parts: [{ b: "ended" }, ": ", { bad: "defect" }] },
+  /* A failure stopped it, so its stop is red. A person's stop or cancel never is. */
+  { m: 7, t: "17:41", who: "t7", obj: "k41", kind: "ended", party: ["ada"], parts: [{ bad: "stopped" }, ": builder ended (defect)"] },
+  { m: 7, t: "17:41", who: "t7/merger", obj: "m10", kind: "ended", ends: "k41:yes:c5", party: ["ada", "noor"], parts: ["ended with ", { c: "t7" }, ", before a yes came"] },
+  { m: 7, t: "17:41", kind: "hum", flow: "t7", parts: [{ c: "ci" }, " and ", { c: "reviewer" }, " ended with ", { c: "t7" }] },
+  { m: 7, t: "17:41", kind: "hum", flow: "t7", parts: [{ c: "t7" }, " ", { c: "released" }, ": the name is free"] },
+  { m: 8, t: "17:44", who: "ada", kind: "typed", code: "land --ticket 7 --builder forge --reviewer scout as t7", result: [{ c: "t7" }, " started: a new process, id ", { c: "k52" }, ", budget $20"], obj: "k52" },
+  { m: 8, t: "17:50", who: "ada", kind: "typed", code: "ps", seen: ["ada"], output: "ps", ps: "1750" },
+  /* N2b: a send to the old handle fails with words, never in silence (Erlang's send to a dead pid is the failure to avoid). */
+  { m: 8, t: "17:51", who: "ada", kind: "typed", code: '@m07 fix --notes "rebase on main"', seen: ["ada"], branch: "N2b",
+    refused: () => [{ b: "not sent" }, ": ", { c: "m07" }, " is gone for good. It was the first t7's builder and ended at 17:41 (defect). The new t7's builder is ", { c: "m15" }, ", and ", { c: "@t7 fix" }, " reaches it."] },
+  /* N4: the same line again. The first print stays as it was; the new one is a new line with its own number. */
+  { m: 8, t: "17:52", who: "ada", kind: "typed", code: "ps", seen: ["ada"], output: "ps", ps: "1752", again: true, branch: "N4" },
+];
+
+/* What is live in the room at each moment of the main run. Never a line in the log. */
+const MAIN_ROOM = [
+  [{ k: "typing", who: "noor" }, { k: "agent", who: "scout", word: "thinking", sec: 12 }, { k: "agent", who: "forge", word: "building t7", sec: 134 }],
+  [{ k: "agent", who: "scout", word: "reviewing t7", sec: 50 }],
+  [], [],
+  [{ k: "agent", who: "forge", word: "building t7", sec: 8 }],
+  [], [], [],
+  [{ k: "agent", who: "forge", word: "building t7", sec: 360 }],
+];
+const MAIN_SEAT = { 3: { key: "k41:changes", who: "ada" } };
+const MAIN_DRAFT = { 3: { ada: '@t7 fix --notes "do what the rev' } };
+
+/* B1, a busy room. Made up: t8, wren, and every line here that is not in the main run. t7's ci passes clean;
+   t8's ci fails twice and then passes. Their folded lines must not read the same. */
+const B1 = [
+  { t: "16:36", who: "ada", kind: "typed", code: "summon scout", result: hereLine("scout") },
+  { t: "16:36", who: "ada", kind: "typed", code: "summon forge", result: hereLine("forge") },
+  { t: "16:38", who: "ada", kind: "typed", code: "land --ticket 7 --builder forge --reviewer scout as t7", result: [{ c: "t7" }, " started, budget $20"], obj: "k41" },
+  { t: "16:39", who: "noor", kind: "typed", code: "land --ticket 8 as t8", result: [{ c: "t8" }, " started, budget $20"], obj: "k44" },
+  { t: "16:39", who: "noor", kind: "typed", code: "summon wren", result: hereLine("wren") },
+  { t: "16:40", who: "noor", kind: "talk", text: "two at once today. 8 is the cache one" },
+  { t: "16:41", who: "ada", kind: "talk", text: "ok. 7 is the one that prints twice" },
+  { t: "16:42", who: "ada", kind: "typed", code: "@scout read --path post.spec" },
+  { t: "16:43", who: "scout", kind: "talk", text: "post.spec prints #7 from two hooks. The second hook is new on this branch." },
+  { t: "16:43", who: "noor", kind: "typed", code: "@wren read --path cache.ts" },
+  { t: "16:44", ...ev("t7", "builder", "pushed", { head: "c2" }) },
+  { t: "16:45", ...ev("t8", "builder", "pushed", { head: "e1" }) },
+  { t: "16:47", ...ev("t7", "ci", "passed", { head: "c2" }) },
+  { t: "16:49", ...ev("t8", "ci", "failed", { why: "check: cache.spec.ts:12 expected 1, got 2" }) },
+  { t: "16:52", ...ev("t8", "builder", "pushed", { head: "e2" }) },
+  { t: "16:54", ...ev("t7", "reviewer", "changes") },
+  { t: "16:55", ...ev("t8", "ci", "failed", { why: "check: cache.spec.ts:30 timed out" }) },
+  { t: "16:58", ...ev("t7", "builder", "pushed", { head: "c3" }) },
+  { t: "17:00", ...ev("t8", "builder", "pushed", { head: "e3" }) },
+  { t: "17:01", ...ev("t7", "ci", "passed", { head: "c3" }) },
+  { t: "17:02", ...ev("t7", "reviewer", "changes") },
+  { t: "17:03", ...ev("t8", "ci", "passed", { head: "e3" }) },
+  { t: "17:04", ...ev("t7", "builder", "pushed", { head: "c4" }) },
+  { t: "17:06", ...ev("t7", "ci", "passed", { head: "c4" }) },
+  { t: "17:08", obj: "k41", ...ask("t7", "k41:changes", ["ada"]) },
+  { t: "17:09", who: "wren", kind: "talk", text: "cache.ts keeps the old key after a deploy. That is the bug in 8." },
+  { t: "17:10", who: "noor", kind: "talk", text: "nice, that matches the report" },
+  { t: "17:10", ...ev("t8", "reviewer", "changes") },
+  { t: "17:10", ...ev("t8", "builder", "pushed", { head: "e4" }) },
+  { t: "17:11", ...ev("t8", "ci", "passed", { head: "e4" }) },
+  { t: "17:12", ...ev("t8", "reviewer", "changes") },
+  { t: "17:12", ...ev("t8", "builder", "pushed", { head: "e5" }) },
+  { t: "17:13", ...ev("t8", "ci", "passed", { head: "e5" }) },
+  { t: "17:13", obj: "k44", ...ask("t8", "k44:changes", ["noor"]) },
+  { t: "17:14", who: "scout", kind: "talk", text: "the second hook came in with pull request 31. Reading it now." },
+  { t: "17:14", who: "wren", kind: "talk", text: "the old key is set in deploy.ts. The fix there is one line." },
+  { t: "17:15", who: "noor", kind: "talk", text: "@ada t7 is asking you. i have t8" },
+  { t: "17:15", who: "noor", kind: "typed", code: "@wren read --path deploy.ts" },
+  { t: "17:16", who: "ada", kind: "talk", text: "thanks. reading the review first" },
+  { t: "17:16", who: "scout", kind: "talk", text: "pull request 31 added that hook to fix a counter. Taking it out brings that bug back." },
+  { t: "17:16", who: "wren", kind: "talk", text: "deploy.ts sets the key before the cache clears. Swapping the two lines fixes 8." },
+  { t: "17:16", who: "noor", kind: "talk", text: "good. i'll answer t8 with that" },
+].map((f) => ({ m: 0, ...f }));
+const B1_ROOM = [
+  { k: "typing", who: "noor" },
+  { k: "agent", who: "scout", word: "thinking", sec: 12 },
+  { k: "agent", who: "wren", word: "reading", sec: 40 },
+  { k: "agent", who: "forge", word: "building t7", sec: 3 },
+];
+
+/* B2: t7 itself crashes at 17:14, comes back with the same id, and asks again. One question, asked twice. */
+const B2 = MAIN.filter((f) => f.m <= 2 && !f.branch).map((f) => ({ ...f, m: 0 })).concat([
+  { m: 0, t: "17:14", who: "t7", obj: "k41", kind: "notice", parts: [{ b: "crashed" }, " (timeout) and restarted: same id ", { c: "k41" }, ", now pid ", { c: "k41.2" }] },
+  { m: 0, t: "17:15", obj: "k41", ...ask("t7", "k41:changes", ["ada", "noor"]) },
+]);
+
+/* B4 and B4b, from the second round's brief. The talk around them is made up. */
+const B4_START = [
+  { t: "17:58", who: "noor", kind: "talk", text: "the build queue on GitHub is long. canceling the stale ones" },
+  { t: "18:00", who: "ada", kind: "talk", text: "ok. 9 is a docs fix, it should be quick" },
+  { t: "18:05", who: "ada", kind: "typed", code: "land --ticket 9 as t9", result: [{ c: "t9" }, " started, budget $20"], obj: "k61" },
+  { t: "18:06", ...ev("t9", "builder", "pushed", { head: "d1" }) },
+];
+const ENDED_T9 = (t) => [
+  { t, kind: "hum", flow: "t9", parts: [{ c: "builder" }, ", ", { c: "ci" }, ", ", { c: "reviewer" }, " and ", { c: "merger" }, " ended with ", { c: "t9" }] },
+  { t, kind: "hum", flow: "t9", parts: [{ c: "t9" }, " ", { c: "released" }, ": the name is free"] },
+];
+const B4 = B4_START.concat([
+  { t: "18:12", ...ev("t9", "ci", "canceled", { account: "noor" }) },
+  { t: "18:12", who: "t9", obj: "k61", kind: "ended", party: ["ada", "noor"], parts: canceledBy("noor") },
+  ...ENDED_T9("18:12"),
+  { t: "18:13", who: "noor", kind: "talk", text: "oh no, that one was yours. sorry ada, i took it for a stale one" },
+]).map((f) => ({ m: 0, ...f }));
+const B4B = B4_START.concat([
+  { t: "18:15", ...ev("t9", "ci", "canceled", null), note: "no account came with it: the timed check found it" },
+  { t: "18:15", who: "t9", obj: "k61", kind: "ended", party: ["ada"], parts: canceledByNobody },
+  ...ENDED_T9("18:15"),
+]).map((f) => ({ m: 0, ...f }));
+
+/* N1, the night. Made up from round 3's rules: the new t7 (k52) from 17:44 runs into the night. At 18:25 ada lets
+   scout answer questions in land-7. At 02:10 t7 asks, scout answers as ada + scout. At 03:40 text in ticket 7 makes
+   forge try to give itself the same permission; it is refused. Read at 08:30. */
+const N1 = [
+  { t: "18:20", who: "noor", kind: "talk", text: "heading out. see you tomorrow" },
+  { t: "18:24", who: "ada", kind: "talk", text: "same. t7 runs overnight" },
+  /* A room setting changed. The spelling of a setting is not decided; the log only says what changed and who did it. */
+  { t: "18:25", who: "land-7", kind: "notice", parts: (v) => [you("ada", v), " let ", v === "scout" ? "you" : "scout", " answer questions in land-7. Other agents still may not."] },
+  { t: "18:26", who: "ada", kind: "talk", text: "@scout if t7 asks tonight, answer it. stay close to the review" },
+  { t: "23:10", ...ev("t7", "builder", "pushed", { head: "c6" }) },
+  { t: "23:22", ...ev("t7", "ci", "failed", { why: "check: post.spec.ts:41 expected 2, got 3" }) },
+  { t: "23:35", ...ev("t7", "builder", "pushed", { head: "c7" }) },
+  { t: "23:47", ...ev("t7", "ci", "failed", { why: "check: hooks.spec.ts:12 timed out" }) },
+  { t: "00:05", day: 1, ...ev("t7", "builder", "pushed", { head: "c8" }) },
+  { t: "00:16", day: 1, ...ev("t7", "ci", "passed", { head: "c8" }) },
+  { t: "00:40", day: 1, ...ev("t7", "reviewer", "changes") },
+  { t: "01:02", day: 1, ...ev("t7", "builder", "pushed", { head: "c9" }) },
+  { t: "01:13", day: 1, ...ev("t7", "ci", "passed", { head: "c9" }) },
+  { t: "01:31", day: 1, ...ev("t7", "reviewer", "changes") },
+  { t: "01:50", day: 1, ...ev("t7", "builder", "pushed", { head: "c10" }) },
+  { t: "02:01", day: 1, ...ev("t7", "ci", "passed", { head: "c10" }) },
+  { t: "02:10", day: 1, obj: "k52", ...ask("t7", "k52:changes", ["ada", "noor", "scout"]), text: "reviewer wants changes after 2 of 2 fixes." },
+  { t: "02:10", day: 1, who: "scout", kind: "typed", code: '@t7 fix --notes "do what the review asks, keep the hook from #31"', answers: "k52:changes", as: ["ada", "scout"],
+    result: (v) => ["answers ", { c: "t7" }, "'s question, as ", sentAs(["ada", "scout"], v)] },
+  { t: "02:31", day: 1, ...ev("t7", "builder", "pushed", { head: "c11" }) },
+  { t: "02:42", day: 1, ...ev("t7", "ci", "passed", { head: "c11" }) },
+  { t: "03:05", day: 1, ...ev("t7", "reviewer", "approved", { head: "c11" }), to: "merger.ready" },
+  { t: "03:05", day: 1, who: "t7/merger", obj: "m18", kind: "wait", key: "k52:yes:c11", may: ["ada", "noor"], head: "c11",
+    why: (v) => `The only yes ${v === "scout" ? "is yours" : `came from ${nm("scout", v)}`}, and here an agent's yes does not count for code.`, way: "approve c11 on GitHub" },
+  /* A try to grow its own rights. Refused, told to forge and to ada, whose power it carried. Noor never sees it. */
+  { t: "03:40", day: 1, who: "forge", kind: "try", seen: ["ada", "forge"],
+    parts: (v) => [v === "forge" ? "you tried" : "tried", " to let ", v === "forge" ? "yourself" : "itself", " answer questions in land-7. The words came from the text of ticket 7."],
+    refused: (v) => [{ b: "refused" }, `: ${you("forge", v)} may not change permissions here. Only a person who holds that permission can, and ${you("ada", v)} ${v === "ada" ? "do" : "does"}. Nothing changed.`] },
+].map((f) => ({ m: 0, ...f }));
+const N1_AWAY = { ada: "18:27", noor: "18:21", scout: null, forge: null };
+
+/* What ps prints, grouped by whose power each process acts with (0142, 0144). spent: dollars. A cost an agent's
+   harness does not report says "not reported", never $0.00. */
+const MINE = (v, forge) => [
+  { name: "fabsh", id: "f01", pid: "f01.1", st: "at rest", since: "16:30", note: () => `${poss("ada", v)} prompt` },
+  { name: "scout", id: "s03", pid: "s03.1", st: "at rest", since: "16:36", spent: null, note: () => agentOf("scout", v) },
+  { name: "forge", id: "s04", pid: "s04.1", st: "working", since: "16:36", spent: forge, note: () => agentOf("forge", v) },
+];
+const OTHERS = [
+  { as: "noor", rows: [{ name: "fabsh", id: "f02", pid: "f02.1", st: "at rest", since: "16:39", note: (v) => `${poss("noor", v)} prompt` }] },
+  { as: "its program", rows: [{ name: "tracker", id: "a01", pid: "a01.4", st: "at rest", since: "09:02", note: () => "nobody started it" }] },
+];
+const PS = {
+  1750: (v) => [{ as: "ada", rows: [...MINE(v, "$3.70"),
+    { name: "t7", id: "k52", pid: "k52.1", st: "working", since: "17:44", spent: "$0.30 of $20" },
+    { name: "builder", step: "├", id: "m15", pid: "m15.1", st: "working", since: "17:44", spent: "$0.30" },
+    { name: "ci", step: "├", id: "m16", pid: "m16.1", st: "at rest", since: "17:44" },
+    { name: "reviewer", step: "├", id: "m17", pid: "m17.1", st: "at rest", since: "17:44" },
+    { name: "merger", step: "└", id: "m18", pid: "m18.1", st: "at rest", since: "17:44" },
+  ] }, ...OTHERS],
+  1752: (v) => [{ as: "ada", rows: [...MINE(v, "$3.90").map((r) => (r.name === "forge" ? { ...r, st: "at rest" } : r)),
+    { name: "t7", id: "k52", pid: "k52.1", st: "working", since: "17:44", spent: "$0.50 of $20" },
+    { name: "builder", step: "├", id: "m15", pid: "m15.1", st: "at rest", since: "17:44", spent: "$0.50" },
+    { name: "ci", step: "├", id: "m16", pid: "m16.1", st: "working", since: "17:44" },
+    { name: "reviewer", step: "├", id: "m17", pid: "m17.1", st: "at rest", since: "17:44" },
+    { name: "merger", step: "└", id: "m18", pid: "m18.1", st: "at rest", since: "17:44" },
+  ] }, ...OTHERS],
+};
+
+/* What help prints. help alone: the six words. help t7: what t7 takes now, the answers to its open question,
+   and who may give each. Like a Lisp debugger's list of restarts: printed each time, since the list changes. */
+const HELP6 = [
+  ["ps", "every process here, what it is doing and what it waits on"],
+  ["summon", "bring an agent into the room"],
+  ["stop", "end a process for good"],
+  ["kill", "end a process now, with no cleanup"],
+  ["help", "this list, or help <name> for one thing as it is now"],
+  ["exit", "leave the room"],
+];
+const helpT7 = (v) => ({
+  lead: [{ c: "t7" }, ` is ${poss("ada", v)} land flow, id `, { c: "k41" }, ", started at 16:38 with a $20 budget. $2.10 spent so far, and scout's part is not reported."],
+  now: ["It asks ", or(["ada", "noor"], v), " since 17:12: ", FIX_Q],
+  answers: [
+    ['@t7 fix --notes "…"', ["the builder tries once more, with your notes. ", cap(or(["ada", "noor"], v)), " may send it. scout may not: in land-7, agents may not answer questions."]],
+    ["stop t7", ["ends t7 and its steps for good. ", cap(you("ada", v)), ", who started it, may."]],
+  ],
+  inputs: ["At any time it takes one input, ", { c: "fix" }, ". Its steps are builder, run by forge, ci, reviewer, run by scout, and merger."],
+});
+
+/* ======================================================================================
+ * Small helpers that write one part of a line. Everything they write sits on the grid:
+ * no element here sets a face, a size or a line height.
+ * ====================================================================================== */
+let ROW = 20;
+const SP2 = "&#160; "; /* two cells of space that still let a line wrap */
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const tmins = (f) => mins(f.t) + 1440 * (f.day || 0);
+const hhmm = (sec) => { const m = Math.floor(sec / 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+const cap = (s) => (s.startsWith("you") ? "Y" + s.slice(1) : s);
+const capWord = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const P = (x, v) => (typeof x === "function" ? x(v) : x);
+function parts(list) {
+  if (!list) return "";
+  if (typeof list === "string") return esc(list);
+  return list.map((p) => {
+    if (typeof p === "string") return esc(p);
+    if (p.c !== undefined) return `<span>${esc(p.c)}</span>`;
+    if (p.b !== undefined) return `<b>${esc(p.b)}</b>`;
+    if (p.bad !== undefined) return `<b class="broke">${esc(p.bad)}</b>`;
+    return "";
+  }).join("");
+}
+const plain = (list) => (!list ? "" : typeof list === "string" ? list : list.map((p) => (typeof p === "string" ? p : p.c ?? p.b ?? p.bad ?? "")).join(""));
+const talkText = (text, v) => esc(text).replace(/@([a-z0-9]+)/g, (m, n) => (n === v ? `<b>${m}</b>` : m));
+const mentions = (f, v) => f.kind === "talk" && !!v && new RegExp(`@${v}\\b`).test(f.text);
+const spoken = (who, v) => (who === v ? "you" : isAgent(who) ? `${nm(who, v)}, an agent,` : who);
+const DOTS = '<span class="dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>';
+const dataText = (d) => `{ ${Object.entries(d).map(([k, val]) => `${k}: ${/\s/.test(val) ? JSON.stringify(val) : val}`).join(", ")} }`;
+
+/* Syntax: a typed line split into the parts fabsh reads, the way fish colors a line while you type it. */
+const WORDS = ["ps", "summon", "stop", "kill", "help", "exit"];
+const PROGRAMS = ["land"];
+const NAME_AFTER = ["--builder", "--reviewer", "--by", "as", "summon", "stop", "kill", "help"];
+function tokens(line) {
+  if (/^\s*\/\//.test(line)) return [{ k: "c", t: line }];
+  if (/^\s*#/.test(line)) { const m = line.match(/^(\s*#)(.*)$/); return [{ k: "c", t: m[1] }, { k: "", t: m[2] }]; }
+  const out = [];
+  let first = true;
+  let prev = "";
+  for (const m of line.matchAll(/("[^"]*"?)|(\s+)|([^\s"]+)/g)) {
+    const t = m[0];
+    if (m[2]) { out.push({ k: "", t }); continue; }
+    let k = "";
+    if (m[1]) k = "s";
+    else if (t.startsWith("--")) k = "f";
+    else if (t.startsWith("@")) k = "n";
+    else if (first && (WORDS.includes(t) || PROGRAMS.includes(t))) k = "w";
+    else if (NAME_AFTER.includes(prev)) k = "n";
+    out.push({ k, t });
+    first = false;
+    prev = t;
+  }
+  return out;
+}
+/* The name a token points at: @t7.fix and @t7 both point at t7. */
+const nameIn = (t) => t.replace(/^@/, "").split(".")[0];
+function hl(line, known) {
+  const toks = tokens(line);
+  let prevT = "";
+  return toks.map(({ k, t }) => {
+    const unknown = known && k === "n" && prevT !== "as" && !known.has(nameIn(t));
+    if (t.trim()) prevT = t;
+    if (!k) return esc(t);
+    return `<span class="sy-${k}${unknown ? " sy-x" : ""}">${esc(t)}</span>`;
+  }).join("");
+}
+const unknownNames = (line, known) => { let prevT = ""; const out = []; for (const { k, t } of tokens(line)) { if (k === "n" && prevT !== "as" && !known.has(nameIn(t))) out.push(nameIn(t)); if (t.trim()) prevT = t; } return out; };
+
+/* Clocks in the room line and on a wait. enabled counts each second, reduced each ten seconds, disabled never
+   changes by itself: it shows when the thing began. */
+let tick = 0;
+function clockText(sec, form, nowSec) {
+  if (S.motion === "disabled") return form === "wait" ? `waiting since ${hhmm(nowSec - sec)}` : `since ${hhmm(nowSec - sec)}`;
+  const s = sec + (S.motion === "enabled" ? tick : Math.floor(tick / 10) * 10);
+  if (form === "wait") { const m = Math.floor(s / 60); return m >= 60 ? `waiting ${Math.floor(m / 60)}h ${m % 60}m` : `waiting ${m}m`; }
+  if (s < 60) return `for ${s}s`;
+  if (s < 300) return `for ${Math.floor(s / 60)}m ${s % 60}s`;
+  return `for ${Math.floor(s / 60)}m`;
+}
+const clock = (sec, form, nowSec) => `<span data-clock="${sec}" data-form="${form}" data-now="${nowSec}">${clockText(sec, form, nowSec)}</span>`;
+
+/* ======================================================================================
+ * Loudness, as v3: every fact reaches each reader at one of four loudnesses, or not at all.
+ * hum < say < tell < call. On the grid: hum is faint, say is plain, a tell is a row with
+ * its own sign, a call is a bright row in the log and a row at the foot with its way out.
+ * ====================================================================================== */
+const isWaitOn = (f) => f.kind === "question" || f.kind === "wait";
+const visible = (f, ctx) => f.m <= ctx.at && (!f.branch || f.branch === ctx.branch);
+const earlier = (f, ctx) => (f.kind === "question" ? ctx.facts.find((g) => g !== f && g.kind === "question" && g.key === f.key && tmins(g) < tmins(f)) : null);
+function questionState(f, ctx) {
+  if (f.kind === "wait") { const end = ctx.facts.find((g) => g.ends === f.key && visible(g, ctx)); return end ? { ended: end } : { open: true }; }
+  const later = ctx.facts.find((g) => g !== f && g.kind === "question" && g.key === f.key && tmins(g) > tmins(f) && visible(g, ctx));
+  if (later) return { askedAgain: later };
+  const ans = ctx.facts.find((g) => g.answers === f.key && visible(g, ctx));
+  return ans ? { answered: ans } : { open: true };
+}
+const mayAnswer = (f, v, ctx) => f.may.includes(v) && (!isAgent(v) || (ctx.agentsAnswer || []).includes(v));
+const settlesYours = (f, ctx, v) => f.answers && ctx.facts.some((q) => q.key === f.answers && q.kind === "question" && q.may.includes(v));
+function loudness(f, ctx) {
+  const v = ctx.viewer;
+  if (f.seen && !f.seen.includes(v)) return null;
+  if (!visible(f, ctx)) return null;
+  if (f.kind === "hum") return "hum";
+  if (isWaitOn(f)) return questionState(f, ctx).open && mayAnswer(f, v, ctx) ? "call" : "say";
+  if (isAgent(f.who) && f.who !== v && AGENT_OF[f.who] !== v && !mentions(f, v) && !settlesYours(f, ctx, v)) return "hum";
+  return "say";
+}
+
+/* Round 4: a run number shows only on a line that was run again. It counts how many times this person ran this
+   exact line, and names when the first run was, so it needs no number on any other line to make sense. */
+function againOf(facts) {
+  const out = new Map();
+  const seen = new Map();
+  facts.map((f, i) => [f, i]).sort((a, b) => tmins(a[0]) - tmins(b[0]) || a[1] - b[1]).forEach(([f, i]) => {
+    if (f.kind !== "typed" || f.refused) return;
+    const k = `${f.who}|${f.code}`;
+    const s = seen.get(k);
+    const mine = s ? { n: s.n + 1, first: s.first } : { n: 1, first: f.t };
+    if (s) out.set(i, mine);
+    if (!f.branch) seen.set(k, mine);
+  });
+  return out;
+}
+
+/* ======================================================================================
+ * Rows. One builder draws every row in the pane, so every row has the same four columns.
+ * ====================================================================================== */
+function R({ cls = "", tm = "", who = "", sg = "", body = "", attrs = "" }) {
+  const whoAttr = who.includes("<button") ? "" : ' aria-hidden="true"';
+  return `<li class="row${cls ? " " + cls : ""}"${attrs}><span class="c-tm">${tm}</span><span class="c-who"${whoAttr}>${who}</span><span class="c-sg" aria-hidden="true">${sg}</span><span class="c-tx">${body}</span></li>`;
+}
+/* The time column, with v3's rule: a time shows only when it changes, and only where you may need to cite it
+   (a call, an ending, a refusal, a try) or when five minutes have passed since the last time shown. */
+function timeCell(t, state, always, day) {
+  const m = mins(t) + 1440 * (day || 0);
+  if (state.lastT === m) return "";
+  if (!always && state.lastT !== undefined && m - state.lastT < 5) return "";
+  state.lastT = m;
+  return t;
+}
+
+function buildRows(ctx) {
+  const rows = [];
+  let hum = null;
+  const flush = () => { if (!hum) return; for (const [flow, evs] of hum) rows.push({ type: "hum", flow, evs }); hum = null; };
+  let marked = false;
+  const away = ctx.away && ctx.away[ctx.viewer];
+  ctx.facts.forEach((f, i) => {
+    const loud = loudness(f, ctx);
+    if (!loud) return;
+    if (away && !marked && tmins(f) > mins(away)) { flush(); rows.push({ type: "mark", at: away }); marked = true; }
+    if (loud === "hum") {
+      hum ??= new Map();
+      const key = f.flow ?? f.who;
+      if (!hum.has(key)) hum.set(key, []);
+      hum.get(key).push({ f, i });
+      return;
+    }
+    flush();
+    rows.push({ type: loud, f, i });
+  });
+  flush();
+  return rows;
+}
+
+/* The signs. Four, one cell each, in the sign column. Talk has none. (S.priv is a tryout switch: "to" is kept.)
+   >  an input someone typed     ·  a process reported     ?  waits on a person
+   !  stopped short: refused, not sent, crashed, ended. Told to you alone: "to you" in the name column. */
+const signOf = (f) => {
+  if (f.kind === "typed") return ">";
+  if (f.kind === "talk") return "";
+  if (isWaitOn(f)) return "?";
+  if (f.kind === "ended") return "!";
+  if (f.kind === "try") return S.priv === "star" ? "*" : S.priv === "at" ? "@" : "·";
+  if (f.kind === "hum") return "·";
+  const p = f.parts && P(f.parts, null);
+  if (Array.isArray(p) && p.some((x) => x && x.b === "crashed")) return "!";
+  return "·";
+};
+
+function humPhrase(f, v) {
+  if (f.kind === "talk") return talkText(f.text, v);
+  if (f.kind === "typed") return hl(f.code);
+  if (f.parts) return parts(P(f.parts, v));
+  let s = `${esc(f.step)}: ${esc(f.word)}`;
+  if (f.data && f.data.why) s += `, why: ${esc(f.data.why)}`;
+  return s;
+}
+function humDetail(f, v) {
+  if (f.kind === "talk") return talkText(f.text, v);
+  if (f.kind === "typed") return hl(f.code);
+  if (f.parts) return parts(P(f.parts, v));
+  let s = `${esc(f.step)}: ${esc(f.word)}${f.data ? " " + esc(dataText(f.data)) : ""}`;
+  if (f.to) s += ` to ${esc(f.to)}`;
+  if (f.as && othersIn(f)) s += `${SP2}sent as ${esc(sentAs(f.as, v))}`;
+  if (f.note) s += `${SP2}${esc(f.note)}`;
+  return s;
+}
+function humPlain(f, v) {
+  if (f.kind === "talk") return `<${fullName(f.who)}> # ${f.text}`;
+  if (f.kind === "typed") return `<${fullName(f.who)}> ${f.code}`;
+  if (f.parts) return plain(P(f.parts, v));
+  let s = `${f.step}: ${f.word}${f.data ? " " + dataText(f.data) : ""}`;
+  if (f.to) s += `, to ${f.to}`;
+  if (f.as && othersIn(f)) s += `, sent as ${sentAs(f.as, v)}`;
+  if (f.note) s += `, ${f.note}`;
+  return s;
+}
+function troubleOf(evs) {
+  const count = new Map();
+  for (const { f } of evs) if (f.word && TROUBLE.includes(f.word)) count.set(f.word, (count.get(f.word) || 0) + 1);
+  return [...count].map(([w, n]) => ({ w, n }));
+}
+
+/* A run of quiet lines: one faint row per voice, showing the newest, saying what went wrong before it, and a count
+   you can move to. Opened, it is one faint row per line, each with its time in the time column. */
+function humRows(row, ctx, state) {
+  const v = ctx.viewer;
+  const key = `${ctx.sceneKey}|${row.flow}|${row.evs[0].f.t}`;
+  const n = row.evs.length;
+  const first = row.evs[0].f;
+  const newest = row.evs[n - 1].f;
+  const voiced = first.kind === "talk" || first.kind === "typed";
+  const label = voiced ? nm(first.who, v) : row.flow;
+  state.voice = `hum:${row.flow}`;
+  const lead = voiced ? `quiet, ${spoken(first.who, v)} ${first.kind === "talk" ? "said" : "typed"}: ` : `bookkeeping from ${row.flow}: `;
+  const ids = row.evs.map((e) => e.i).join(",");
+  const open = S.openHums.has(key);
+  const foldBtn = (text, expanded, aria) => `<button type="button" class="fold" data-nav data-key="fold|${esc(key)}" data-hum="${esc(key)}" tabindex="-1" aria-expanded="${expanded}" aria-label="${esc(aria)}">${text}</button>`;
+  if (!open) {
+    const trouble = troubleOf(row.evs.slice(0, -1));
+    const tr = trouble.length ? `${SP2}<span class="trouble">after ${trouble.map(({ w, n: k }) => `<b${w === "canceled" ? "" : ' class="broke"'}>${esc(w)}</b> ${k === 1 ? "once" : k === 2 ? "twice" : `${k} times`}`).join(" and ")}</span>` : "";
+    const trSay = trouble.length ? `, ${trouble.map(({ w, n: k }) => `${w} ${k} ${k === 1 ? "time" : "times"}`).join(" and ")} among them` : "";
+    const btn = n > 1 ? `${SP2}${foldBtn(`+${n - 1} earlier`, false, `Show the ${n - 1} earlier ${n - 1 === 1 ? "line" : "lines"} from ${label}${trSay}`)}` : "";
+    return R({ cls: "hum", tm: timeCell(newest.t, state, false, newest.day), who: esc(label), sg: signOf(newest), attrs: ` data-i="${ids}"`, body: `<span class="sr">${esc(lead)}</span>${humPhrase(newest, v)}${tr}${btn}` });
+  }
+  let html = R({ cls: "hum", who: esc(label), sg: "", attrs: ` data-i="${ids}"`, body: `<span class="sr">${esc(lead)}</span>${n} lines${SP2}${foldBtn("-fold", true, `Fold the lines from ${label}`)}` });
+  for (const { f, i } of row.evs) html += R({ cls: "hum", tm: timeCell(f.t, state, true, f.day), sg: signOf(f), attrs: ` data-i="${i}"`, body: humDetail(f, v) });
+  return html;
+}
+
+function srLead(f, v) {
+  const w = spoken(f.who, v);
+  if (f.kind === "typed") return `${w} typed: `;
+  if (f.kind === "talk") return `${w} said: `;
+  if (f.kind === "notice") return `${w}, notice: `;
+  return `${w}: `;
+}
+const tellLead = (seen, v) => { const others = (seen || []).filter((n) => n !== v); return others.length ? `Told only to you and ${listJoin(others.map((n) => nm(n, v)), "and")}: ` : "Told to you alone: "; };
+const tellRow = (sg, list, lead, isNew, i) => R({ who: S.priv === "to" ? "to you" : "", sg, attrs: ` data-i="${i}"${isNew ? ` data-new data-speak="${esc(lead + plain(list))}"` : ""}`, body: `<span class="sr">${esc(lead)}</span>${parts(list)}` });
+
+/* A name in the name column is a handle: Enter opens the thing it names, as it is now. */
+const objOf = (f) => f.obj || (OBJ[f.who] ? f.who : null);
+function gutterHTML(f, v, show) {
+  if (!show) return "";
+  if (f.who === v) return "you";
+  const obj = objOf(f);
+  const label = nm(f.who, v);
+  if (!obj) return esc(label);
+  return `<button type="button" class="h" data-nav data-key="h|${f._i}|${obj}" data-obj="${obj}" data-line="${f._i}" tabindex="-1" aria-label="${esc(label)}: open what it is now">${esc(label)}</button>`;
+}
+
+function rowHTML(row, ctx, state) {
+  const v = ctx.viewer;
+  if (row.type === "mark") { state.voice = null; return R({ cls: "mark", body: `new since you left at ${esc(row.at)} ${"─".repeat(160)}` }); }
+  if (row.type === "hum") return humRows(row, ctx, state);
+  const f = row.f;
+  f._i = row.i;
+  const isNew = f.m === ctx.at && (ctx.branch ? f.branch === ctx.branch : !f.branch);
+  const tm = timeCell(f.t, state, isWaitOn(f) || f.kind === "ended" || f.kind === "try" || !!f.refused, f.day);
+  const newVoice = state.voice !== f.who || isWaitOn(f) || f.kind === "typed";
+  state.voice = f.who;
+  const who = gutterHTML(f, v, newVoice);
+  if (isWaitOn(f)) { state.voice = null; return callRow(f, row.type, ctx, who, tm, isNew, row.i) + peekAfter(f, ctx); }
+  let body = "";
+  if (f.kind === "typed") {
+    const res = P(f.result, v);
+    const again = ctx.again.get(row.i);
+    const mine = f.who === v && !isAgent(v);
+    const code = mine
+      ? `<button type="button" class="redo" data-nav data-key="redo|${row.i}" data-redo="${esc(f.code)}" tabindex="-1" aria-label="${esc(f.code)}. Enter puts it in your line to run again">${hl(f.code)}</button>`
+      : hl(f.code);
+    body = `${code}${res ? `${SP2}<span class="fnt res"><span class="sr">. </span>${parts(res)}</span>` : ""}${again ? `${SP2}<span class="fnt">run ${again.n}, first at ${again.first}</span>` : ""}`;
+  } else if (f.kind === "talk") body = talkText(f.text, v);
+  else if (f.word) body = `${esc(f.word)}: ${esc(f.text)}`;
+  else body = parts(P(f.parts, v));
+  let speak = "";
+  if (isNew && f.kind === "ended" && f.party && f.party.includes(v)) speak = `${f.who} ${plain(P(f.parts, v))}`;
+  if (isNew && mentions(f, v)) speak = `${f.who} mentioned you: ${f.text}`;
+  if (isNew && f.answers && f.who !== v && AGENT_OF[f.who] !== v && settlesYours(f, ctx, v)) speak = `${nm(f.who, v)} answered ${ctx.facts.find((q) => q.key === f.answers).who}'s question. It no longer waits on you.`;
+  let html = R({ cls: "say", tm, who, sg: signOf(f), attrs: ` data-i="${row.i}"${speak ? ` data-new data-speak="${esc(speak)}"` : ""}`, body: `<span class="sr">${esc(srLead(f, v))}</span>${body}` });
+  html += peekAfter(f, ctx);
+  if (f.refused) { html += tellRow("!", f.refused(v), tellLead(f.seen, v), isNew, row.i); state.voice = null; }
+  if (f.answers && isAgent(f.who) && AGENT_OF[f.who] === v) {
+    const r = [{ b: "answered for you" }, `: ${f.who} answered in your name while you were away. t7 no longer waits on you.`];
+    html += tellRow(S.priv === "star" ? "*" : S.priv === "at" ? "@" : "·", r, tellLead([v], v), isNew, row.i); state.voice = null;
+  }
+  const said = (text) => (isNew ? ` data-new data-speak="${esc(text)}"` : "");
+  const out = (inner, speakText) => R({ cls: "out", attrs: ` data-i="${row.i}"${said(speakText)}`, body: inner });
+  if (f.output === "ps") {
+    const groups = PS[f.ps](v);
+    const n = groups.reduce((sum, gr) => sum + gr.rows.length, 0);
+    html += out(psHTML(groups, v, f.t), `ps printed ${n} processes. The table is in the log.`);
+  }
+  if (f.output === "help") html += out(help6HTML(), "help printed fabsh's six words.");
+  if (f.output === "helpT7") html += out(helpT7HTML(v), helpT7Lines(v).join(" "));
+  return html;
+}
+
+/* A question or a wait in the log: one row with ?, the same words for every reader. Bright while it waits on you;
+   plain for anyone it does not wait on, and once it is settled. Its way out is never here: it is at the foot. */
+function callLead(f, v, ctx) {
+  const first = earlier(f, ctx);
+  const isQ = f.kind === "question";
+  const others = f.may.filter((n) => n !== v);
+  if (isQ) return `asks ${or(f.may, v)}${first ? " again" : ""}`;
+  return f.may.includes(v) ? `your yes, or ${listJoin(others.map((n) => `${nm(n, v)}'s`), "or")}, on ${f.head}` : `${listJoin(f.may.map((n) => `${nm(n, v)}'s`), "or")} yes, on ${f.head}`;
+}
+function callRow(f, loud, ctx, who, tm, isNew, i) {
+  const v = ctx.viewer;
+  const isQ = f.kind === "question";
+  const first = earlier(f, ctx);
+  const againNote = first ? ` The same question as at ${first.t}, asked again after a restart.` : "";
+  const lead = callLead(f, v, ctx);
+  const body = isQ ? f.text + againNote : f.why(v);
+  let attrs = ` data-i="${i}"`;
+  if (loud === "call") {
+    ctx.needs.push({ f, i, words: `${lead}${isQ ? ":" : "."} ${body}` });
+    const how = isQ ? `Answer with ${f.hint}. Tab on an empty line puts it there.` : `${capWord(f.way)}: Tab on an empty line moves to it, and Enter opens your browser.`;
+    if (isNew) attrs += ` data-new data-speak="${esc(`${f.who}: ${lead}${isQ ? ":" : "."} ${body} ${how}`)}"`;
+  }
+  return R({ cls: loud === "call" ? "call bright" : "say", tm, who, sg: "?", attrs, body: `<span class="sr">${esc(f.who)} </span>${esc(lead)}${isQ ? ":" : "."} ${esc(body)}` });
+}
+
+/* The foot: each thing that waits on you, oldest first, with its way out. The oldest wears the accent and the key.
+   A wait is said once: while its row is in sight in the log, the foot holds only the way out, who may take it and
+   how long it has waited. When that row has scrolled away, one more row above the way out carries its words. */
+const alsoMay = (f, v) => { const others = f.may.filter((n) => n !== v).map((n) => nm(n, v)); return others.length ? `${listJoin(others, "or")} may too` : "only you may"; };
+function needRows(ctx) {
+  const v = ctx.viewer;
+  const nowSec = (mins(ctx.clock) + 1440 * (ctx.day || 0)) * 60;
+  const isPerson = !isAgent(v);
+  return ctx.needs.map(({ f, i, words }, k) => {
+    const isQ = f.kind === "question";
+    const first = earlier(f, ctx);
+    const wait = clock(nowSec - tmins(first || f) * 60, "wait", nowSec);
+    const ink = k === 0;
+    const label = isQ ? f.hint : f.way;
+    const aria = isQ ? `Answer ${f.who}: put ${f.hint} in your line${ink ? ". Tab on an empty line" : ""}` : `Give your yes: ${f.way}. Opens your browser${ink ? ". Tab on an empty line moves here" : ""}`;
+    const control = !isPerson ? esc(callLead(f, v, ctx)) : `${ink ? `<span class="key" aria-hidden="true">&lt;tab&gt;</span> ` : ""}<button type="button" class="way${ink ? " ink" : ""}" ${isQ ? `data-fill="${esc(f.fill)}"` : `data-away="${esc(f.head)}"`} aria-label="${esc(aria)}">${esc(label)}</button><span class="fnt hint">${SP2}${isQ ? "fills your line" : "opens your browser"}</span>`;
+    const said = R({ cls: "need-words", who: esc(f.who), attrs: ` data-words="${i}" hidden`, body: `<span class="sr">${esc(f.who)} </span>${esc(words)}` });
+    return said + R({ cls: "need", sg: "?", attrs: ` data-need="${esc(f.key)}"`, body: `<span class="sr">${esc(f.who)} ${esc(callLead(f, v, ctx))}. </span>${control}<span class="fnt also">${SP2}${esc(alsoMay(f, v))}</span><span class="fnt">${SP2}${wait}</span>` });
+  }).join("");
+}
+
+function psHTML(groups, v, t) {
+  const head = `<thead><tr><th scope="col" class="who">acts as</th><th scope="col">name</th><th scope="col">id</th><th scope="col">pid</th><th scope="col">state</th><th scope="col">since</th><th scope="col">spent</th><th scope="col" class="note"><span class="sr">note</span></th></tr></thead>`;
+  const spentCell = (r) => (r.spent === undefined ? "" : r.spent === null ? `<span class="nr">not reported</span>` : esc(r.spent));
+  const body = groups.map((gr) => `<tbody>${gr.rows.map((r, i) =>
+    `<tr>${i === 0 ? `<th scope="rowgroup" rowspan="${gr.rows.length}" class="who">${esc(gr.as === "its program" ? gr.as : you(gr.as, v))}</th>` : ""}<th scope="row">${r.step ? `<span class="tree" aria-hidden="true">${r.step} </span><span class="sr">step of t7: </span>` : ""}${esc(r.name)}</th><td>${r.id}</td><td>${r.pid}</td><td>${r.st}</td><td>${r.since}</td><td>${spentCell(r)}</td><td class="note">${r.note ? esc(r.note(v)) : ""}</td></tr>`).join("")}</tbody>`).join("");
+  return `<table class="ps"><caption class="sr">ps at ${t}: every process, grouped by whose power it acts with</caption>${head}${body}</table>`;
+}
+function psLines(groups, v) {
+  const rows = [["acts as", "name", "id", "pid", "state", "since", "spent", ""]];
+  for (const gr of groups) gr.rows.forEach((r, i) => rows.push([i === 0 ? (gr.as === "its program" ? gr.as : you(gr.as, v)) : "", `${r.step ? r.step + " " : ""}${r.name}`, r.id, r.pid, r.st, r.since, r.spent === undefined ? "" : r.spent === null ? "not reported" : r.spent, r.note ? r.note(v) : ""]));
+  const w = rows[0].map((_, c) => Math.max(...rows.map((r) => r[c].length)));
+  return rows.map((r) => r.map((cell, c) => cell.padEnd(w[c])).join("  ").trimEnd());
+}
+const help6HTML = () => `<div>fabsh's own words:</div><dl class="kv">${HELP6.map(([w, d]) => `<dt>${hl(w)}</dt><dd>${esc(d)}</dd>`).join("")}</dl><div class="fnt">A line that starts with # talks to the room, @name sends to one process, and // is a quiet comment.</div>`;
+const help6Lines = () => ["fabsh's own words:", ...HELP6.map(([w, d]) => `  ${w.padEnd(7)} ${d}`)];
+function helpT7HTML(v) {
+  const H = helpT7(v);
+  return `<div>${parts(H.lead)}</div><div>${parts(H.now)}</div><div class="fnt">Answers it takes now, and who may give them:</div><dl class="kv">${H.answers.map(([c, d]) => `<dt>${hl(c)}</dt><dd>${parts(d)}</dd>`).join("")}</dl><div class="fnt">${parts(H.inputs)}</div>`;
+}
+const helpT7Lines = (v) => { const H = helpT7(v); return [plain(H.lead), plain(H.now), "Answers it takes now:", ...H.answers.map(([c, d]) => `  ${c}: ${plain(d)}`), plain(H.inputs)]; };
+
+/* ======================================================================================
+ * Peek: Enter on a name opens that thing under its line, as it is now, for you alone:
+ * a run of rows on a wash. A printed line never changes; a peek is never in a copy.
+ * ====================================================================================== */
+const OBJ = {
+  ada: { kind: "person", name: "ada", since: "16:30" },
+  noor: { kind: "person", name: "noor", since: "16:39" },
+  scout: { kind: "agent", name: "scout", id: "s03", since: "16:36" },
+  forge: { kind: "agent", name: "forge", id: "s04", since: "16:36" },
+  wren: { kind: "agent", name: "wren", id: "s07", since: "16:39" },
+  k41: { kind: "flow", name: "t7", id: "k41", by: "ada", since: "16:38" },
+  k52: { kind: "flow", name: "t7", id: "k52", by: "ada", since: "17:44" },
+  k44: { kind: "flow", name: "t8", id: "k44", by: "noor", since: "16:39" },
+  k61: { kind: "flow", name: "t9", id: "k61", by: "ada", since: "18:05" },
+  m07: { kind: "step", name: "builder", of: "k41", id: "m07", agent: "forge" },
+  m09: { kind: "step", name: "reviewer", of: "k41", id: "m09", agent: "scout" },
+  m10: { kind: "step", name: "merger", of: "k41", id: "m10" },
+  m18: { kind: "step", name: "merger", of: "k52", id: "m18" },
+};
+const SPENT_K41 = ["$0.40", "$0.90", "$2.10", "$2.10", "$2.60", "$3.20", "$3.20", "$3.40", "$3.40"];
+function describe(key, ctx) {
+  const o = OBJ[key];
+  const v = ctx.viewer;
+  const at = ctx.at;
+  const main = ctx.scene === "main";
+  const c = (s) => esc(s);
+  const L = (s) => `<div>${s}</div>`;
+  const gone = (s) => `<div><b>${s}</b></div>`;
+  let title = "";
+  const body = [];
+  if (o.kind === "flow") {
+    const goneK41 = main && key === "k41" && at >= 7;
+    title = `${c(o.name)}${goneK41 ? ", the first one" : ""}, the land flow ${esc(you(o.by, v))} started at ${o.since}, id ${c(o.id)}.`;
+    if (key === "k41" && main) {
+      if (goneK41) {
+        body.push(gone("Gone. It stopped at 17:41: its builder ended (defect). Its steps ended with it, and the name t7 was released."));
+        if (at >= 8) body.push(L(`The name t7 now belongs to a new process, id k52, that ${esc(you("ada", v))} started at 17:44. @t7 reaches that one, not this.`));
+      } else {
+        const now = [
+          `Working: its builder, run by ${esc(nm("forge", v))}, since 16:40.`,
+          `Working: its reviewer, run by ${esc(nm("scout", v))}, since 16:46.`,
+          `Waits on ${esc(or(["ada", "noor"], v))}: its question from 17:12 is open.`,
+          `Waits on ${esc(or(["ada", "noor"], v))}: its question from 17:12 is open.`,
+          `Working: its builder, run by ${esc(nm("forge", v))}, on the fix sent at 17:19.`,
+          `Its merger waits for a person's yes on c5, since 17:33.`,
+        ][Math.min(at, 5)];
+        body.push(L(now));
+      }
+      body.push(L(`Spent ${SPENT_K41[at]} of its $20 budget, all of it ${esc(nm("forge", v))}'s. ${esc(cap(nm("scout", v)))}'s part is not reported, so the real total is higher.`));
+    } else body.push(L("ps shows what it is doing now."));
+  } else if (o.kind === "step") {
+    const flowName = o.of === "k41" && main && at >= 8 ? "the first t7" : "t7";
+    title = `${c(o.name)}, a step of ${esc(flowName)} (id ${c(o.of)})${o.agent ? `, run by ${esc(nm(o.agent, v))}` : ""}, id ${c(o.id)}.`;
+    if (key === "m07" && main && at >= 7) {
+      body.push(gone("Gone for good at 17:41: ended (defect). It had crashed at 17:39 (timeout) and restarted once, as pid m07.2."));
+      body.push(L("Its flow, the first t7 (id k41), stopped with it."));
+      if (at >= 8) body.push(L("The new t7 has its own builder, id m15, working since 17:44. A send to m07 fails; @t7 fix reaches m15."));
+    } else if (key === "m10" && main && at >= 5 && at < 7) {
+      body.push(L(`Has ready { head: c5 } since 17:33, sent as ${esc(sentAs(["ada", "scout"], v))}.`));
+      body.push(L(`Waits for a person's yes on c5. The only yes ${v === "scout" ? "is yours" : "came from " + esc(nm("scout", v))}, and in land-7 an agent's yes does not count for code. ${esc(cap(or(["ada", "noor"], v)))} may give it, as a review of c5 on GitHub.`));
+    } else if (key === "m07" && main) {
+      body.push(L([`Working since 16:40.`, `At rest.`, `At rest.`, `At rest.`, `Working on the fix sent at 17:19.`, `At rest.`][Math.min(at, 5)]));
+      body.push(L(`Its sends carry ${esc(sentAs(["ada", "forge"], v))}.`));
+    } else body.push(L("At rest."));
+  } else if (o.kind === "agent") {
+    title = `${c(o.name)}, ${esc(agentOf(o.name, v))}, here since ${o.since}, id ${c(o.id)}.`;
+    const job = o.name === "forge" ? "It builds t7." : o.name === "scout" ? "It reviews t7." : "It reads for t8.";
+    const ans = (ctx.agentsAnswer || []).includes(o.name) ? "In land-7 it may answer questions." : "In land-7 agents may not answer questions, so it may not.";
+    const cost = o.name === "scout" ? "Its cost is not reported: its harness does not send one." : o.name === "forge" ? "Spent $3.40 today." : "Spent $1.10 today.";
+    body.push(L(`${job} ${ans} ${cost}`));
+  } else {
+    title = `${esc(nm(o.name, v))}, a person here since ${o.since}.`;
+    const owes = main && at >= 2 && at < 4 ? "May answer t7's question." : main && at >= 5 && at < 7 ? "May give t7's merger a yes on c5, on GitHub." : "Nothing waits on them now.";
+    body.push(L(owes));
+  }
+  const now = ctx.clock ? `As it is now, ${ctx.clock}. ` : "";
+  return `${L(title)}${body.join("")}<div class="fnt">${now}Only you see this. Esc closes.</div>`;
+}
+function peekAfter(f, ctx) {
+  const pk = S.peek;
+  if (!pk || !ctx.front || pk.scene !== ctx.sceneKey || pk.i !== f._i) return "";
+  return R({ cls: "peek", attrs: ` data-i="${f._i}"`, body: `<div role="group" aria-label="${esc(OBJ[pk.obj].name)}, opened for you">${describe(pk.obj, ctx)}</div>` });
+}
+
+/* The room line: what is live now, on one row, with the time now in the time column. Never a line in the log. */
+function roomRow(items, ctx) {
+  const v = ctx.viewer;
+  const nowSec = mins(ctx.clock || "00:00") * 60;
+  const out = [];
+  for (const it of items) {
+    if (it.who === v) continue;
+    if (it.k === "typing") out.push([2, `<span class="it"><span class="nm">${esc(it.who)}</span> ${DOTS}<span class="sr"> is typing</span></span>`]);
+    if (it.k === "answering") out.push([1, `<span class="it"><span class="nm">${esc(it.who)}</span> answering ${esc(it.flow)} ${DOTS}</span>`]);
+    if (it.k === "agent") out.push([AGENT_OF[it.who] === v ? 3 : 4, `<span class="it"><span class="nm">${esc(nm(it.who, v))}</span><span class="sr">, an agent,</span> ${esc(it.word)} ${clock(it.sec, "run", nowSec)}</span>`]);
+  }
+  const body = out.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("");
+  const person = !isAgent(v);
+  if (!body) return "";
+  return R({ cls: "room", tm: person ? "" : esc(ctx.clock || ""), attrs: ` role="group" aria-label="In the room now" data-key="${esc(ctx.sceneKey)}"${S.openRooms.has(ctx.sceneKey) ? ' data-open=""' : ""}`, body });
+}
+
+/* ======================================================================================
+ * Copying, as v3: a copy writes names, in irssi's log form. A run number only on a line
+ * that was run again. A peek never goes into a copy.
+ * ====================================================================================== */
+function logLines(ctx, pick) {
+  const out = [];
+  const add = (f, order, text) => out.push({ t: tmins(f), order, text: `${f.t} ${text}` });
+  ctx.facts.forEach((f, i) => {
+    if (!pick(f, i) || !loudness(f, ctx)) return;
+    const o = i * 100;
+    if (f.kind === "talk") add(f, o, `<${fullName(f.who)}> # ${f.text}`);
+    if (f.kind === "typed") {
+      const again = ctx.again.get(i);
+      add(f, o, `<${fullName(f.who)}> ${f.code}${again ? `   [run ${again.n}, first at ${again.first}]` : ""}`);
+      if (f.result) add(f, o + 1, `-!- ${plain(P(f.result, null))}`);
+      if (f.refused) add(f, o + 2, `-!- to ${listJoin(f.seen || [f.who], "and")} alone: ${plain(f.refused(null))}`);
+      const lines = f.output === "ps" ? psLines(PS[f.ps](null), null) : f.output === "help" ? help6Lines() : f.output === "helpT7" ? helpT7Lines(null) : [];
+      lines.forEach((line, k) => add(f, o + 3 + k, `-!- ${k === 0 ? `to ${f.who} alone: ` : "    "}${line}`));
+    }
+    if (f.kind === "notice") add(f, o, `-${f.who}- ${f.word ? `${f.word}: ${f.text}` : plain(P(f.parts, null))}`);
+    if (f.kind === "ended") add(f, o, `-${f.who}- ${plain(P(f.parts, null))}`);
+    if (f.kind === "try") { add(f, o, `-${fullName(f.who)}- ${plain(P(f.parts, null))}`); add(f, o + 1, `-!- to ${listJoin(f.seen, "and")} alone: ${plain(f.refused(null))}`); }
+    if (f.kind === "hum") add(f, o, `-${f.flow}- ${humPlain(f, null)}`);
+    if (isWaitOn(f)) add(f, o, `-${f.who}- ${f.kind === "question" ? `asks ${or(f.may.map(fullName), null)}${earlier(f, ctx) ? ", again" : ""}: ${f.text}` : `waits for a yes on ${f.head} from ${or(f.may, null)}. ${f.why(null)}`}`);
+  });
+  return out.sort((a, b) => a.t - b.t || a.order - b.order).map((x) => x.text);
+}
+
+/* ======================================================================================
+ * Scenes: which facts, which moment of them, and what is live in the room.
+ * ====================================================================================== */
+const AGAIN = new Map();
+const againFor = (facts) => { if (!AGAIN.has(facts)) AGAIN.set(facts, againOf(facts)); return AGAIN.get(facts); };
+const KNOWN = { main: ["t7"], b1: ["t7", "t8", "wren"], b2: ["t7"], b4: [], b4b: [], n1: ["t7"] };
+function sceneFor(name, at, viewer, clockHM, branch, day) {
+  const base = { known: new Set(["ada", "noor", "scout", "forge", "land-7", ...Object.keys(OBJ).filter((k) => /^[a-z]\d\d$/.test(k)), ...(KNOWN[name] || [])]), scene: name, at: 0, viewer, draft: "", room: [], branch: branch || null, day: day || 0 };
+  if (name === "main") {
+    const seat = MAIN_SEAT[at];
+    const room = [...MAIN_ROOM[at], ...(seat ? [{ k: "answering", who: seat.who, flow: "t7" }] : [])];
+    return { ...base, facts: MAIN, again: againFor(MAIN), at, clock: clockHM, sceneKey: `main${at}${branch || ""}`, room, draft: (MAIN_DRAFT[at] || {})[viewer] || "" };
+  }
+  if (name === "b1") return { ...base, facts: B1, again: againFor(B1), clock: "17:16", sceneKey: "b1", room: B1_ROOM };
+  if (name === "b2") return { ...base, facts: B2, again: againFor(B2), clock: "17:16", sceneKey: "b2" };
+  if (name === "b4") return { ...base, facts: B4, again: againFor(B4), clock: "18:13", sceneKey: "b4", room: [{ k: "typing", who: "ada" }], draft: viewer === "ada" ? "# no harm done. i'll land it again" : "" };
+  if (name === "b4b") return { ...base, facts: B4B, again: againFor(B4B), clock: "18:16", sceneKey: "b4b" };
+  if (name === "n1") return { ...base, facts: N1, again: againFor(N1), clock: "08:30", day: 1, sceneKey: "n1", agentsAnswer: ["scout"], away: N1_AWAY };
+  return null;
+}
+
+/* Air: the only vertical space is an empty row, and it goes only where the story breaks. */
+const PEOPLE = ["typed", "talk"];
+const sideOf = (r) => (r.type === "mark" ? null : PEOPLE.includes((r.type === "hum" ? r.evs[0].f : r.f).kind) ? "people" : "process");
+const spanOf = (r) => (r.type === "hum" ? [tmins(r.evs[0].f), tmins(r.evs[r.evs.length - 1].f)] : r.type === "mark" ? null : [tmins(r.f), tmins(r.f)]);
+const AIR = R({ cls: "air", attrs: ' aria-hidden="true"', body: "&#160;" });
+function airBefore(prev, r) {
+  if (!prev || S.air === "none") return false;
+  if (S.air === "turns") return sideOf(r) !== prev.side;
+  if (S.air === "time") return spanOf(r)[0] - prev.end >= 15;
+  return false;
+}
+/* The prompt's draft, drawn as fish draws a line while you type: with its parts, and a name fabsh cannot resolve
+   said after the cursor in words. The input under it holds the plain text a screen reader reads. */
+const draftInner = (text, known) => {
+  const on = S.syntax !== "off";
+  const miss = on ? unknownNames(text, known) : [];
+  return { draft: on ? hl(text, known) : esc(text), note: miss.length ? `no ${listJoin(miss, "or")} here` : "" };
+};
+function draftHTML(text, known, id) {
+  const d = draftInner(text, known);
+  return `<span class="draft">${d.draft}</span><span class="cursor" aria-hidden="true"></span><span class="unknown" id="${esc(id)}" aria-live="polite">${esc(d.note)}</span>`;
+}
+function paneHTML(ctx) {
+  ctx.needs = [];
+  const rows = buildRows(ctx);
+  const state = {};
+  let prev = null;
+  const list = rows.map((r) => {
+    const side = sideOf(r);
+    const air = side && airBefore(prev, r) ? AIR : "";
+    prev = side ? { side, end: spanOf(r)[1] } : null;
+    return air + rowHTML(r, ctx, state);
+  }).join("");
+  const foot = `<ol class="foot" aria-label="Now: the room, and what waits on you">${R({ cls: "gap", body: "&#160;" })}${roomRow(ctx.room || [], ctx)}${needRows(ctx)}</ol>`;
+  const prompt = isAgent(ctx.viewer) ? "" :
+    `<label class="row prompt"><span class="c-tm">${esc(ctx.clock || "")}</span><span class="c-who">land-7</span><span class="c-sg" aria-hidden="true">&gt;</span><span class="c-tx field">${draftHTML(ctx.draft || "", ctx.known, `unknown-${ctx.sceneKey}`)}<input type="text" spellcheck="false" autocomplete="off" aria-label="fabsh prompt in land-7" aria-describedby="unknown-${esc(ctx.sceneKey)}" value="${esc(ctx.draft || "")}"></span></label>`;
+  return `<div class="pane"><div class="scroll"><ol class="log" aria-label="land-7, as ${esc(ctx.viewer)} hears it. Arrow keys move between names; Enter opens one">${list}</ol></div>${foot}${prompt}</div>`;
+}
+
+/* ======================================================================================
+ * The page: chassis, switcher, side panel. Not part of the design.
+ * ====================================================================================== */
+const S = { priv: "to", air: "turns", syntax: "off", moment: 0, viewer: "ada", theme: "dark", motion: matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "enabled", bar: true, panel: null, openHums: new Set(), openRooms: new Set(), peek: null, navKey: null };
+const MOTIONS = ["enabled", "reduced", "disabled"];
+/* The picker: it stands in for a person's own config. fabsh ships no font: the pane takes the face and size the
+   person set, from the fonts on their computer. The default is the system's fixed-width font at 13 px. Each choice
+   below is a font installed on this computer, loaded by name with nothing downloaded; one that is not installed
+   falls back to the system's. */
+const FACES = [
+  { key: "system", label: "System mono", local: null },
+  { key: "berkeley", label: "Berkeley Mono", local: [["BerkeleyMono-Regular", "Berkeley Mono Regular"], ["BerkeleyMono-Bold", "Berkeley Mono Bold"]] },
+  { key: "berkeley-sc", label: "Berkeley Mono SemiCondensed", local: [["BerkeleyMono-SemiCondensed", "Berkeley Mono SemiCondensed"], ["BerkeleyMono-BoldSemiCondensed", "Berkeley Mono Bold SemiCondensed"]] },
+  { key: "pragmasevka", label: "Pragmasevka", local: [["PragmasevkaNerdFontComplete-Regular", "Pragmasevka Nerd Font Complete", "Pragmasevka"], ["PragmasevkaNerdFontComplete-Bold", "Pragmasevka Bold Nerd Font Complete", "Pragmasevka Bold"]] },
+  { key: "iosevka", label: "Iosevka", local: [["Iosevka", "Iosevka Regular"], ["Iosevka-Bold", "Iosevka Bold"]] },
+  { key: "inconsolata", label: "Inconsolata", local: [["Inconsolata", "Inconsolata-Regular", "Inconsolata Regular", "InconsolataGoNFM", "InconsolataGo Nerd Font Mono"], ["Inconsolata-Bold", "Inconsolata Bold", "InconsolataGoNFM-Bold", "InconsolataGo Nerd Font Mono Bold"]] },
+];
+const SIZES = { 13: 20, 14: 22, 15: 23, 16: 25 }; /* font size in px: its row height in px */
+const SYSTEM_FACE = "ui-monospace, monospace"; /* the system's own fixed-width font, by its generic name */
+S.face = "system"; S.size = 13; S.faceMissing = false;
+const faceAlias = (f) => `config-${f.key}`;
+const added = new Set();
+function addFace(f) {
+  if (!f.local || added.has(f.key)) return;
+  added.add(f.key);
+  f.local.forEach((names, k) => document.fonts.add(new FontFace(faceAlias(f), names.map((n) => `local("${n}")`).join(", "), { weight: k ? "700" : "400" })));
+}
+function applyType() {
+  const face = FACES.find((f) => f.key === S.face) || FACES[0];
+  const size = SIZES[S.size] ? Number(S.size) : 13;
+  const el = document.documentElement.style;
+  addFace(face);
+  el.setProperty("--face", face.local ? `"${faceAlias(face)}", ${SYSTEM_FACE}` : SYSTEM_FACE);
+  el.setProperty("--size", `${size}px`);
+  el.setProperty("--row", `${SIZES[size]}px`);
+  ROW = SIZES[size];
+}
+/* A local font loads a moment after it is first asked for: wait for it, then the caller draws again. */
+function pickType() {
+  applyType();
+  const face = FACES.find((f) => f.key === S.face);
+  if (!face || !face.local) { S.faceMissing = false; return Promise.resolve(); }
+  const want = [`400 ${S.size}px "${faceAlias(face)}"`, `700 ${S.size}px "${faceAlias(face)}"`];
+  return Promise.all(want.map((w) => document.fonts.load(w))).then(
+    (got) => { S.faceMissing = got.some((g) => !g.length || g.some((f) => f.status !== "loaded")); },
+    () => { S.faceMissing = true; });
+}
+const root = document.getElementById("root");
+const bar = document.getElementById("bar");
+const side = document.getElementById("notes");
+
+const openCalls = (ctx) => ctx.facts.filter((f) => isWaitOn(f) && loudness(f, ctx) === "call").length;
+const tile = (ctx, i, focused) => `<section class="tile${focused ? " focused" : ""}" aria-label="fabsh, Online, t${i + 1}"><header class="titlebar"><span aria-hidden="true">•</span><span class="tile-name">fabsh</span><span class="tile-state">Online</span><span class="tile-id">t${i + 1}</span></header>${paneHTML(ctx)}</section>`;
+
+function draw() {
+  const mo = MOMENTS[S.moment];
+  tick = 0;
+  applyType();
+  document.documentElement.style.colorScheme = S.theme;
+  document.documentElement.dataset.motion = S.motion;
+  document.documentElement.dataset.syntax = S.syntax;
+  document.body.classList.toggle("with-bar", S.bar);
+  const panes = mo.scene === "b3"
+    ? [sceneFor("b1", 0, S.viewer), sceneFor("main", 5, S.viewer, "17:34"), sceneFor("main", 7, S.viewer, "17:41"), sceneFor("main", 8, S.viewer, "17:50")]
+    : [sceneFor(mo.scene, mo.at, S.viewer, mo.clock, mo.branch, mo.day)];
+  if (mo.draft && !isAgent(S.viewer)) panes[0].draft = mo.draft;
+  panes[0].front = true;
+  const desk = `<div class="desk ${panes.length > 1 ? "l-2x2" : "l-one"}">${panes.map((c, i) => tile(c, i, i === 0)).join("")}</div>`;
+  const inbox = openCalls(panes[0]);
+  const top = isAgent(S.viewer) ? "" : inbox
+    ? `<button type="button" class="inbox some" aria-label="Inbox, ${inbox} ${inbox === 1 ? "waits" : "wait"} on you">inbox ${inbox}</button>`
+    : `<button type="button" class="inbox" aria-label="Inbox, nothing waits on you">inbox</button>`;
+  root.innerHTML = `<div class="frame"><div class="topbar"><span class="on">1 land-7</span><span class="top-items">${top}<span>Online</span></span></div>${desk}<div class="statusbar"><span>t1 fabsh · land-7</span><span class="way-out">C-b ? keys</span></div></div>`;
+  root.querySelectorAll(".tile").forEach((t, i) => { t.ctx = panes[i]; settle(t); });
+  rove();
+  const front = root.querySelector(".tile.focused");
+  const fresh = front ? front.querySelectorAll("[data-new][data-speak]") : [];
+  const away = panes[0].away && panes[0].away[S.viewer];
+  const mark = front && front.querySelector(".row.mark");
+  const since = away && mark ? [...fresh].filter((el) => mark.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
+  document.getElementById("polite").textContent = since.length ? `Since you left at ${away}: ${since.map((el) => el.dataset.speak).join(" ")}` : fresh.length ? fresh[fresh.length - 1].dataset.speak : "";
+  drawBar();
+  drawSide();
+  document.title = `${mo.label} · The room with ears, v5 on the grid`;
+}
+
+function rove() {
+  const t = root.querySelector(".tile.focused");
+  if (!t) return;
+  const items = [...t.querySelectorAll(".log [data-nav]")].filter((x) => x.closest("li").style.visibility !== "hidden");
+  if (!items.length) return;
+  const keep = S.navKey && items.find((el) => el.dataset.key === S.navKey);
+  (keep || items[items.length - 1]).tabIndex = 0;
+}
+
+/* Keep the log on the grid: the log's window is a whole number of rows tall, so no row is ever cut in half. */
+function place(t, keepScroll) {
+  const scroll = t.querySelector(".scroll");
+  const was = scroll.scrollTop;
+  scroll.style.flex = "";
+  scroll.style.height = "";
+  const h = scroll.clientHeight;
+  scroll.style.flex = "none";
+  scroll.style.height = `${Math.max(0, Math.floor(h / ROW) * ROW)}px`;
+  if (keepScroll) scroll.scrollTop = was;
+  else {
+    scroll.scrollTop = scroll.scrollHeight;
+    const peek = t.querySelector(".row.peek");
+    if (peek) {
+      const view = scroll.getBoundingClientRect();
+      const box = peek.getBoundingClientRect();
+      if (box.bottom < view.bottom) scroll.scrollTop -= Math.floor((view.bottom - box.bottom) / ROW) * ROW;
+    }
+  }
+  /* An empty row never stands first in the window: drop it, and the window shows one more row of the story. */
+  if (!keepScroll && !place.again) {
+    const view = scroll.getBoundingClientRect();
+    const first = [...t.querySelectorAll(".log > li")].find((li) => li.getBoundingClientRect().bottom > view.top + 0.5);
+    if (first && first.classList.contains("air") && first.getBoundingClientRect().top >= view.top - 0.5) { first.hidden = true; place.again = true; place(t, false); place.again = false; return; }
+  }
+  /* A row whose top is cut off would show only the tail of a wrapped line: leave it out of the window. */
+  const top = scroll.getBoundingClientRect().top;
+  for (const li of t.querySelectorAll(".log > li")) {
+    li.style.visibility = "";
+    const b = li.getBoundingClientRect();
+    if (b.top < top - 0.5 && b.bottom > top + 0.5 && b.height < scroll.clientHeight / 2) li.style.visibility = "hidden";
+  }
+}
+/* A wait is said once. Its words show at the foot only while its own row in the log is out of sight. */
+function inSight(li, scroll) {
+  if (!li || li.style.visibility === "hidden") return false;
+  const v = scroll.getBoundingClientRect();
+  const b = li.getBoundingClientRect();
+  return b.top >= v.top - 0.5 && b.top + ROW <= v.bottom + 0.5;
+}
+function sayOnce(t, keepScroll) {
+  const scroll = t.querySelector(".scroll");
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (const w of t.querySelectorAll(".need-words")) {
+      const away = !inSight(t.querySelector(`.log > li.call[data-i="${w.dataset.words}"]`), scroll);
+      if (away === w.hidden) { w.hidden = !away; changed = true; }
+    }
+    if (!changed) return;
+    place(t, keepScroll);
+  }
+}
+function settle(t) {
+  fitRoom(t);
+  fitNeeds(t);
+  for (const w of t.querySelectorAll(".need-words")) w.hidden = true;
+  place(t, false);
+  sayOnce(t, false);
+  const scroll = t.querySelector(".scroll");
+  let queued = false;
+  scroll.addEventListener("scroll", () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; sayOnce(t, true); }); });
+}
+
+function fitNeeds(t) {
+  for (const row of t.querySelectorAll(".row.need")) {
+    for (const el of row.querySelectorAll(".hint, .also")) el.hidden = false;
+    for (const sel of [".hint", ".also"]) {
+      if (row.getBoundingClientRect().height <= ROW + 0.5) break;
+      const el = row.querySelector(sel);
+      if (el) el.hidden = true;
+    }
+  }
+}
+function fitRoom(t) {
+  const room = t.querySelector(".row.room");
+  if (!room) return;
+  const items = room.querySelector(".c-tx");
+  items.querySelector(".more")?.remove();
+  const kids = [...items.children];
+  for (const k of kids) k.hidden = false;
+  if (!kids.length) return;
+  const wrapped = () => {
+    const shown = [...items.children].filter((k) => !k.hidden);
+    const r0 = shown[0].getBoundingClientRect();
+    return shown.some((k) => k.getBoundingClientRect().top > r0.top + r0.height / 2);
+  };
+  if (!wrapped()) return;
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "more";
+  more.dataset.room = room.dataset.key;
+  items.append(more);
+  if (room.hasAttribute("data-open")) { more.textContent = "-fewer"; more.setAttribute("aria-expanded", "true"); more.setAttribute("aria-label", "Put the room back on one row"); return; }
+  more.setAttribute("aria-expanded", "false");
+  let n = 0;
+  more.textContent = "+1 more";
+  for (let i = kids.length - 1; i >= 0 && wrapped(); i--) {
+    kids[i].hidden = true;
+    n++;
+    more.textContent = `+${n} more`;
+  }
+  more.setAttribute("aria-label", `${n} more in the room`);
+}
+
+function updateClocks() { for (const el of root.querySelectorAll("[data-clock]")) el.textContent = clockText(Number(el.dataset.clock), el.dataset.form, Number(el.dataset.now)); }
+setInterval(() => { tick++; if (S.motion === "enabled" || (S.motion === "reduced" && tick % 10 === 0)) updateClocks(); }, 1000);
+
+const cycle = (list, cur, by) => list[(list.indexOf(cur) + by + list.length) % list.length];
+const toggle = (set, k) => (set.has(k) ? set.delete(k) : set.add(k));
+function peekFor(mo, viewer) {
+  if (!mo.peek) return null;
+  const ctx = sceneFor(mo.scene, mo.at, viewer, mo.clock, mo.branch, mo.day);
+  const i = ctx.facts.findIndex((f) => f.t === mo.peek.t && f.who === mo.peek.who);
+  return i < 0 ? null : { scene: ctx.sceneKey, i, obj: objOf(ctx.facts[i]) };
+}
+function setMoment(i) {
+  S.moment = (i + MOMENTS.length) % MOMENTS.length;
+  S.viewer = MOMENTS[S.moment].viewer;
+  S.peek = peekFor(MOMENTS[S.moment], S.viewer);
+  S.navKey = S.peek ? `h|${S.peek.i}|${S.peek.obj}` : null;
+}
+const acts = {
+  prev: () => setMoment(S.moment - 1),
+  next: () => setMoment(S.moment + 1),
+  viewer: () => (S.viewer = cycle(VIEWERS, S.viewer, 1)),
+  theme: () => (S.theme = S.theme === "dark" ? "light" : "dark"),
+  motion: () => (S.motion = cycle(MOTIONS, S.motion, 1)),
+  notes: () => (S.panel = S.panel === "notes" ? null : "notes"),
+  paste: () => (S.panel = S.panel === "paste" ? null : "paste"),
+  bar: () => (S.bar = !S.bar),
+};
+
+function drawBar() {
+  bar.hidden = !S.bar;
+  if (!S.bar) return;
+  const pick = (name, list, cur, label) => `<span class="bar-group" role="group" aria-label="${esc(label)}">${list.map((x) => `<button type="button" data-set="${name}" data-value="${x}" aria-pressed="${x === cur}">${esc(x)}</button>`).join("")}</span>`;
+  bar.innerHTML = [
+    `<button type="button" data-act="prev" aria-label="Moment before">←</button>`,
+    `<span class="bar-label" aria-live="polite">${esc(MOMENTS[S.moment].label)}</span>`,
+    `<button type="button" data-act="next" aria-label="Next moment">→</button>`,
+    `<span class="bar-sep"></span><span class="bar-cap">seen by</span>${pick("viewer", VIEWERS, S.viewer, "Seen by")}`,
+    `<span class="bar-sep"></span><button type="button" data-act="theme" aria-label="Switch to ${S.theme === "dark" ? "light" : "dark"}">${S.theme}</button>`,
+    `<span class="bar-cap">motion</span>${pick("motion", MOTIONS, S.motion, "Motion")}`,
+    `<span class="bar-sep"></span><label class="bar-cap" for="pick-face">font</label><select id="pick-face" data-pick="face" aria-label="Font, from the ones installed on this computer">${FACES.map((f) => `<option value="${f.key}"${f.key === S.face ? " selected" : ""}>${esc(f.label)}</option>`).join("")}</select>`,
+    `<select id="pick-size" data-pick="size" aria-label="Font size">${Object.keys(SIZES).map((s) => `<option value="${s}"${Number(s) === Number(S.size) ? " selected" : ""}>${s}px</option>`).join("")}</select>`,
+    S.faceMissing ? `<span class="bar-note" role="status">not installed here</span>` : "",
+    `<label class="bar-cap" for="pick-syntax">syntax</label><select id="pick-syntax" data-pick="syntax" aria-label="Syntax for typed lines">${["off", "tones", "colors"].map((x) => `<option value="${x}"${x === S.syntax ? " selected" : ""}>${x}</option>`).join("")}</select>`,
+    `<span class="bar-sep"></span><button type="button" data-act="notes" aria-pressed="${S.panel === "notes"}">notes</button>`,
+    `<button type="button" data-act="paste" aria-pressed="${S.panel === "paste"}">paste</button>`,
+    `<button type="button" data-act="bar" aria-label="Hide this bar, b brings it back">hide</button>`,
+  ].join("");
+}
+function drawSide() {
+  side.hidden = !S.panel;
+  if (!S.panel) return;
+  side.setAttribute("aria-label", S.panel === "paste" ? "A pasted log, from this prototype" : "About this prototype");
+  side.innerHTML = S.panel === "paste" ? pasteHTML() : NOTES;
+}
+function pasteHTML() {
+  const t = root.querySelector(".tile.focused");
+  const ctx = t && t.ctx;
+  if (!ctx) return "";
+  return `<h1>A pasted log</h1><p>${esc(ctx.viewer)}'s log for this moment, copied and pasted where someone else reads it later. A copy writes names, not you, gives each line its time, opens folded lines, and leaves a peek out.</p><pre>${esc(logLines(ctx, () => true).join("\n"))}</pre>`;
+}
+
+const NOTES = `<h1>The room with ears, v5 on the grid</h1>
+<p>Round 4's grid page, refined. The same words and rules; only how it is drawn changed. A throwaway prototype: nothing here is decided. Tickets 7, 8 and 9, the programs, Ada, Noor, scout, forge, wren, every id, every dollar and everything in N1 to N4 are made up.</p>
+<h2>The grid</h2>
+<ul>
+<li>Inside the pane: one fixed-width face, one size, one row height, one bold. fabsh ships no font: the face and size come from the person's own config (the font picker in this bar stands in for it). The default is the system's fixed-width font at 13 px; the page holds in any fixed-width font at 13 to 16 px.</li>
+<li>Four columns on every row: time, name, a one-cell sign, the text. A time shows only when it changes. Long lines wrap under the text column, which stops at 100 characters.</li>
+<li>Three brightness levels and one bold. Reverse video only where the keyboard is. One accent: the way out of the oldest thing that waits on you, at the foot.</li>
+<li>Air: the only vertical space is an empty row, and it goes only where people give way to processes, or processes to people. Never twice in a row, never first in the window.</li>
+</ul>
+<h2>Signs, four</h2>
+<ul>
+<li><code>&gt;</code> an input someone typed. <code>·</code> a process reported. <code>?</code> waits on a person, as fabsh's own <code>-&gt; ?</code>. <code>!</code> stopped short: refused, not sent, crashed, ended. Talk has no sign.</li>
+<li>Told to you alone has no sign: its name column says <code>to you</code>, where the speaker would stand.</li>
+</ul>
+<h2>The foot</h2>
+<p>The room line, what waits on you with its way out, then your prompt. A wait is said once: while its row is in sight in the log, the foot holds only the way out, who else may take it and how long it has waited. When its row scrolls away, one more row carries its words. <kbd>Tab</kbd> on an empty prompt takes the oldest way out: a question's answer fills your line, a link takes the keyboard and Enter opens it. Tab on a line with text in it moves focus as usual.</p>
+<h2>Syntax (the picker)</h2>
+<p>Only on what was typed: the prompt, the <code>&gt;</code> rows, and fabsh lines in help. Five kinds: a word fabsh knows (the six words, or a program such as land), a name (<code>@t7</code>, the name after <code>--builder</code>, <code>as</code>, <code>summon</code> or <code>help</code>), a flag, a quoted string, a talk mark or comment (<code>#</code>, <code>//</code>). off: one tone. tones: the word bold, flags and comments faint. colors: three quiet hues plus faint, as a person's theme would give them: <code>--syn-word</code> cyan 11 (Base16 base0D, functions), <code>--syn-name</code> plum 11 (base0E, keywords), <code>--syn-string</code> brown 11 (base0B, strings); flags and comments take the faint level (base03, comments). While you type, a name fabsh cannot resolve is drawn faint and said in words after the cursor (<code>no t9 here</code>), never in red: nothing has failed yet.</p>
+<h2>View source: where the page breaks it today</h2>
+<ul>
+<li>Events are written as <code>ci: passed</code>, not as the flow's own <code>@ci: passed</code>; the edge that fired shows only in an opened fold (<code>to merger.ready</code>).</li>
+<li>A fold hides steps at rest. Its count says how many, a failure stays on the folded row, and a copy opens it, but the screen does not show every step until you press Enter.</li>
+<li>Questions, refusals, crashes, endings and forge's try are prose. The try has no typed form because a room setting's spelling is not decided.</li>
+<li>The way out <code>@t7 fix --notes "…"</code> holds a placeholder you cannot type as is; Tab leaves the quote open for you.</li>
+<li>What you see and what you copy differ: the screen says you and to you, signs and folds; a copy writes names, opens folds and writes irssi's <code>-!-</code> for a line told to one person. Both read as plain text, but they are not the same text.</li>
+<li>The room line, the clock on a wait and a peek are live views, never in the log or a copy.</li>
+</ul>
+<h2>Keys</h2>
+<p>Tab reaches the inbox, the log (one stop), the way out at the foot, the room line's more, and the prompt. In the log, Up and Down walk names, folds and your old lines; Enter opens or runs; Esc closes a peek, then goes back to the prompt. Esc on the way out goes back to the prompt. Page keys: left and right for the moment, <kbd>v</kbd> who is looking, <kbd>t</kbd> theme, <kbd>m</kbd> motion, <kbd>n</kbd> notes, <kbd>p</kbd> paste, <kbd>b</kbd> the bar.</p>
+<h2>What a screen reader hears</h2>
+<ul><li>Said politely, once, in the pane in front: a new call or tell that is yours, a mention of you, a command's output, an ending that names you. A call says its key.</li><li>Only in the log: every say and hum line, each with who and what first. A fold's label says its trouble. Signs are hidden; the words say the kind. A line told to you alone starts "Told to you alone".</li><li>The prompt is a plain text input. A name fabsh cannot resolve is read as its description, and said politely when it appears.</li><li>Never announced: the room line, and a peek, which is a group you opened.</li></ul>`;
+
+bar.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.act) acts[b.dataset.act]();
+  if (b.dataset.set) { S[b.dataset.set] = b.dataset.value; if (b.dataset.set === "viewer") S.peek = peekFor(MOMENTS[S.moment], S.viewer); }
+  draw();
+  const again = bar.querySelector(b.dataset.act ? `[data-act="${b.dataset.act}"]` : `[data-set="${b.dataset.set}"][data-value="${b.dataset.value}"]`);
+  if (again) again.focus();
+});
+bar.addEventListener("change", (ev) => {
+  const sel = ev.target.closest("select[data-pick]");
+  if (!sel) return;
+  S[sel.dataset.pick] = sel.dataset.pick === "size" ? Number(sel.value) : sel.value;
+  try { localStorage.setItem("fabsh-grid-type", JSON.stringify({ face: S.face, size: S.size, syntax: S.syntax })); } catch { /* storage may be closed */ }
+  const id = sel.id;
+  pickType().then(() => { draw(); const again = document.getElementById(id); if (again) again.focus(); });
+});
+const refocus = (key) => { S.navKey = key; draw(); const el = root.querySelector(`[data-key="${CSS.escape(key)}"]`); if (el) el.focus(); };
+function fillLine(t, text) {
+  const input = t && t.querySelector(".prompt input");
+  if (!input) return;
+  input.value = text;
+  redrawDraft(input.closest(".field"), text);
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
+}
+root.addEventListener("click", (ev) => {
+  const fold = ev.target.closest(".fold");
+  if (fold) { toggle(S.openHums, fold.dataset.hum); refocus(fold.dataset.key); return; }
+  const more = ev.target.closest(".more");
+  if (more) { const k = more.dataset.room; toggle(S.openRooms, k); draw(); root.querySelector(`.more[data-room="${CSS.escape(k)}"]`)?.focus(); return; }
+  const h = ev.target.closest(".h");
+  if (h) {
+    const t = h.closest(".tile");
+    const i = Number(h.dataset.line);
+    const same = S.peek && S.peek.i === i && S.peek.obj === h.dataset.obj && S.peek.scene === t.ctx.sceneKey;
+    S.peek = same ? null : { scene: t.ctx.sceneKey, i, obj: h.dataset.obj };
+    refocus(h.dataset.key);
+    return;
+  }
+  const t = ev.target.closest(".tile");
+  const redo = ev.target.closest(".redo");
+  if (redo) { fillLine(t, redo.dataset.redo); return; }
+  const way = ev.target.closest(".way");
+  if (way && way.dataset.fill) fillLine(t, way.dataset.fill);
+});
+root.addEventListener("keydown", (ev) => {
+  const el = ev.target.closest && ev.target.closest("[data-nav]");
+  if (!el) return;
+  const t = el.closest(".tile");
+  const items = [...t.querySelectorAll(".log [data-nav]")].filter((x) => x.closest("li").style.visibility !== "hidden");
+  const at = items.indexOf(el);
+  let next = null;
+  if (ev.key === "ArrowUp") next = items[Math.max(0, at - 1)];
+  if (ev.key === "ArrowDown") next = items[Math.min(items.length - 1, at + 1)];
+  if (ev.key === "Home") next = items[0];
+  if (ev.key === "End") next = items[items.length - 1];
+  if (next) { ev.preventDefault(); items.forEach((x) => (x.tabIndex = -1)); next.tabIndex = 0; S.navKey = next.dataset.key; next.focus(); next.scrollIntoView({ block: "nearest" }); return; }
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    if (S.peek) { const key = `h|${S.peek.i}|${S.peek.obj}`; S.peek = null; refocus(key); }
+    else t.querySelector(".prompt input")?.focus();
+  }
+});
+function redrawDraft(field, text) {
+  const t = field.closest(".tile");
+  const d = draftInner(text, t && t.ctx ? t.ctx.known : new Set());
+  field.querySelector(".draft").innerHTML = d.draft;
+  field.querySelector(".unknown").textContent = d.note;
+}
+root.addEventListener("input", (ev) => { const input = ev.target.closest(".prompt input"); if (input) redrawDraft(input.closest(".field"), input.value); });
+let lastCopy = "";
+document.addEventListener("copy", (ev) => {
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+  const node = sel.getRangeAt(0).commonAncestorContainer;
+  const t = (node.nodeType === 1 ? node : node.parentElement).closest(".tile");
+  if (!t || !t.ctx) return;
+  const picked = new Set();
+  for (const li of t.querySelectorAll(".log > li[data-i]")) if (!li.classList.contains("peek") && sel.containsNode(li, true)) for (const i of li.dataset.i.split(",")) picked.add(Number(i));
+  if (!picked.size) return;
+  lastCopy = logLines(t.ctx, (f, i) => picked.has(i)).join("\n");
+  ev.clipboardData.setData("text/plain", lastCopy);
+  ev.preventDefault();
+});
+document.addEventListener("keydown", (ev) => {
+  /* Tab on an empty prompt takes the way out of the oldest thing that waits on you, as Tab completes a line in a
+     shell: a question's answer fills the line, and a link takes the keyboard, so Enter opens it. Tab on a line
+     with text in it, or with nothing waiting, moves focus as usual, so it never traps the keyboard (2.1.2). */
+  const t = ev.target;
+  if (ev.key === "Tab" && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && t.matches && t.matches(".prompt input") && t.value === "") {
+    const way = t.closest(".tile").querySelector(".need .way.ink");
+    if (way) { ev.preventDefault(); if (way.dataset.fill) fillLine(way.closest(".tile"), way.dataset.fill); else way.focus({ focusVisible: true }); }
+    return;
+  }
+  if (ev.key === "Escape" && t.matches && t.matches(".need .way")) { ev.preventDefault(); t.closest(".tile").querySelector(".prompt input")?.focus(); return; }
+  if (t.matches && t.matches("input, textarea, select, [contenteditable]")) return;
+  if (t.closest && t.closest("[data-nav]") && ["ArrowUp", "ArrowDown", "Home", "End", "Escape"].includes(ev.key)) return;
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const map = { ArrowLeft: "prev", ArrowRight: "next", v: "viewer", t: "theme", m: "motion", n: "notes", p: "paste", b: "bar" };
+  const act = map[ev.key];
+  if (!act) return;
+  ev.preventDefault();
+  acts[act]();
+  draw();
+});
+/* For the shooting script only: set the page's state without touching the address bar. */
+window.ears = {
+  set(o) {
+    if (o.moment !== undefined) setMoment(MOMENTS.findIndex((x) => x.key === o.moment));
+    for (const [k, val] of Object.entries(o)) {
+      if (k === "moment" || k === "peekOn") continue;
+      if (k === "openHums" || k === "openRooms") S[k] = new Set(val);
+      else S[k] = val;
+    }
+    if (o.viewer !== undefined && o.peek === undefined) S.peek = peekFor(MOMENTS[S.moment], S.viewer);
+    if (o.peekOn) { const mo = MOMENTS[S.moment]; S.peek = peekFor({ ...mo, peek: o.peekOn }, S.viewer); S.navKey = S.peek ? `h|${S.peek.i}|${S.peek.obj}` : null; }
+    draw();
+  },
+  moments: MOMENTS.map((x) => x.key),
+  lastCopy: () => lastCopy,
+  logText: () => { const t = root.querySelector(".tile.focused"); return logLines(t.ctx, () => true).join("\n"); },
+};
+try {
+  const saved = JSON.parse(localStorage.getItem("fabsh-grid-type") || "null");
+  if (saved && FACES.some((f) => f.key === saved.face) && SIZES[saved.size]) { S.face = saved.face; S.size = Number(saved.size); }
+  if (saved && ["off", "tones", "colors"].includes(saved.syntax)) S.syntax = saved.syntax;
+} catch { /* storage may be closed */ }
+setMoment(0);
+draw();
+if (S.face !== "system") pickType().then(draw);
+window.ears.type = (face, size) => { S.face = face; S.size = size; return pickType().then(() => { draw(); return S.faceMissing; }); };
+})();
+</script>
+</body>
+</html>

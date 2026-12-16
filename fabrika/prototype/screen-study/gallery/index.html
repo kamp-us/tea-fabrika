@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fabsh room, rounds 4 and 5: the terminal look</title>
+<meta name="claude:search" content="A gallery for fabsh, a chat-shaped shell where people and agents run flows in one room. It shows the screen drawn as an old school terminal in one fixed-width font, first as built and then after a cleanup round, beside a chat-page redraw and the earlier mixed-type page. The first tab stacks shots to compare; the other tabs load each working page, with pickers for font, size and syntax colors.">
+<style>
+:root{color-scheme:dark;--bg:#111216;--panel:#1a1b21;--ink:#eceef2;--dim:#a3a7b3;--acc:#8b93ff;--line:#2c2e36}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{padding:12px 16px 0;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:17px;font-weight:600;margin:0 0 2px}
+header p{margin:0 0 10px;color:var(--dim);font-size:13px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);font:inherit;font-size:14px;padding:8px 12px 9px;cursor:pointer;min-height:44px;text-align:left}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+nav button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+nav b{display:block;font-weight:600}
+nav span{font-size:12px}
+#idea{margin:0;padding:8px 16px;color:var(--dim);font-size:13px;border-bottom:1px solid var(--line)}
+#idea b{color:var(--ink);font-weight:600}
+iframe{flex:1;border:0;width:100%;background:#000}
+#compare{flex:1;overflow-y:auto;padding:8px 16px 40px}
+#compare h2{font-size:16px;font-weight:600;margin:24px 0 4px}
+#compare h2+p{margin:0 0 12px;color:var(--dim);font-size:13px;max-width:70ch}
+figure{margin:0 0 20px}
+figcaption{font-size:13px;color:var(--dim);margin:0 0 6px}
+figcaption b{color:var(--ink);font-weight:600}
+figure img{display:block;width:100%;max-width:1440px;height:auto;border:1px solid var(--line);border-radius:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+<h1>fabsh room, rounds 4 and 5: the terminal look</h1>
+<p>The round-3 page mixed a terminal's grid with a document's type. Here the same content is redrawn twice, each time in one material. Start with the comparison, then open a page and step through its moments with its own controls.</p>
+<nav id="tabs" role="tablist"></nav>
+</header>
+<p id="idea"></p>
+<main id="compare" tabindex="0">
+<h2>Round 5: the terminal look, cleaned up</h2>
+<p>The same page after one cleanup round. A wait is said once, at the foot, and Tab on an empty prompt takes it. A line told only to you says "to you" where a name would stand. An empty row sits where people give way to processes. These shots use Iosevka at 14 px; the page itself names no font.</p>
+<figure><figcaption><b>The morning after, as Ada.</b></figcaption><img src="shots/r5-morning.png" alt="The cleaned-up terminal look at 08:30 as Ada: rows in columns with empty rows between blocks, two lines marked to you, and one row above the prompt offering tab, approve c11 on GitHub."></figure>
+<figure><figcaption><b>The busy room, as Ada.</b> Blocks of talk and blocks of machine lines.</figcaption><img src="shots/r5-busy.png" alt="The cleaned-up terminal look in a busy room: talk and process lines in separate blocks, Ada's question in bold, and its answer one row above the prompt." loading="lazy"></figure>
+<figure><figcaption><b>Syntax, colors.</b> Only typed lines get it. In the prompt, a name that does not exist is marked before Enter.</figcaption><img src="shots/r5-syntax-colors.png" alt="Typed lines with a cyan command word and plum names, and a prompt holding a line to t9 with the note no t9 here after the cursor." loading="lazy"></figure>
+<figure><figcaption><b>Syntax, tones.</b> The same, with no new color.</figcaption><img src="shots/r5-syntax-tones.png" alt="The same typed lines with the command word in bold and flags faint, and no added color." loading="lazy"></figure>
+<figure><figcaption><b>Four panes.</b></figcaption><img src="shots/r5-panes.png" alt="Four panes of the cleaned-up terminal look, each with its own prompt row." loading="lazy"></figure>
+<h2>Round 4: the morning after, as Ada, at 08:30</h2>
+<p>Ada let her scout answer questions overnight. At 02:10 scout answered one. At 03:40 text in a ticket made her other agent, forge, try to give itself the same permission, and it was refused. The merger has waited on her yes since 03:05.</p>
+<figure><figcaption><b>Before: round 3.</b> Two typefaces, three sizes. The way out is a blue headline in the middle of the log.</figcaption><img src="shots/before-morning.png" alt="The round-3 page at 08:30 as Ada: a log in mixed sans and fixed-width type, with a large blue link reading approve c11 on GitHub in the middle."></figure>
+<figure><figcaption><b>The grid.</b> One fixed-width font, one size. Time, name and a one-character sign sit in columns. What waits on her is one row above the prompt.</figcaption><img src="shots/grid-morning.png" alt="The grid page at 08:30 as Ada: every row in one fixed-width font with a time column, a name column and a sign, and a row above the prompt that offers approve c11 on GitHub with a key." loading="lazy"></figure>
+<figure><figcaption><b>The chat page.</b> One plain font, nothing larger than body text. What waits on her sits inside a message box at the foot.</figcaption><img src="shots/chat-morning.png" alt="The chat page at 08:30 as Ada: each speaker has a bold name line with the time beside it, and a filled message box at the foot holds the wait and the place to type." loading="lazy"></figure>
+<h2>The busy room, as Ada</h2>
+<p>Two flows at once, several agents working, two open questions. One question is Ada's and one is Noor's.</p>
+<figure><figcaption><b>Before: round 3.</b></figcaption><img src="shots/before-busy.png" alt="The round-3 page in a busy room as Ada: a dense stream where other people's agents are set smaller and Ada's question carries a blue line." loading="lazy"></figure>
+<figure><figcaption><b>The grid.</b></figcaption><img src="shots/grid-busy.png" alt="The grid page in a busy room as Ada: about twenty-five even rows, Ada's question in bold with a question-mark sign, and its way out one row above the prompt." loading="lazy"></figure>
+<figure><figcaption><b>The chat page.</b></figcaption><img src="shots/chat-busy.png" alt="The chat page in a busy room as Ada: the same talk takes the whole pane because every speaker gets a name line, with the question in the message box at the foot." loading="lazy"></figure>
+<h2>The grid in three other fonts</h2>
+<p>The same grid and the same morning, each at 14 px. In the grid tab, the bar at the bottom has a font and a size picker. It uses fonts installed on your computer and downloads nothing, so a font you do not have falls back to the system one.</p>
+<figure><figcaption><b>Iosevka, 14 px.</b> Narrow letters: about 204 columns fit where the system font fits 178.</figcaption><img src="shots/grid-iosevka-14.png" alt="The grid page at 08:30 as Ada, set in Iosevka at 14 pixels: the same rows in a narrower, taller face." loading="lazy"></figure>
+<figure><figcaption><b>Berkeley Mono SemiCondensed, 14 px.</b></figcaption><img src="shots/grid-berkeley-sc-14.png" alt="The grid page at 08:30 as Ada, set in Berkeley Mono SemiCondensed at 14 pixels." loading="lazy"></figure>
+<figure><figcaption><b>Pragmasevka, 14 px.</b></figcaption><img src="shots/grid-pragmasevka-14.png" alt="The grid page at 08:30 as Ada, set in Pragmasevka at 14 pixels." loading="lazy"></figure>
+<figure><figcaption><b>Four panes in Iosevka, 14 px.</b></figcaption><img src="shots/grid-panes-iosevka-14.png" alt="Four panes of the grid page in Iosevka at 14 pixels, each still readable at a quarter of the window." loading="lazy"></figure>
+<h2>The grid in four panes, and its process table</h2>
+<p>In the system font: the grid at a quarter of the window, about 80 characters wide, and the answer to ps.</p>
+<figure><figcaption><b>Four panes.</b></figcaption><img src="shots/grid-panes.png" alt="Four panes of the grid page side by side, each with its own prompt row and each still readable at about 80 columns." loading="lazy"></figure>
+<figure><figcaption><b>ps.</b></figcaption><img src="shots/grid-ps.png" alt="The grid page after ps: a process table whose columns line up by character, with a tree under the flow t7." loading="lazy"></figure>
+</main>
+<iframe id="view" title="the chosen design" hidden></iframe>
+<script>
+
+{
+const seats=[
+ {id:"compare",name:"Side by side",trade:"the same moments in each",idea:"The same moments from the round-3 page and its two redraws, stacked. Scroll down for the busy room and the four panes."},
+ {id:"round5",src:"grid-r2/v5.html",name:"Round 5",trade:"the terminal look, cleaned up",idea:"The terminal look after one cleanup round. The bar at the bottom has three pickers: font, size and syntax (off, tones, colors). Step to moment 3 and pick the prompt state to see a name that does not exist."},
+ {id:"grid",src:"ears-grid/v4.html",name:"Round 4",trade:"the first terminal look",idea:"One fixed-width font, one size, one row height. Hierarchy comes from position, brightness, one sign per row and one accent. What waits on you sits one row above the prompt. The bar at the bottom has a font and a size picker."},
+ {id:"chat",src:"ears-chat/v4.html",name:"The chat page",trade:"a chat room's material",idea:"One plain font for everything said, fixed-width type only for a literal command or id, and nothing larger than body text. What waits on you sits in the message box."},
+ {id:"before",src:"combo-ears/v3.html",name:"Before",trade:"round 3, mixed",idea:"The round-3 page the two redraws started from: the room with ears, in mixed type."}
+];
+const tabs=document.getElementById("tabs"),view=document.getElementById("view"),cmp=document.getElementById("compare"),idea=document.getElementById("idea");
+let cur="";
+tabs.innerHTML=seats.map(s=>`<button role="tab" id="tab-${s.id}" data-id="${s.id}" aria-selected="false"><b>${s.name}</b><span>${s.trade}</span></button>`).join("");
+function show(id){
+ const s=seats.find(x=>x.id===id)||seats[0];
+ cur=s.id;
+ for(const b of tabs.children)b.setAttribute("aria-selected",String(b.dataset.id===s.id));
+ idea.innerHTML="";const b=document.createElement("b");b.textContent=s.name+": ";idea.append(b,document.createTextNode(s.idea));
+ cmp.hidden=!!s.src;view.hidden=!s.src;
+ if(s.src&&view.dataset.id!==s.id){view.dataset.id=s.id;view.src=s.src;}
+ if(location.hash!=="#"+s.id)history.replaceState(null,"","#"+s.id);
+}
+tabs.addEventListener("click",e=>{const b=e.target.closest("button");if(b)show(b.dataset.id)});
+tabs.addEventListener("keydown",e=>{if(e.key!=="ArrowRight"&&e.key!=="ArrowLeft")return;const i=seats.findIndex(s=>s.id===cur),n=(i+(e.key==="ArrowRight"?1:seats.length-1))%seats.length;show(seats[n].id);document.getElementById("tab-"+seats[n].id).focus()});
+addEventListener("hashchange",()=>show(location.hash.slice(1)));
+show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>
