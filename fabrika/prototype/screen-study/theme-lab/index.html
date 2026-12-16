@@ -87,8 +87,9 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   </div>
   <div class="bar"><span class="note">Colors for actors:</span>
     <div class="pick" id="lists" role="radiogroup" aria-label="How actors get a color">
+      <label><input type="radio" name="lists" value="family" checked><span>by who started it: a family per person</span></label>
       <label><input type="radio" name="lists" value="two"><span>two lists: 4 names, 6 flows</span></label>
-      <label><input type="radio" name="lists" value="ten" checked><span>one list of ten</span></label>
+      <label><input type="radio" name="lists" value="ten"><span>one list of ten</span></label>
       <label><input type="radio" name="lists" value="six"><span>one list of six</span></label>
     </div>
   </div>
@@ -96,6 +97,7 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
     <div class="pick" id="rooms" role="radiogroup" aria-label="Room">
       <label><input type="radio" name="room" value="land-7" checked><span>land-7: 4 people and agents, 3 flows</span></label>
       <label><input type="radio" name="room" value="busy"><span>land-7 on a busy day: 6 and 5</span></label>
+      <label><input type="radio" name="room" value="solo"><span>ada alone: 2 agents, 3 flows</span></label>
     </div>
   </div>
   <div class="bar">
@@ -156,6 +158,8 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   <h2 id="h-found">What trying it showed</h2>
   <ul>
     <li><b>Of the ten new colors, six stand apart and four are look-alikes.</b> Measured in OKLab, times 100, in the dark look: mint and teal are 2.9 apart, cyan and sky 3.8, purple and plum 3.9, purple and violet 4.0. Violet is also 4.3 from the color that says "your turn". With two lists, scout and t9 get mint and teal in the same column.</li>
+    <li><b>A color per person turns the look-alikes into a family.</b> Every process has a starter, so a person can hold a hue and everything they started can wear a shade of it. Two people need two hues. With these ten colors, two people get four shades each, and a third and a fourth person get one shade each.</li>
+    <li><b>Alone in a room, a family is one hue.</b> Pick "ada alone" above: every name is pink to violet. And a row does not say who started a flow, so this color has no second cue on the row.</li>
     <li><b>One list can put the most different colors first.</b> <code>actor-1</code> to <code>actor-6</code> are one from each family of hues. <code>actor-7</code> to <code>actor-10</code> each look like an earlier one. land-7 has seven actors, so the seventh already gets a look-alike.</li>
     <li><b>Ten new tokens pass the real token build</b> in both looks: six flow colors and four name colors, each at 4.5:1 or better on the desk, the ground and a raised surface.</li>
     <li><b>The build refuses a text token under 4.5:1.</b> So a name drawn as text needs 4.5, not the 3 a small mark needs.</li>
@@ -173,7 +177,7 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
     <li>The theme file's shape, the import mapping, the repair's limit and fabsh's own tokens are drafts. The approved pages say a theme is one TOML file with a full set of named colors, and that an import maps a file once. They do not give the keys.</li>
     <li>The ten colors are placeholder picks. Nobody chose them.</li>
     <li>How far apart two colors must be is a guess. The page flags a pair under 5 in OKLab. Nobody tested that with eyes.</li>
-    <li>Who gets which color is a draft rule: people and agents first, in the order they joined, then each flow takes a free one.</li>
+    <li>Who gets which color is a draft rule in every mode. In the family mode a person takes the first shade, and what they started takes the next shades in the order it showed up, then goes around again.</li>
     <li>This is a web page, not a terminal. Nobody has seen these colors in the app's own tile, and no color-blind check was run.</li>
     <li>The contrast check here is the WCAG ratio only. The approved design also asks for APCA, which this page does not compute.</li>
   </ul>
@@ -254,15 +258,25 @@ const POINTS = Object.fromEntries(COMP.map((c) => [c[0], c[2]]));
 // ORDER is the one list. Its first six are one from each family of hues: pink, cyan, lime, plum, mint, bronze.
 // Its last four each look like an earlier one: sky, purple, teal, violet.
 const ORDER = ["flow-2", "name-1", "flow-5", "flow-6", "name-3", "name-4", "flow-1", "name-2", "flow-3", "flow-4"];
-const ROOMS = { "land-7": { members: ["ada", "noor", "scout", "forge"], flows: ["t7", "t8", "t9"] },
-  busy: { members: ["ada", "noor", "scout", "forge", "kai", "pilot"], flows: ["t7", "t8", "t9", "t10", "t11"] } };
+// FAM is the same ten colors again, as families: one per person, the person's own shade first.
+// pink plum purple violet | cyan sky mint teal | lime | bronze
+const FAM = [["flow-2", "flow-6", "name-2", "flow-4"], ["name-1", "flow-1", "name-3", "flow-3"], ["flow-5"], ["name-4"]];
+const famOf = (k) => { for (let f = 0; f < FAM.length; f++) { const j = FAM[f].indexOf(k); if (j >= 0) return [f, j]; } return null; };
+// started: who started each actor. A person has no starter here.
+const ROOMS = { "land-7": { members: ["ada", "noor", "scout", "forge"], flows: ["t7", "t8", "t9"], started: { forge: "ada", scout: "noor", t7: "ada", t8: "noor", t9: "ada" } },
+  busy: { members: ["ada", "noor", "scout", "forge", "kai", "pilot"], flows: ["t7", "t8", "t9", "t10", "t11"], started: { forge: "ada", scout: "noor", pilot: "kai", t7: "ada", t8: "noor", t9: "ada", t10: "pilot", t11: "kai" } },
+  solo: { members: ["ada", "scout", "forge"], flows: ["t7", "t8", "t9"], started: { scout: "ada", forge: "ada", t7: "ada", t8: "ada", t9: "ada" } } };
+const rootOf = (n) => { const st = ROOMS[room].started; while (st[n]) n = st[n]; return n; };
 const TWIN = 5; // a guess: two colors closer than this in OKLab (times 100) read as one
-let lists = "ten", room = "land-7";
+let lists = "family", room = "land-7";
 const listLen = () => (lists === "six" ? 6 : 10);
-const alias = (k) => { const i = ORDER.indexOf(k); return lists === "two" || i < 0 ? k : `actor-${i + 1}`; };
-const liveKeys = () => (lists === "two" ? KEYS : [...KEYS.filter((k) => !ORDER.includes(k)), ...ORDER.slice(0, listLen())]);
+const alias = (k) => { const i = ORDER.indexOf(k); if (lists === "two" || i < 0) return k;
+  if (lists === "family") { const [f, j] = famOf(k); return `family-${f + 1}-${j + 1}`; } return `actor-${i + 1}`; };
+const liveKeys = () => (lists === "two" ? KEYS : [...KEYS.filter((k) => !ORDER.includes(k)), ...(lists === "family" ? FAM.flat() : ORDER.slice(0, listLen()))]);
 const liveText = () => TEXT_KEYS.filter((k) => liveKeys().includes(k));
-const says = (k) => { const i = ORDER.indexOf(k); return lists === "two" || i < 0 ? SEM.find((x) => x[0] === k)[1] : `an actor's name, color ${i + 1} of ${listLen()}`; };
+const says = (k) => { const i = ORDER.indexOf(k); if (lists === "two" || i < 0) return SEM.find((x) => x[0] === k)[1];
+  if (lists === "family") { const [f, j] = famOf(k); return j === 0 ? `person ${f + 1}: their own name` : `person ${f + 1}: what they started, shade ${j + 1} of ${FAM[f].length}`; }
+  return `an actor's name, color ${i + 1} of ${listLen()}`; };
 const labOf = (hex, c) => { const [L, C, h] = toLch(over(hex, c.ground)); return [L, C * Math.cos(h), C * Math.sin(h)]; };
 const apart = (a, b, c) => { const A = labOf(a, c), B = labOf(b, c); return 100 * Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
 // Draft rule: people and agents hold a color first, in the order they joined. A flow takes the next color nobody in
@@ -270,6 +284,11 @@ const apart = (a, b, c) => { const A = labOf(a, c), B = labOf(b, c); return 100 
 function assign() {
   const { members, flows } = ROOMS[room], who = {};
   if (lists === "two") { members.forEach((m, i) => { who[m] = `name-${(i % 4) + 1}`; }); flows.forEach((f, i) => { who[f] = `flow-${(i % 6) + 1}`; }); return who; }
+  if (lists === "family") { // a person takes a family; what they started takes its next shade, and goes around again
+    const all = [...members, ...flows], people = all.filter((n) => rootOf(n) === n), next = {};
+    for (const n of all) { const r = rootOf(n), fam = FAM[people.indexOf(r) % FAM.length];
+      if (n === r) who[n] = fam[0]; else { const rest = fam.length > 1 ? fam.slice(1) : fam; who[n] = rest[(next[r] = (next[r] ?? -1) + 1) % rest.length]; } }
+    return who; }
   const list = ORDER.slice(0, listLen());
   members.forEach((m, i) => { who[m] = list[i % list.length]; });
   const held = new Set(members.map((m) => who[m])), free = list.filter((k) => !held.has(k)), pool = free.length ? free : list;
@@ -411,7 +430,8 @@ function fromGhostty(text) {
   // a 16 color file has six hues. state takes three and your turn takes one, so cyan and magenta fill four colors
   for (const k of ORDER) colors[k] = BASE[look][k];
   const four = [pick(6, 14), pick(5, 13), other(6, 14), other(5, 13)];
-  (lists === "two" ? ["name-1", "name-2", "name-3", "name-4"] : ORDER.slice(0, 4)).forEach((k, i) => { colors[k] = four[i]; });
+  if (lists === "family") [pick(5, 13), other(5, 13), pick(6, 14), other(6, 14)].forEach((c, i) => { colors[FAM[i >> 1][i & 1]] = c; });
+  else (lists === "two" ? ["name-1", "name-2", "name-3", "name-4"] : ORDER.slice(0, 4)).forEach((k, i) => { colors[k] = four[i]; });
   return { errors, theme: { name: "brought", look, colors, terminal: { foreground: g.foreground, background: g.background, cursor: g["cursor-color"] ?? g.foreground,
     selection: g["selection-background"] ?? fade(g.foreground, 0.2), palette: p } } };
 }
@@ -426,14 +446,15 @@ const step = (text) => text.split(/\b(passed|done|merged|failed|running)\b/).fil
 const head = (time, who, me) => [S(time, "faint", "fabsh-time"), S("  "), who ? S(who.padEnd(7), WHO[who], undefined, me) : S("to you ", "faint", "fabsh-step"), S("  ")];
 const row = (time, who, sign, body, o = {}) => [...head(time, who, who === "ada"), o.sign ?? S(sign, "faint", "fabsh-sign"), S("  "), ...body];
 function rows(refused) {
+  const solo = room === "solo", P = solo ? "ada" : "noor";
   return [
     row("01:10", "ada", ">", [W("land"), F(" --ticket"), V(" 7"), F(" --builder"), N(" @forge", "forge"), F(" --reviewer"), N(" @scout", "scout"), K(" as"), V(" t7")]),
     row("01:58", "t7", "·", step("ci: passed  +7 earlier")),
-    row("01:58", "noor", "#", [N("@scout", "scout"), T(" is the footer fix in c11?")]),
-    row("01:59", "scout", "#", [N("@noor", "noor"), T(" yes, c11 line 41. reviewing it now")]),
+    row("01:58", P, "#", [N("@scout", "scout"), T(" is the footer fix in c11?")]),
+    row("01:59", "scout", "#", [N(`@${P}`, P), T(" yes, c11 line 41. reviewing it now")]),
     row("02:14", "t7", "·", step("reviewer: done, 2 notes  +1 earlier")),
-    row("02:14", "t7", "?", [S("ada or noor: fix the 2 notes, or land as is?", "text", "fabsh-talk", 1)], { sign: S("?", "text", "fabsh-talk", 1) }),
-    row("02:15", "noor", ">", [W("land"), F(" --ticket"), V(" 8"), K(" as"), V(" t8")]),
+    row("02:14", "t7", "?", [S(solo ? "ada: fix the 2 notes, or land as is?" : "ada or noor: fix the 2 notes, or land as is?", "text", "fabsh-talk", 1)], { sign: S("?", "text", "fabsh-talk", 1) }),
+    row("02:15", P, ">", [W("land"), F(" --ticket"), V(" 8"), K(" as"), V(" t8")]),
     row("02:20", "t8", "·", step("builder: running")),
     row("02:31", "t8", "?", [S("ada: budget is at $20. raise it, or stop?", "text", "fabsh-talk", 1)], { sign: S("?", "text", "fabsh-talk", 1) }),
     row("02:33", "t9", "·", step("ci: failed footer.spec.ts:41, back to builder  +3 earlier")),
@@ -448,7 +469,7 @@ function rows(refused) {
       row("02:38", "kai", ">", [W("land"), F(" --ticket"), V(" 11"), K(" as"), V(" t11")]),
       row("02:39", "t11", "·", step("ci: passed"), { sign: S("·", "done") }),
     ] : []),
-    [S("?", "turn-text", "fabsh-sign-ask"), S(" <tab> ", "text", "fabsh-talk", 1), S("@t7 fix", "text", "fabsh-talk"), S("   noor may too   waiting 22m", "faint", "fabsh-wait-detail")],
+    [S("?", "turn-text", "fabsh-sign-ask"), S(" <tab> ", "text", "fabsh-talk", 1), S("@t7 fix", "text", "fabsh-talk"), S(solo ? "   only you may   waiting 22m" : "   noor may too   waiting 22m", "faint", "fabsh-wait-detail")],
     [S("?", "turn-text", "fabsh-sign-ask"), S("       "), S("@t8 raise", "text", "fabsh-talk"), S("   only you may   waiting 5m", "faint", "fabsh-wait-detail")],
     [refused ? S("land-7> ", "stuck", "fabsh-prompt-refused") : S("land-7> ", "faint", "fabsh-prompt"), W("stop"), N(" @t9", "t9"), S(" "), { cursor: 1 }],
   ];
@@ -490,18 +511,20 @@ function draw() {
   if (!plainNames) {
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j], d = apart(shown[WHO[a]], shown[WHO[b]], shown);
+      const kin = lists === "family" && rootOf(a) === rootOf(b);
       if (WHO[a] === WHO[b]) notes.push(`${a} and ${b} share ${alias(WHO[a])}`);
-      else if (d < TWIN) notes.push(`${a} and ${b} look alike (${d.toFixed(1)} apart)`);
+      else if (d < TWIN && !kin) notes.push(`${a} and ${b} look alike (${d.toFixed(1)} apart)${lists === "family" ? ", and are not one person's" : ""}`);
     }
     for (const n of all) for (const f of ["turn-text", "done", "running", "stuck"]) { const d = apart(shown[WHO[n]], shown[f], shown); if (d < TWIN) notes.push(`${n} reads like ${f} (${d.toFixed(1)} apart)`); }
   }
   $("legend").innerHTML = `<span class="note">Who holds which color:</span>` +
-    all.map((n) => `<span><span class="sw" style="background:${shown[WHO[n]]}"></span> <b>${n}</b> <span class="mono note">${alias(WHO[n])}</span></span>`).join("") +
+    (lists === "family" ? [...all].sort((a, b) => all.indexOf(rootOf(a)) - all.indexOf(rootOf(b))) : all).map((n) => `<span>${lists === "family" && rootOf(n) === n ? `<span class="note">${n}'s:</span> ` : ""}<span class="sw" style="background:${shown[WHO[n]]}"></span> <b>${n}</b> <span class="mono note">${alias(WHO[n])}</span></span>`).join("") +
     `<span style="flex-basis:100%">${plainNames ? '<span class="note">Every name is plain in this theme.</span>' : notes.length ? `<span class="no">${notes.length} to fix:</span> ${notes.slice(0, 8).map(esc).join("; ")}${notes.length > 8 ? `; and ${notes.length - 8} more` : ""}.` : '<span class="ok">Every name in this room has a color of its own, and no two look alike.</span>'}</span>`;
   return res;
 }
 const twinNote = (k) => { const live = liveKeys().filter((x) => ORDER.includes(x)), at = live.indexOf(k); if (at < 1) return "";
-  const [d, o] = live.slice(0, at).map((x) => [apart(shown[k], shown[x], shown), x]).sort((a, b) => a[0] - b[0])[0];
+  const before = live.slice(0, at).filter((x) => lists !== "family" || famOf(x)[0] !== famOf(k)[0]); if (!before.length) return "";
+  const [d, o] = before.map((x) => [apart(shown[k], shown[x], shown), x]).sort((a, b) => a[0] - b[0])[0];
   return d < TWIN && d > 0 ? ` <span class="no">looks like ${alias(o)} (${d.toFixed(1)} apart)</span>` : ""; };
 function inspect(el) {
   document.querySelectorAll(".screen .on").forEach((n) => n.classList.remove("on")); el.classList.add("on");
@@ -544,7 +567,8 @@ $("import").addEventListener("click", () => {
   setOwn({ ...theme, colors: res.colors }, "brought-fabrika (imported)", repaired);
   $("report").textContent = [`import: ${changed.length} colors read under their floor.`, 'saved as "brought-fabrika", never under the file\'s own name, with a [repaired] table.', "",
     ...changed.map((r) => `${r.state === "moved" ? "moved" : "fell "}  ${alias(r.k).padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> ${r.to}`), "",
-    `${lists === "two" ? "flow-1 to flow-6" : lists === "six" ? "actor-5 and actor-6" : "actor-5 to actor-10"} are fabrika's own: a 16 color file has six hues, and state and your turn take four.`, "the file's 16 colors go to [terminal] untouched."].join("\n");
+    lists === "family" ? "the file's magenta and cyan, each bright and normal, make two shades for two people. the other shades and families are fabrika's own."
+      : `${lists === "two" ? "flow-1 to flow-6" : lists === "six" ? "actor-5 and actor-6" : "actor-5 to actor-10"} are fabrika's own: a 16 color file has six hues, and state and your turn take four.`, "the file's 16 colors go to [terminal] untouched."].join("\n");
   $("screen").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 });
 $("copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("file").value); $("copied").textContent = "copied"; } catch { $("copied").textContent = "select the text and copy it"; } });

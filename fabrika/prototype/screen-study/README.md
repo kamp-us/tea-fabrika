@@ -55,4 +55,19 @@ from the color that says "your turn". So about six of the ten stand apart. What 
 
 No option keeps seven actors apart. The limit of 5 for "looks alike" is a guess that nobody tested with eyes.
 
+**A family per person.** A fourth pick on the same switch colors an actor by who started it: a person holds a hue, and
+everything they started wears a shade of it. This is the owner's idea of 2026-12-16, shown as a tryout and not ruled.
+It rests on a fact the records already hold: every process has a starter (Program's glossary), and a thing nobody
+started stays plain. The ten colors fall into families as they are: pink, plum, purple and violet for one person,
+cyan, sky, mint and teal for a second, lime for a third, bronze for a fourth. A third room has one person alone.
+
+| Room | A family per person |
+| --- | --- |
+| land-7: 2 people, 7 actors | The two families are 11.8 apart at their closest. One flag: violet is 4.3 from "your turn". |
+| a busy day: 3 people, 11 actors | The third person's family has one shade, so its four actors share it. |
+| one person alone: 6 actors | Every name is pink to violet, and two pairs share a shade. |
+
+Two limits. A row does not say who started a flow, so this color has no second cue on the row. And with these ten
+colors only two people get a family of four shades.
+
 The terminal program that followed these pages is in [`../fabsh-try`](../fabsh-try).
