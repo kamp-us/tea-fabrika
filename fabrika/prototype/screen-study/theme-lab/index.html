@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fabsh's first theme</title>
+<meta name="claude:search" content="A theme lab for fabsh, a shell drawn in a terminal. It shows one room on screen with every colored word mapped to the design token it reads, in three layers: raw steps, semantic tokens and the shell's own tokens. A person picks a built-in theme, edits a theme file, or pastes a Ghostty theme, and sees the screen repaint with a contrast check for each token.">
+<style>
+/* Layout idea: one column of sections, the terminal screen first and widest; tables and the editor sit under it. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1a1d23; --muted: #5d6470; --line: #d9dde3; --accent: #3e63dd; --good: #18794e; --bad: #b42318;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121316; --panel: #1a1c20; --ink: #e9ebef; --muted: #9aa1ad; --line: #2c3036; --accent: #9eb1ff; --good: #5bd08f; --bad: #ff9592; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121316; --panel: #1a1c20; --ink: #e9ebef; --muted: #9aa1ad; --line: #2c3036; --accent: #9eb1ff; --good: #5bd08f; --bad: #ff9592; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--ui); }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; display: flex; flex-direction: column; gap: 36px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; text-wrap: balance; }
+h2 { font-size: 19px; margin: 0 0 4px; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0 0 4px; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); }
+.note { color: var(--muted); font-size: 13.5px; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick label { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 14px; }
+.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.pick label:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.pick label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The preview paints only from the theme under test: every color below is one of its tokens. */
+.desk { background: var(--c-desk); padding: 14px; border-radius: 8px; border: 1px solid var(--line); overflow-x: auto; }
+.tile { background: var(--c-ground); border: 1px solid var(--c-edge); outline: 1px solid var(--c-focus); border-radius: 6px; min-width: 690px; }
+.tile-bar { font: 12px/1 var(--mono); color: var(--c-faint); padding: 8px 12px; border-bottom: 1px solid var(--c-edge); display: flex; justify-content: space-between; }
+.screen { margin: 0; padding: 10px 12px 12px; font: 13px/1.55 var(--mono); color: var(--c-text); white-space: pre; }
+.screen span[data-tok] { cursor: help; border-radius: 2px; }
+.screen span[data-tok]:hover, .screen span.on { background: var(--c-hover); }
+.screen b { font-weight: 700; }
+.cursor { background: var(--c-text); color: var(--c-ground); }
+.inspector { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 8px 12px; font-size: 14px; min-height: 40px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.chip { font-family: var(--mono); font-size: 12.5px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.chip.layer { color: var(--muted); border-style: dashed; }
+.sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); vertical-align: -2px; }
+.pal { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
+.pal i { width: 20px; height: 20px; border-radius: 3px; border: 1px solid var(--line); display: block; }
+.ok { color: var(--good); font-weight: 600; } .no { color: var(--bad); font-weight: 600; }
+
+.layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.card { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.card .tag { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.new { font-size: 11px; border: 1px solid var(--accent); color: var(--accent); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
+textarea { width: 100%; font: 12.5px/1.5 var(--mono); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical; }
+.report { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 10px 12px; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; min-height: 120px; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; max-width: 72ch; }
+@media (max-width: 760px) { .layers, .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>fabsh's first theme</h1>
+  <p class="lede">One room on the fabsh screen, painted only from design tokens. Point at any word to see which token it reads. Pick a theme, edit the theme file, or paste a Ghostty theme, and the screen repaints with a contrast check.</p>
+</header>
+
+<section id="screen" aria-labelledby="h-screen">
+  <h2 id="h-screen">The screen</h2>
+  <div class="bar">
+    <div class="pick" id="themes" role="radiogroup" aria-label="Theme"></div>
+  </div>
+  <div class="bar">
+    <label class="check"><input type="checkbox" id="refused"> right after a refused line (the prompt turns red once)</label>
+    <label class="check"><input type="checkbox" id="fix" checked> repair colors that read under 4.5:1 (<code>theme-fix = "nudge"</code>)</label>
+  </div>
+  <div class="desk" id="desk">
+    <div class="tile">
+      <div class="tile-bar"><span>land-7</span><span>fabsh</span></div>
+      <pre class="screen" id="out" aria-label="The fabsh screen for room land-7"></pre>
+    </div>
+  </div>
+  <div class="inspector" id="inspector" aria-live="polite">Point at a word on the screen, or tab to it, to see the token it reads.</div>
+  <div class="bar"><span class="note">The 16 colors other programs in the tile get (git, ls, an editor):</span><span class="pal" id="pal"></span></div>
+</section>
+
+<section id="layers" aria-labelledby="h-layers">
+  <h2 id="h-layers">Three layers</h2>
+  <p>A color reaches the screen through three layers. A theme sets the middle one and nothing else.</p>
+  <div class="layers">
+    <div class="card"><span class="tag">1. RAW</span><h3>A step on a color scale</h3><p class="note">A value with no meaning, such as <code>grass.11</code>. The built-in themes take theirs from Radix. Nothing on the screen names one.</p></div>
+    <div class="card"><span class="tag">2. SEMANTIC</span><h3>A meaning</h3><p class="note">Such as <code>done</code>, <code>faint</code> or <code>flow-1</code>. Every program reads these. <b>This is what a theme file sets.</b></p></div>
+    <div class="card"><span class="tag">3. FABSH'S OWN</span><h3>A part of fabsh</h3><p class="note">Such as <code>fabsh-prompt</code>. Each one points at a semantic token, so it follows any theme by itself.</p></div>
+  </div>
+  <h3>Semantic tokens, in the theme you picked</h3>
+  <div class="scroll"><table id="sem"><thead><tr><th>Token</th><th>What it says</th><th>Value</th><th>Reads on the ground</th><th>Raw step</th><th>Read by</th></tr></thead><tbody></tbody></table></div>
+  <h3>fabsh's own tokens <span class="note">(a draft: none is in the repo yet)</span></h3>
+  <div class="scroll"><table id="comp"><thead><tr><th>Token</th><th>The part of the screen</th><th>Points at</th></tr></thead><tbody></tbody></table></div>
+  <p class="note">Result words, names and flows read a semantic token directly. "Passed" is the state word done, so fabsh needs no token of its own for it.</p>
+</section>
+
+<section id="write" aria-labelledby="h-write">
+  <h2 id="h-write">Write a theme</h2>
+  <p>Three ways in, all from the approved design, none built yet. This page stands in for the <code>themes</code> program's live preview.</p>
+  <div class="layers">
+    <div class="card"><span class="tag">LEAST WORK</span><h3>Pick a gray and an accent</h3><p class="note">Two picks from Radix. The build has checked every pick ahead of time, so it always passes.</p></div>
+    <div class="card"><span class="tag">A FILE YOU HAVE</span><h3>Bring a Ghostty, Base16 or Base24 file</h3><p class="note">It is mapped onto the tokens once, at import, and keeps its own colors. Try it in the box on the right.</p></div>
+    <div class="card"><span class="tag">FULL CONTROL</span><h3>Write the file</h3><p class="note">One TOML file in <code>~/.fabrika/themes/</code>, picked with <code>theme = "name"</code> in <code>~/.fabrika/fabrika.toml</code>. Edit it on the left.</p></div>
+  </div>
+  <div class="two">
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <label for="file"><b>The theme file</b> <span class="note">edit any color, and the screen above repaints</span></label>
+      <textarea id="file" rows="30" spellcheck="false"></textarea>
+      <div class="bar"><button id="copy" type="button">Copy the file</button><span class="note" id="copied"></span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <label for="ghostty"><b>A Ghostty theme</b> <span class="note">paste one, then import it</span></label>
+      <textarea id="ghostty" rows="12" spellcheck="false"></textarea>
+      <div class="bar"><button id="import" type="button">Import as a fabrika theme</button></div>
+      <b>What the check says</b>
+      <div class="report" id="report"></div>
+    </div>
+  </div>
+</section>
+
+<section id="found" aria-labelledby="h-found">
+  <h2 id="h-found">What trying it showed</h2>
+  <ul>
+    <li><b>Ten new tokens pass the real token build</b> in both looks: six flow colors and four name colors, each at 4.5:1 or better on the desk, the ground and a raised surface.</li>
+    <li><b>The build refuses a text token under 4.5:1.</b> So a name drawn as text needs 4.5, not the 3 a small mark needs.</li>
+    <li><b>The light look loses hue.</b> Pick fabrika-light above: "passed" and the third flow are nearly black, because the only steps that pass are the darkest ones. The terminal's own green passes on the ground and keeps its hue.</li>
+    <li><b>A token named for a hue breaks with the first brought theme.</b> The tryout called them <code>flow-sky</code> and <code>name-cyan</code>. A theme may put orange there. This page numbers them: <code>flow-1</code> to <code>flow-6</code>, <code>name-1</code> to <code>name-4</code>.</li>
+    <li><b>A 16 color file has no room for six flows.</b> It has six hues. State takes three and your turn takes one. So an import fills the names from cyan and magenta and keeps fabrika's own flow colors.</li>
+    <li><b>fabsh cannot own tokens yet.</b> The build wants every owner to list a stylesheet, and a terminal program has none.</li>
+    <li><b>A printed row cannot be repainted.</b> A color that must leave again (a state on the sign, your turn) sits only on the newest row and the rows above the prompt.</li>
+  </ul>
+</section>
+
+<section id="limits" aria-labelledby="h-limits">
+  <h2 id="h-limits">What this page cannot tell us</h2>
+  <ul>
+    <li>The theme file's shape, the import mapping, the repair's limit and fabsh's own tokens are drafts. The approved pages say a theme is one TOML file with a full set of named colors, and that an import maps a file once. They do not give the keys.</li>
+    <li>The four name colors are placeholder picks. Nobody chose them.</li>
+    <li>This is a web page, not a terminal. Nobody has seen these colors in the app's own tile, and no color-blind check was run.</li>
+    <li>The contrast check here is the WCAG ratio only. The approved design also asks for APCA, which this page does not compute.</li>
+  </ul>
+</section>
+</main>
+
+<script>
+"use strict";
+// ---- the two built-in themes: values the token build wrote (fabrika-design, theme-colors.ts, tryout branch) ----
+const BASE = {
+  dark: { desk: "#0c0d0e", ground: "#111113", raised: "#18191b", card: "#212225", hover: "#ddeaf814", edge: "#d3edf81d", focus: "#dfebfd6d",
+    text: "#edeef0", faint: "#f1f7feb5", "turn-fill": "#3e63dd", "on-turn": "#ffffff", "turn-text": "#9eb1ff",
+    done: "#71d083", running: "#ffca16", stuck: "#ff9592", closed: "#f1f7feb5",
+    "name-1": "#4ccce6", "name-2": "#d19dff", "name-3": "#58d5ba", "name-4": "#d4b3a5",
+    "flow-1": "#75c7f0", "flow-2": "#ff8dcc", "flow-3": "#0bd8b6", "flow-4": "#baa7ff", "flow-5": "#bde56c", "flow-6": "#e796f3" },
+  light: { desk: "#f9f9fb", ground: "#fcfcfd", raised: "#fcfcfd", card: "#f0f0f3", hover: "#0000330f", edge: "#00002d17", focus: "#00051d74",
+    text: "#1c2024", faint: "#0007149f", "turn-fill": "#3e63dd", "on-turn": "#ffffff", "turn-text": "#002bb7c5",
+    done: "#203c25", running: "#4f3422", stuck: "#641723", closed: "#0007149f",
+    "name-1": "#107d98", "name-2": "#8145b5", "name-3": "#027864", "name-4": "#7d5e54",
+    "flow-1": "#00749e", "flow-2": "#c2298a", "flow-3": "#0d3d38", "flow-4": "#6550b9", "flow-5": "#5c7c2f", "flow-6": "#953ea3" },
+};
+const TERM = {
+  dark: { foreground: "#edeef0", background: "#111113", cursor: "#edeef0", selection: "#d9edfe25",
+    palette: ["#212225", "#e5484d", "#46a758", "#ffc53d", "#0090ff", "#d19dff", "#00a2c7", "#edeef0", "#b0b4ba", "#ff9592", "#71d083", "#ffca16", "#70b8ff", "#d19dff", "#4ccce6", "#edeef0"] },
+  light: { foreground: "#1c2024", background: "#fcfcfd", cursor: "#1c2024", selection: "#0009321f",
+    palette: ["#1c2024", "#ce2c31", "#2a7e3b", "#4f3422", "#0d74ce", "#8145b5", "#107d98", "#b9bbc6", "#60646c", "#ce2c31", "#2a7e3b", "#4f3422", "#0d74ce", "#8e4ec6", "#107d98", "#cdced6"] },
+};
+// token, what it says, raw step dark, raw step light, kind, read by, new?
+const SEM = [
+  ["ground", "a tile's ground, behind the text", "slate.1", "slate.1", "bg", "fabsh, window"],
+  ["desk", "behind the tiles", "a hex (no step is darker)", "slate.2", "bg", "window"],
+  ["raised", "what opens over the desk", "slate.2", "slate.1", "bg", "window"],
+  ["card", "a card on a tile", "slate.3", "slate.3", "bg", "window"],
+  ["hover", "the row under the pointer", "slate.a3", "slate.a3", "bg", "fabsh, window"],
+  ["edge", "a tile's edge at rest", "slate.a4", "slate.a4", "line", "window"],
+  ["focus", "the focused tile's edge, every keyboard ring", "slate.a9", "slate.a9", "line", "window"],
+  ["text", "titles and main lines", "slate.12", "slate.12", "text", "fabsh, window"],
+  ["faint", "every quieter word", "slate.a11", "slate.a11", "text", "fabsh, window"],
+  ["turn-text", "your turn, and nothing else", "indigo.11", "indigo.a11", "text", "fabsh, window"],
+  ["turn-fill", "the fill of the one control that waits on you", "indigo.9", "indigo.9", "bg", "window"],
+  ["on-turn", "text on that fill", "white", "white", "on-fill", "window"],
+  ["done", "the state word done", "grass.11", "grass.12", "text", "fabsh, window"],
+  ["running", "the state word running", "amber.11", "amber.12", "text", "fabsh, window"],
+  ["stuck", "the state word stuck, or broken", "red.11", "red.12", "text", "fabsh, window"],
+  ["closed", "no hue: the word says closed", "same as faint", "same as faint", "text", "window"],
+  ["name-1", "a name in the room, color 1 of 4", "cyan.11", "cyan.11", "text", "fabsh", 1],
+  ["name-2", "a name in the room, color 2 of 4", "purple.11", "purple.11", "text", "fabsh", 1],
+  ["name-3", "a name in the room, color 3 of 4", "mint.11", "mint.11", "text", "fabsh", 1],
+  ["name-4", "a name in the room, color 4 of 4", "bronze.11", "bronze.11", "text", "fabsh", 1],
+  ["flow-1", "a flow's name, color 1 of 6", "sky.11", "sky.11", "text", "fabsh", 1],
+  ["flow-2", "a flow's name, color 2 of 6", "pink.11", "pink.11", "text", "fabsh", 1],
+  ["flow-3", "a flow's name, color 3 of 6", "teal.11", "teal.12", "text", "fabsh", 1],
+  ["flow-4", "a flow's name, color 4 of 6", "violet.11", "violet.11", "text", "fabsh", 1],
+  ["flow-5", "a flow's name, color 5 of 6", "lime.11", "lime.11", "text", "fabsh", 1],
+  ["flow-6", "a flow's name, color 6 of 6", "plum.11", "plum.11", "text", "fabsh", 1],
+];
+const KEYS = SEM.map((s) => s[0]);
+const TEXT_KEYS = SEM.filter((s) => s[4] === "text").map((s) => s[0]);
+// fabsh's own tokens: each points at one semantic token
+const COMP = [
+  ["fabsh-time", "the time at the start of a row", "faint"],
+  ["fabsh-sign", "the sign after the name: > # ·", "faint"],
+  ["fabsh-sign-ask", "the ? of a question that still waits, where it can be repainted", "turn-text"],
+  ["fabsh-step", "a flow's step, the quiet rows", "faint"],
+  ["fabsh-talk", "what a person or an agent says", "text"],
+  ["fabsh-prompt", "the prompt, land-7>", "faint"],
+  ["fabsh-prompt-refused", "the prompt, once, right after a refused line", "stuck"],
+  ["fabsh-line-word", "a word fabsh knows, typed first on a line", "text"],
+  ["fabsh-line-flag", "a flag such as --ticket", "faint"],
+  ["fabsh-line-keyword", "a keyword such as as", "faint"],
+  ["fabsh-line-value", "a plain value, and a new name", "text"],
+  ["fabsh-line-unknown", "a word that points at nothing; it also gets a word, never color alone", "faint"],
+  ["fabsh-wait-detail", "who else may answer, and how long it waits", "faint"],
+];
+const POINTS = Object.fromEntries(COMP.map((c) => [c[0], c[2]]));
+
+const withColors = (look, over) => ({ ...BASE[look], ...over });
+const plain = (look, keys) => Object.fromEntries(keys.map((k) => [k, BASE[look].text]));
+const NAMEFLOW = KEYS.filter((k) => /^(name|flow)-/.test(k));
+const PRESETS = {
+  fabrika: { name: "fabrika", look: "dark", colors: BASE.dark, terminal: TERM.dark, label: "fabrika" },
+  "fabrika-light": { name: "fabrika-light", look: "light", colors: BASE.light, terminal: TERM.light, label: "fabrika-light" },
+  "fabrika-quiet": { name: "fabrika-quiet", look: "dark", colors: withColors("dark", plain("dark", NAMEFLOW)), terminal: TERM.dark, label: "quiet (names and flows plain)" },
+  "fabrika-plain": { name: "fabrika-plain", look: "dark", colors: withColors("dark", plain("dark", [...NAMEFLOW, "done", "running", "stuck", "turn-text"])), terminal: TERM.dark, label: "plain (no hue)" },
+};
+const GRUVBOX = `# Gruvbox dark, as a Ghostty theme file
+palette = 0=#282828
+palette = 1=#cc241d
+palette = 2=#98971a
+palette = 3=#d79921
+palette = 4=#458588
+palette = 5=#b16286
+palette = 6=#689d6a
+palette = 7=#a89984
+palette = 8=#928374
+palette = 9=#fb4934
+palette = 10=#b8bb26
+palette = 11=#fabd2f
+palette = 12=#83a598
+palette = 13=#d3869b
+palette = 14=#8ec07c
+palette = 15=#ebdbb2
+background = #282828
+foreground = #ebdbb2
+cursor-color = #ebdbb2
+selection-background = #665c54
+`;
+
+// ---- color math ----
+const parse = (hex) => { const h = hex.replace("#", ""); const n = (i) => parseInt(h.slice(i, i + 2), 16) / 255;
+  return [n(0), n(2), n(4), h.length === 8 ? n(6) : 1]; };
+const two = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0");
+const hexOf = ([r, g, b]) => `#${two(r)}${two(g)}${two(b)}`;
+const over = (fg, bg) => { const [r, g, b, a] = parse(fg), [R, G, B] = parse(bg); return [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a)]; };
+const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gam = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const ratio = (fg, bg) => { const a = lum(over(fg, bg)), b = lum(over(bg, "#000000")); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+const toLch = ([r, g, b]) => { r = lin(r); g = lin(g); b = lin(b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(A, B), Math.atan2(B, A)]; };
+const fromLch = ([L, C, h]) => { const A = C * Math.cos(h), B = C * Math.sin(h);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+    .map((v) => gam(Math.min(1, Math.max(0, v)))); };
+const shiftL = (hex, d) => { const [L, C, h] = toLch(over(hex, "#000000")); return hexOf(fromLch([Math.min(1, Math.max(0, L + d)), C, h])); };
+const fade = (hex, a) => hex.slice(0, 7) + two(a);
+
+// ---- the check: text reaches the floor on the desk, the ground and a raised surface; lightness only ----
+const FLOOR = 4.5, CAP = 0.25; // CAP is a placeholder: how far lightness may move before the token falls back
+const worst = (fg, c) => Math.min(ratio(fg, c.ground), ratio(fg, c.desk), ratio(fg, c.raised));
+function check(theme, fixing) {
+  const colors = { ...theme.colors }, rows = [];
+  for (const k of TEXT_KEYS) {
+    const was = worst(colors[k], colors);
+    if (was >= FLOOR) { rows.push({ k, was, state: "ok" }); continue; }
+    if (!fixing) { rows.push({ k, was, state: "under" }); continue; }
+    const dir = theme.look === "dark" ? 1 : -1, [L0, C, h] = toLch(over(colors[k], colors.ground));
+    let fixed = null;
+    for (let L = L0 + dir * 0.005; L >= 0 && L <= 1; L += dir * 0.005) {
+      const hex = hexOf(fromLch([L, C, h]));
+      if (worst(hex, colors) >= FLOOR) { fixed = { hex, dL: L - L0 }; break; }
+    }
+    if (fixed && Math.abs(fixed.dL) <= CAP) { rows.push({ k, was, now: worst(fixed.hex, colors), state: "moved", from: colors[k], to: fixed.hex, dL: fixed.dL }); colors[k] = fixed.hex; }
+    else { const own = BASE[theme.look][k]; rows.push({ k, was, state: "fell", from: colors[k], to: own }); colors[k] = own; }
+  }
+  return { colors, rows };
+}
+
+// ---- the theme file ----
+const toToml = (t, repaired) => [`# ~/.fabrika/themes/${t.name}.toml`, `name = "${t.name}"`, `look = "${t.look}"`, "", "[colors]",
+  ...KEYS.map((k) => `${k} = "${t.colors[k]}"`), "", "[terminal]", ...["foreground", "background", "cursor", "selection"].map((k) => `${k} = "${t.terminal[k]}"`),
+  `palette = [${t.terminal.palette.map((p) => `"${p}"`).join(", ")}]`,
+  ...(repaired && repaired.length ? ["", "[repaired]", ...repaired] : [])].join("\n") + "\n";
+const near = (word, list) => { let best = null, d = 3; for (const w of list) { const n = lev(word, w); if (n < d) { d = n; best = w; } } return best; };
+const lev = (a, b) => { const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return m[a.length][b.length]; };
+const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+function fromToml(text) {
+  const t = { name: "", look: "", colors: {}, terminal: {} }, errors = []; let table = "";
+  text.split("\n").forEach((raw, i) => {
+    const line = raw.replace(/(^|\s)#(?![0-9a-fA-F]{6}).*$/, "").trim(), at = `line ${i + 1}`;
+    if (!line) return;
+    const head = /^\[([a-z-]+)\]$/.exec(line);
+    if (head) { table = head[1]; if (!["colors", "terminal", "repaired"].includes(table)) errors.push(`${at}: no table [${table}] in a theme`); return; }
+    const kv = /^([a-z0-9-]+)\s*=\s*(.+)$/.exec(line);
+    if (!kv) { errors.push(`${at}: not a key = value line`); return; }
+    const [, key, value] = kv, str = /^"(.*)"$/.exec(value)?.[1];
+    if (table === "repaired") return;
+    if (table === "") { if (key === "name" || key === "look") t[key] = str ?? ""; else errors.push(`${at}: unknown key ${key}`); return; }
+    if (table === "colors") {
+      if (!KEYS.includes(key)) { const g = near(key, KEYS); errors.push(`${at}: unknown color ${key}${g ? `. Did you mean ${g}?` : ""}`); return; }
+      if (!str || !HEX.test(str)) { errors.push(`${at}: ${key} needs a hex color such as "#71d083"`); return; }
+      t.colors[key] = str.toLowerCase(); return;
+    }
+    if (key === "palette") { const p = value.match(/#[0-9a-fA-F]{6}/g) ?? []; if (p.length !== 16) errors.push(`${at}: palette needs 16 colors, and this has ${p.length}`); else t.terminal.palette = p; return; }
+    if (["foreground", "background", "cursor", "selection"].includes(key) && str && HEX.test(str)) t.terminal[key] = str; else errors.push(`${at}: unknown or bad terminal key ${key}`);
+  });
+  if (!/^[a-z][a-z0-9-]*$/.test(t.name)) errors.push('name: a theme needs a name in lower case, such as name = "dusk"');
+  if (t.look !== "dark" && t.look !== "light") errors.push('look: say look = "dark" or look = "light"');
+  const missing = KEYS.filter((k) => !(k in t.colors));
+  if (missing.length) errors.push(`[colors]: a theme is a full set, and this one has no ${missing.join(", ")}`);
+  if (!t.terminal.palette) errors.push("[terminal]: no palette");
+  for (const k of ["foreground", "background", "cursor", "selection"]) if (!t.terminal[k]) errors.push(`[terminal]: no ${k}`);
+  return { theme: t, errors };
+}
+// A Ghostty file has 16 colors, a background and a foreground. This mapping is a draft.
+function fromGhostty(text) {
+  const p = [], g = {}, errors = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim(); if (!line || /^#\s|^#$/.test(line)) continue;
+    const pal = /^palette\s*=\s*(\d+)\s*=\s*#?([0-9a-fA-F]{6})$/.exec(line), kv = /^([a-z-]+)\s*=\s*#?([0-9a-fA-F]{6})$/.exec(line);
+    if (pal) p[Number(pal[1])] = `#${pal[2].toLowerCase()}`; else if (kv) g[kv[1]] = `#${kv[2].toLowerCase()}`;
+  }
+  for (let i = 0; i < 16; i++) if (!p[i]) errors.push(`no palette color ${i}`);
+  if (!g.background) errors.push("no background"); if (!g.foreground) errors.push("no foreground");
+  if (errors.length) return { errors };
+  const look = lum(over(g.background, "#000000")) < 0.2 ? "dark" : "light", d = look === "dark";
+  const pick = (normal, bright) => (d ? p[bright] : p[normal]), other = (normal, bright) => (d ? p[normal] : p[bright]);
+  const colors = { ground: g.background, desk: shiftL(g.background, -0.025), raised: shiftL(g.background, d ? 0.025 : 0), card: shiftL(g.background, d ? 0.06 : -0.04),
+    hover: fade(g.foreground, 0.08), edge: fade(g.foreground, 0.12), focus: fade(g.foreground, 0.45), text: g.foreground, faint: p[8], closed: p[8],
+    "turn-text": pick(4, 12), "turn-fill": p[4], "on-turn": ratio("#ffffff", p[4]) >= ratio("#000000", p[4]) ? "#ffffff" : "#000000",
+    done: pick(2, 10), running: pick(3, 11), stuck: pick(1, 9),
+    "name-1": pick(6, 14), "name-2": pick(5, 13), "name-3": other(6, 14), "name-4": other(5, 13) };
+  for (let i = 1; i <= 6; i++) colors[`flow-${i}`] = BASE[look][`flow-${i}`]; // a 16 color file has no room for six flows
+  return { errors, theme: { name: "brought", look, colors, terminal: { foreground: g.foreground, background: g.background, cursor: g["cursor-color"] ?? g.foreground,
+    selection: g["selection-background"] ?? fade(g.foreground, 0.2), palette: p } } };
+}
+
+// ---- the screen: every span names the token it reads ----
+const WHO = { ada: "name-1", noor: "name-2", scout: "name-3", forge: "name-4", t7: "flow-1", t8: "flow-2", t9: "flow-3" };
+const S = (t, tok, via, b) => ({ t, tok, via, b });
+const W = (t) => S(t, "text", "fabsh-line-word", 1), F = (t) => S(t, "faint", "fabsh-line-flag"), K = (t) => S(t, "faint", "fabsh-line-keyword");
+const V = (t) => S(t, "text", "fabsh-line-value"), N = (t, who) => S(t, WHO[who]), T = (t) => S(t, "text", "fabsh-talk"), U = (t) => S(t, "faint", "fabsh-line-unknown");
+const STATE = { passed: "done", done: "done", merged: "done", failed: "stuck", running: "running" };
+const step = (text) => text.split(/\b(passed|done|merged|failed|running)\b/).filter(Boolean).map((p) => (STATE[p] ? S(p, STATE[p]) : S(p, "faint", "fabsh-step")));
+const head = (time, who, me) => [S(time, "faint", "fabsh-time"), S("  "), who ? S(who.padEnd(7), WHO[who], undefined, me) : S("to you ", "faint", "fabsh-step"), S("  ")];
+const row = (time, who, sign, body, o = {}) => [...head(time, who, who === "ada"), o.sign ?? S(sign, "faint", "fabsh-sign"), S("  "), ...body];
+function rows(refused) {
+  return [
+    row("01:10", "ada", ">", [W("land"), F(" --ticket"), V(" 7"), F(" --builder"), N(" @forge", "forge"), F(" --reviewer"), N(" @scout", "scout"), K(" as"), V(" t7")]),
+    row("01:58", "t7", "·", step("ci: passed  +7 earlier")),
+    row("01:58", "noor", "#", [N("@scout", "scout"), T(" is the footer fix in c11?")]),
+    row("01:59", "scout", "#", [N("@noor", "noor"), T(" yes, c11 line 41. reviewing it now")]),
+    row("02:14", "t7", "·", step("reviewer: done, 2 notes  +1 earlier")),
+    row("02:14", "t7", "?", [S("ada or noor: fix the 2 notes, or land as is?", "text", "fabsh-talk", 1)], { sign: S("?", "text", "fabsh-talk", 1) }),
+    row("02:15", "noor", ">", [W("land"), F(" --ticket"), V(" 8"), K(" as"), V(" t8")]),
+    row("02:20", "t8", "·", step("builder: running")),
+    row("02:31", "t8", "?", [S("ada: budget is at $20. raise it, or stop?", "text", "fabsh-talk", 1)], { sign: S("?", "text", "fabsh-talk", 1) }),
+    row("02:33", "t9", "·", step("ci: failed footer.spec.ts:41, back to builder  +3 earlier")),
+    row("02:34", "ada", ">", [W("log"), U(" t7")]),
+    row("02:34", null, "·", [T("a name carries @. did you mean: log @t7")]),
+    row("02:35", "forge", "#", [N("@ada", "ada"), T(" c12 is pushed")]),
+    row("02:36", "t9", "·", step("builder: running, fix 2"), { sign: S("·", "running") }),
+    [S("?", "turn-text", "fabsh-sign-ask"), S(" <tab> ", "text", "fabsh-talk", 1), S("@t7 fix", "text", "fabsh-talk"), S("   noor may too   waiting 22m", "faint", "fabsh-wait-detail")],
+    [S("?", "turn-text", "fabsh-sign-ask"), S("       "), S("@t8 raise", "text", "fabsh-talk"), S("   only you may   waiting 5m", "faint", "fabsh-wait-detail")],
+    [refused ? S("land-7> ", "stuck", "fabsh-prompt-refused") : S("land-7> ", "faint", "fabsh-prompt"), W("stop"), N(" @t9", "t9"), S(" "), { cursor: 1 }],
+  ];
+}
+
+// ---- drawing ----
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+let current = PRESETS.fabrika, picked = "fabrika", shown = current.colors, raw = true;
+function draw() {
+  const res = check(current, $("fix").checked); shown = res.colors;
+  for (const k of KEYS) $("desk").style.setProperty(`--c-${k}`, shown[k]);
+  $("out").innerHTML = rows($("refused").checked).map((r) => r.map((s) => {
+    if (s.cursor) return '<span class="cursor"> </span>';
+    if (!s.tok) return esc(s.t);
+    const inner = s.b ? `<b>${esc(s.t)}</b>` : esc(s.t);
+    return `<span tabindex="0" data-tok="${s.tok}"${s.via ? ` data-via="${s.via}"` : ""} style="color:var(--c-${s.tok})">${inner}</span>`;
+  }).join("")).join("\n");
+  $("pal").innerHTML = current.terminal.palette.map((p, i) => `<i style="background:${p}" title="color ${i}: ${p}"></i>`).join("");
+  const builtin = raw && (picked === "fabrika" || picked === "fabrika-light"), col = current.look === "dark" ? 2 : 3;
+  $("sem").tBodies[0].innerHTML = SEM.map((s) => {
+    const [k, says, , , kind, by, isNew] = s, v = shown[k], r = kind === "text" ? worst(v, shown) : null;
+    return `<tr><td class="mono">${k}${isNew ? '<span class="new">new</span>' : ""}</td><td>${says}</td><td class="num"><span class="sw" style="background:${v}"></span> <span class="mono">${v}</span></td>` +
+      `<td class="num">${r === null ? '<span class="note">not text</span>' : `${r.toFixed(2)}:1 <span class="${r >= FLOOR ? "ok" : "no"}">${r >= FLOOR ? "passes" : "under 4.5"}</span>`}</td>` +
+      `<td class="mono">${builtin ? s[col] : '<span class="note">the theme\'s own</span>'}</td><td>${by}</td></tr>`;
+  }).join("");
+  $("comp").tBodies[0].innerHTML = COMP.map(([k, part, to]) => `<tr><td class="mono">${k}</td><td>${part}</td><td class="num"><span class="sw" style="background:${shown[to]}"></span> <span class="mono">${to}</span></td></tr>`).join("");
+  const moved = res.rows.filter((r) => r.state === "moved"), fell = res.rows.filter((r) => r.state === "fell"), under = res.rows.filter((r) => r.state === "under");
+  const lines = [`theme "${current.name}" (${current.look}): ${TEXT_KEYS.length} text colors checked on desk, ground and raised`];
+  if (!moved.length && !fell.length && !under.length) lines.push("every one reads 4.5:1 or better. nothing moved.");
+  for (const r of moved) lines.push(`moved  ${r.k.padEnd(10)} ${r.was.toFixed(2)} -> ${r.now.toFixed(2)}   ${r.from} -> ${r.to}   lightness ${r.dL > 0 ? "+" : ""}${r.dL.toFixed(3)}`);
+  for (const r of fell) lines.push(`fell   ${r.k.padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> fabrika's own ${r.to} (the move was over the limit)`);
+  for (const r of under) lines.push(`under  ${r.k.padEnd(10)} ${r.was.toFixed(2)}   shown as written, since the repair is off`);
+  if (moved.length || fell.length) lines.push("", "your file is not rewritten. these are what the screen shows.");
+  $("report").textContent = lines.join("\n");
+  return res;
+}
+function inspect(el) {
+  document.querySelectorAll(".screen .on").forEach((n) => n.classList.remove("on")); el.classList.add("on");
+  const tok = el.dataset.tok, via = el.dataset.via, v = shown[tok], s = SEM.find((x) => x[0] === tok), r = worst(v, shown);
+  const builtin = raw && (picked === "fabrika" || picked === "fabrika-light");
+  $("inspector").innerHTML = `<span class="chip">${esc(el.textContent.trim() || "·")}</span>` +
+    (via ? `<span class="chip layer">fabsh's own</span><span class="chip">${via}</span>→` : "") +
+    `<span class="chip layer">semantic</span><span class="chip">${tok}</span>` +
+    (builtin ? `→<span class="chip layer">raw</span><span class="chip">${s[current.look === "dark" ? 2 : 3]}</span>` : "") +
+    `→<span class="sw" style="background:${v}"></span><span class="mono">${v}</span><span class="note">${s[1]}.</span>` +
+    `<span>${r.toFixed(2)}:1 <span class="${r >= FLOOR ? "ok" : "no"}">${r >= FLOOR ? "passes" : "under 4.5"}</span></span>`;
+}
+function pick(key) { picked = key; current = PRESETS[key]; raw = true; $("file").value = toToml(current); syncPick(); draw(); }
+function syncPick() { for (const i of document.querySelectorAll('#themes input')) i.checked = i.value === picked; }
+function setOwn(theme, label, repaired) {
+  PRESETS.own = { ...theme, label }; picked = "own"; current = PRESETS.own; raw = false;
+  if (!document.querySelector('#themes input[value="own"]')) addPick("own", label); else document.querySelector('#themes input[value="own"]').nextElementSibling.textContent = label;
+  if (repaired !== undefined) $("file").value = toToml(current, repaired);
+  syncPick(); draw();
+}
+function addPick(key, label) { const l = document.createElement("label"); l.innerHTML = `<input type="radio" name="theme" value="${key}"><span>${esc(label)}</span>`; $("themes").append(l); }
+
+for (const [k, p] of Object.entries(PRESETS)) addPick(k, p.label);
+$("themes").addEventListener("change", (e) => { if (e.target.value === "own") { picked = "own"; current = PRESETS.own; raw = false; $("file").value = toToml(current); draw(); } else pick(e.target.value); });
+$("refused").addEventListener("change", draw); $("fix").addEventListener("change", draw);
+$("out").addEventListener("mouseover", (e) => { const s = e.target.closest("span[data-tok]"); if (s) inspect(s); });
+$("out").addEventListener("focusin", (e) => { const s = e.target.closest("span[data-tok]"); if (s) inspect(s); });
+$("out").addEventListener("click", (e) => { const s = e.target.closest("span[data-tok]"); if (s) inspect(s); });
+let timer; $("file").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => {
+  const { theme, errors } = fromToml($("file").value);
+  if (errors.length) { $("report").textContent = ["this file is not applied. the screen keeps the last good theme.", "", ...errors].join("\n"); return; }
+  setOwn(theme, `${theme.name} (your edit)`);
+}, 250); });
+$("import").addEventListener("click", () => {
+  const { theme, errors } = fromGhostty($("ghostty").value);
+  if (errors.length) { $("report").textContent = ["this is not a Ghostty theme I can read.", "", ...errors].join("\n"); return; }
+  theme.name = "brought-fabrika";
+  const res = check(theme, true), changed = res.rows.filter((r) => r.state !== "ok");
+  const repaired = changed.map((r) => `${r.k} = "${r.from} read ${r.was.toFixed(2)} on its ground, under 4.5; ${r.state === "moved" ? `lightness moved to ${r.to}` : `fabrika's own ${r.to} is used`}"`);
+  setOwn({ ...theme, colors: res.colors }, "brought-fabrika (imported)", repaired);
+  $("report").textContent = [`import: ${changed.length} colors read under their floor.`, 'saved as "brought-fabrika", never under the file\'s own name, with a [repaired] table.', "",
+    ...changed.map((r) => `${r.state === "moved" ? "moved" : "fell "}  ${r.k.padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> ${r.to}`), "",
+    "flow-1 to flow-6 are fabrika's own: a 16 color file has no room for them.", "the file's 16 colors go to [terminal] untouched."].join("\n");
+  $("screen").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+$("copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("file").value); $("copied").textContent = "copied"; } catch { $("copied").textContent = "select the text and copy it"; } });
+$("ghostty").value = GRUVBOX;
+pick("fabrika");
+</script>
+</body>
+</html>

@@ -20,4 +20,23 @@ What the owner has ruled is on the ticket, in its progress notes.
 The pages name fonts that are already on a machine (`local(...)`) and ship no font file. A page falls back to the
 system's monospace font when a named font is missing. The earlier, dropped rounds are not here.
 
+## The theme lab
+
+`theme-lab/index.html` is one page, with no dependencies. It draws one room on the fabsh screen from design tokens
+alone, and a hover on any word names the token it reads. It answers two questions: how is the fabsh screen cut into
+tokens, and how does a person write or bring a theme?
+
+- **Three layers.** A raw step, a semantic token that a theme sets, and fabsh's own tokens that each point at a
+  semantic one. The page lists 26 semantic tokens (the sixteen the themes have, six flow colors and four name colors)
+  and a draft of thirteen tokens of fabsh's own.
+- **A theme file.** An editor holds a theme as TOML, shaped like the `Theme` type in `fabrika-design`, and the
+  screen repaints on each edit. A file with a missing or unknown color is not applied.
+- **A brought theme.** A Ghostty theme can be pasted and imported. The page maps its 16 colors onto the tokens,
+  moves the lightness of a text color that reads under 4.5:1, and writes a `[repaired]` table. Gruvbox dark is the
+  example: five colors move.
+- **Drafts, not decisions.** The theme file's keys, the import mapping, the repair's limit and fabsh's own tokens
+  are the designer's drafts. The page says so in its last section.
+
+Its contrast numbers match the real token build where both were run: teal 11 reads 4.45 on the light ground in both.
+
 The terminal program that followed these pages is in [`../fabsh-try`](../fabsh-try).
