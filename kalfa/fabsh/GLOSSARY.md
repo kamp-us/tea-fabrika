@@ -84,10 +84,15 @@ Program's exit reason, and a script with no line for it takes its `stopped` endi
 _Avoid_: hole, died, crashed; down (Program's down message is what a watcher gets when one pid ends); ending, which is
 how a flow says it is over
 
+**Actor**:
+Anything that has a **name** and so can be reached with `@`: a person, an agent or a named process. A process with no
+name is not an actor, and neither is a program or a room.
+_Avoid_: member, which is who joined a room (Rooms); subject, which holds a relation (Permissions); target, recipient
+
 **Name**:
-A label people type for a process, given with `as`. It is optional, and only a named process is reachable with `@`. A
-name lives in a flow or at the top, and a room scopes none. It is looked up once, when the line is read: a send means
-the process's id, never its name.
+A label people type for an **actor**. A process gets its name with `as`: that name is optional, and a process without
+one cannot be reached with `@`. A name lives in a flow or at the top, and a room scopes none. It is looked up once,
+when the line is read: a send means the process's id, never its name.
 _Avoid_: address, handle, alias; id, which is what a process is (Program)
 
 **Released**:

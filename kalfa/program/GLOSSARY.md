@@ -6,7 +6,7 @@ What a program is, how it runs as processes, and what happens when one fails. On
 
 **Program**:
 A named piece of work, written `Program.make(name)`.
-_Avoid_: Machine, actor
+_Avoid_: Machine; actor, which is anything `@` reaches (fabsh)
 
 **Process**:
 One running copy of a program, started with its args, with its own states. One program can have

@@ -18,7 +18,7 @@ _Avoid_: contextual tuple, context, claim, a kept copy of another context's fact
 
 **Subject**:
 The side of a relationship that holds the relation.
-_Avoid_: principal, actor, user
+_Avoid_: principal, user; actor, which is anything `@` reaches (fabsh)
 
 **Object**:
 The side of a relationship the relation is held on.
