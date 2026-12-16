@@ -1,0 +1,26 @@
+// PROTOTYPE, throwaway. Drives fabsh-try inside a private tmux server and saves what the screen shows.
+import { execFileSync as x } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const dir = new URL(".", import.meta.url).pathname;
+const T = (...a) => x("tmux", ["-L", "fabshtry", "-f", "/dev/null", ...a], { encoding: "utf8" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const cap = (name, extra = []) => writeFileSync(`${dir}cap-${name}.txt`, T("capture-pane", "-p", "-t", "try", ...extra));
+const keys = async (...k) => { T("send-keys", "-t", "try", ...k); await sleep(350); };
+const type = async (s) => { await keys("-l", s); await keys("Enter"); };
+const start = async (flags, ms) => { T("new-session", "-d", "-s", "try", "-x", "100", "-y", "30", `${process.execPath} ${dir}fabsh-try.mjs ${flags}`); await sleep(ms); };
+const stop = () => { try { T("kill-server"); } catch {} };
+stop();
+await start("live --fast --stop=30", 5500);
+cap("1-live"); cap("1-live-esc", ["-e"]);
+await type("log t7"); cap("2-refused"); cap("2-refused-esc", ["-e"]);
+await type("# @scout thanks"); await sleep(1200);
+await type("color all"); cap("3-color-all"); cap("3-color-all-esc", ["-e"]);
+await keys("Tab"); cap("4-tab"); await keys("Enter"); await sleep(1300); cap("5-answered"); cap("5-answered-esc", ["-e"]);
+await keys("PPage"); cap("6-look"); cap("6-look-esc", ["-e"]);
+await keys("q"); await type("@t8 raise"); await sleep(1300); cap("7-both-answered");
+await type("color off"); await type("# @noor all good"); cap("8-off-esc", ["-e"]);
+stop();
+await start("lines --fast --stop=30 --ids", 5500);
+cap("9-lines-esc", ["-e"]);
+stop();
+console.log("done");
