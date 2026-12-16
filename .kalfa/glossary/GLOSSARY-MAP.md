@@ -275,7 +275,10 @@ words are ours. The client names no operation: each entry point declares the Git
   (fabsh) is how a flow says it is over, and a script with no line for `ended` takes its `stopped` ending; an ending
   (CI) is how a build is over; a down message (Program) is what a watcher gets when one pid ends, and a restart may
   follow it.
-- **Name vs id vs pid:** a name (fabsh) is the label people type for a process; an id (Program) is what a process is,
+- **Actor vs member vs subject vs sender:** an actor (fabsh) is anything with a name, which `@` reaches: a person, an
+  agent or a named process. A member (Rooms) is who joined a room, a subject (Permissions) holds a relation, and a
+  sender (Identity) is who an input came from. Program, Permissions and CI each avoid the word for their own thing.
+- **Name vs id vs pid:** a name (fabsh) is the label people type for an actor; an id (Program) is what a process is,
   made once at a fresh start, kept across restarts and never used again; a pid (Program) is one life under it. Saved
   state and sends follow the id, and lifetime is dropped (0140). Program's Process name entry still says the name is
   the address, and it changes when the code does.
