@@ -4,9 +4,8 @@ A throwaway test rig. It is not product code and will be deleted.
 
 Question: what does the macOS VoiceOver screen reader say when it reads `fabsh-try.mjs`, a terminal
 prototype that plays a scripted chat room and has a prompt at the bottom?
-
 How it runs: a push to the `umut/try-voiceover` branch starts one job on a GitHub macOS runner. The job sets
-the runner up for screen reader automation (the Guidepup setup action, pinned to one commit), installs
+the runner up for screen reader automation (the Guidepup setup command, at an exact version), installs
 Guidepup at an exact version, then runs `drive.mjs`. The driver starts VoiceOver, opens Apple's Terminal on
 the prototype in several modes, sends keys, and prints the phrases VoiceOver spoke after each step. The
 job prints the whole spoken log at the end, also when the driver fails. It also writes `spoken-log.txt`.
