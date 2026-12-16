@@ -54,8 +54,8 @@ fabsh$ dismiss scout
   name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
   did-you-mean all read that one list; nothing reads the line with a pattern of its own.
 - **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
-- **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
-  fabsh's own sentences are sans (2026-11-02).
+- **Designed.** fabsh's pane is one fixed-width font at one size, the person's own, so fabsh's own sentences are in it
+  too (2026-12-15, replacing sans for them from 2026-11-02). How it looks is on [fabsh's screen](./fabsh-screen.md).
 - **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
   message per chunk, never a second unsaved lane (2026-11-11, now [0020](../../decisions/0020-programs-meet-by-mail.md)).
 - **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
