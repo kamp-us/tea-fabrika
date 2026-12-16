@@ -29,7 +29,7 @@ const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$
 
 /** A Radix 3.0.0 step: a scale and a step, `a` for alpha. Black and white come in alpha only. */
 const Step = Schema.String.check(
-  Schema.isPattern(/^(?:(?:slate|indigo|grass|amber|red)\.a?|(?:black|white)\.a)(?:[1-9]|1[0-2])$/),
+  Schema.isPattern(/^(?:(?:slate|indigo|grass|amber|red|sky|pink|teal|violet|lime|plum|cyan|purple|mint|bronze)\.a?|(?:black|white)\.a)(?:[1-9]|1[0-2])$/),
 );
 
 /** A value: a step, or a step or a hex bent from the plain mapping, with its reason. */

@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a flow's name, color 6 of six, in the order the color page gives"
+theme = "flow-plum"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "plum.11"
+light = "plum.11"

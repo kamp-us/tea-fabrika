@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a flow's name, color 2 of six, in the order the color page gives"
+theme = "flow-pink"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "pink.11"
+light = "pink.11"

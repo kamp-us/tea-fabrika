@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a flow's name, color 5 of six, in the order the color page gives"
+theme = "flow-lime"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "lime.11"
+light = "lime.11"

@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a name in the room, one color of the swatch (a placeholder pick)"
+theme = "name-purple"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "purple.11"
+light = "purple.11"

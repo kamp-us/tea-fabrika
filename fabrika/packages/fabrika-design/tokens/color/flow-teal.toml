@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a flow's name, color 3 of six, in the order the color page gives; light takes teal 12, since teal 11 reads 4.34 on the desk"
+theme = "flow-teal"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "teal.11"
+light = "teal.12"

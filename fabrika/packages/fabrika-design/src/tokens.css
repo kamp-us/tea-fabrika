@@ -44,6 +44,16 @@
 
   /* The design's text. */
   --done: light-dark(#203c25, #71d083); /* light grass 12; dark grass 11 */
+  --flow-lime: light-dark(#5c7c2f, #bde56c); /* lime 11 */
+  --flow-pink: light-dark(#c2298a, #ff8dcc); /* pink 11 */
+  --flow-plum: light-dark(#953ea3, #e796f3); /* plum 11 */
+  --flow-sky: light-dark(#00749e, #75c7f0); /* sky 11 */
+  --flow-teal: light-dark(#0d3d38, #0bd8b6); /* light teal 12; dark teal 11 */
+  --flow-violet: light-dark(#6550b9, #baa7ff); /* violet 11 */
+  --name-bronze: light-dark(#7d5e54, #d4b3a5); /* bronze 11 */
+  --name-cyan: light-dark(#107d98, #4ccce6); /* cyan 11 */
+  --name-mint: light-dark(#027864, #58d5ba); /* mint 11 */
+  --name-purple: light-dark(#8145b5, #d19dff); /* purple 11 */
   --running: light-dark(#4f3422, #ffca16); /* light amber 12; dark amber 11 */
   --stuck: light-dark(#641723, #ff9592); /* light red 12; dark red 11 */
   --text-faint: light-dark(#0007149f, #f1f7feb5); /* slate a11 */

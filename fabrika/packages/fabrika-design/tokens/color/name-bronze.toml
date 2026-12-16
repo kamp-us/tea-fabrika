@@ -1,0 +1,11 @@
+type = "text"
+tier = "global"
+owner = "design"
+description = "a name in the room, one color of the swatch (a placeholder pick)"
+theme = "name-bronze"
+on = ["surface-sunken", "surface", "surface-raised"]
+floor = 4.5
+
+[colors]
+dark = "bronze.11"
+light = "bronze.11"
