@@ -26,9 +26,10 @@ its events.
   good enough for the first design and gets fixed forward.
 - An agent's mode is ask by default: what it wires waits for a person's yes. Auto lifts that, per room and per agent.
   Who may set a mode is part of the permission rules, and the first language has no spelling for setting one.
-- Four things are closed to agents in any mode: answering a question (0139's word for filling a hole), setting a mode,
-  changing who has access to a room, and changing an agent's config, its own included. Only an agent's person may
-  change its config, and someone let in to use the agent can use it, not change it.
+- Four things start closed to agents in any mode: answering a question (0139's word for filling a hole), setting a mode,
+  changing who has access to a room, and changing an agent's config, its own included. 0149 replaced the line that they
+  are closed for good: each is a permission, set per room, and a person who holds it can turn it on for an agent. Only an
+  agent's person may change its config, and someone let in to use the agent can use it, not change it.
 - The cost: the sender has to travel through every hand-off in the runner, and in ask mode an agent asks often. 0142
   made a rule of the hand-off this line called not verified: work that comes back keeps the sender of whoever asked for
   it. It is still not built.
