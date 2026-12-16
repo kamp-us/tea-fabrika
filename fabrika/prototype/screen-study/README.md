@@ -39,4 +39,20 @@ tokens, and how does a person write or bring a theme?
 
 Its contrast numbers match the real token build where both were run: teal 11 reads 4.45 on the light ground in both.
 
+**One list or two.** A switch on the page gives the ten new colors as two lists (four for names, six for flows) or
+as one list for every actor, `actor-1` to `actor-10` or `actor-1` to `actor-6`. A second switch adds a busy day: six
+people and agents and five flows. A line under the screen names who holds which color and flags two actors that
+share one or look alike.
+
+`theme-lab/dist.mjs` measures how far apart the ten colors are, in OKLab times 100 (`node dist.mjs`). In the dark
+look, mint and teal are 2.9 apart, cyan and sky 3.8, purple and plum 3.9, purple and violet 4.0, and violet is 4.3
+from the color that says "your turn". So about six of the ten stand apart. What the page counts:
+
+| Room | Two lists | One list of ten | One list of six |
+| --- | --- | --- | --- |
+| land-7: 7 actors | 2 pairs look alike | 1 pair looks alike | 1 pair shares a color |
+| a busy day: 11 actors | 8 to fix | 7 to fix | 5 pairs share a color |
+
+No option keeps seven actors apart. The limit of 5 for "looks alike" is a guess that nobody tested with eyes.
+
 The terminal program that followed these pages is in [`../fabsh-try`](../fabsh-try).

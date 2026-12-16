@@ -85,6 +85,19 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   <div class="bar">
     <div class="pick" id="themes" role="radiogroup" aria-label="Theme"></div>
   </div>
+  <div class="bar"><span class="note">Colors for actors:</span>
+    <div class="pick" id="lists" role="radiogroup" aria-label="How actors get a color">
+      <label><input type="radio" name="lists" value="two"><span>two lists: 4 names, 6 flows</span></label>
+      <label><input type="radio" name="lists" value="ten" checked><span>one list of ten</span></label>
+      <label><input type="radio" name="lists" value="six"><span>one list of six</span></label>
+    </div>
+  </div>
+  <div class="bar"><span class="note">Room:</span>
+    <div class="pick" id="rooms" role="radiogroup" aria-label="Room">
+      <label><input type="radio" name="room" value="land-7" checked><span>land-7: 4 people and agents, 3 flows</span></label>
+      <label><input type="radio" name="room" value="busy"><span>land-7 on a busy day: 6 and 5</span></label>
+    </div>
+  </div>
   <div class="bar">
     <label class="check"><input type="checkbox" id="refused"> right after a refused line (the prompt turns red once)</label>
     <label class="check"><input type="checkbox" id="fix" checked> repair colors that read under 4.5:1 (<code>theme-fix = "nudge"</code>)</label>
@@ -96,6 +109,7 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
     </div>
   </div>
   <div class="inspector" id="inspector" aria-live="polite">Point at a word on the screen, or tab to it, to see the token it reads.</div>
+  <div class="inspector" id="legend" aria-live="polite"></div>
   <div class="bar"><span class="note">The 16 colors other programs in the tile get (git, ls, an editor):</span><span class="pal" id="pal"></span></div>
 </section>
 
@@ -104,7 +118,7 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   <p>A color reaches the screen through three layers. A theme sets the middle one and nothing else.</p>
   <div class="layers">
     <div class="card"><span class="tag">1. RAW</span><h3>A step on a color scale</h3><p class="note">A value with no meaning, such as <code>grass.11</code>. The built-in themes take theirs from Radix. Nothing on the screen names one.</p></div>
-    <div class="card"><span class="tag">2. SEMANTIC</span><h3>A meaning</h3><p class="note">Such as <code>done</code>, <code>faint</code> or <code>flow-1</code>. Every program reads these. <b>This is what a theme file sets.</b></p></div>
+    <div class="card"><span class="tag">2. SEMANTIC</span><h3>A meaning</h3><p class="note">Such as <code>done</code>, <code>faint</code> or an actor's color. Every program reads these. <b>This is what a theme file sets.</b></p></div>
     <div class="card"><span class="tag">3. FABSH'S OWN</span><h3>A part of fabsh</h3><p class="note">Such as <code>fabsh-prompt</code>. Each one points at a semantic token, so it follows any theme by itself.</p></div>
   </div>
   <h3>Semantic tokens, in the theme you picked</h3>
@@ -141,10 +155,12 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
 <section id="found" aria-labelledby="h-found">
   <h2 id="h-found">What trying it showed</h2>
   <ul>
+    <li><b>Of the ten new colors, six stand apart and four are look-alikes.</b> Measured in OKLab, times 100, in the dark look: mint and teal are 2.9 apart, cyan and sky 3.8, purple and plum 3.9, purple and violet 4.0. Violet is also 4.3 from the color that says "your turn". With two lists, scout and t9 get mint and teal in the same column.</li>
+    <li><b>One list can put the most different colors first.</b> <code>actor-1</code> to <code>actor-6</code> are one from each family of hues. <code>actor-7</code> to <code>actor-10</code> each look like an earlier one. land-7 has seven actors, so the seventh already gets a look-alike.</li>
     <li><b>Ten new tokens pass the real token build</b> in both looks: six flow colors and four name colors, each at 4.5:1 or better on the desk, the ground and a raised surface.</li>
     <li><b>The build refuses a text token under 4.5:1.</b> So a name drawn as text needs 4.5, not the 3 a small mark needs.</li>
     <li><b>The light look loses hue.</b> Pick fabrika-light above: "passed" and the third flow are nearly black, because the only steps that pass are the darkest ones. The terminal's own green passes on the ground and keeps its hue.</li>
-    <li><b>A token named for a hue breaks with the first brought theme.</b> The tryout called them <code>flow-sky</code> and <code>name-cyan</code>. A theme may put orange there. This page numbers them: <code>flow-1</code> to <code>flow-6</code>, <code>name-1</code> to <code>name-4</code>.</li>
+    <li><b>A token named for a hue breaks with the first brought theme.</b> The tryout called them <code>flow-sky</code> and <code>name-cyan</code>. A theme may put orange there. This page numbers them.</li>
     <li><b>A 16 color file has no room for six flows.</b> It has six hues. State takes three and your turn takes one. So an import fills the names from cyan and magenta and keeps fabrika's own flow colors.</li>
     <li><b>fabsh cannot own tokens yet.</b> The build wants every owner to list a stylesheet, and a terminal program has none.</li>
     <li><b>A printed row cannot be repainted.</b> A color that must leave again (a state on the sign, your turn) sits only on the newest row and the rows above the prompt.</li>
@@ -155,7 +171,9 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   <h2 id="h-limits">What this page cannot tell us</h2>
   <ul>
     <li>The theme file's shape, the import mapping, the repair's limit and fabsh's own tokens are drafts. The approved pages say a theme is one TOML file with a full set of named colors, and that an import maps a file once. They do not give the keys.</li>
-    <li>The four name colors are placeholder picks. Nobody chose them.</li>
+    <li>The ten colors are placeholder picks. Nobody chose them.</li>
+    <li>How far apart two colors must be is a guess. The page flags a pair under 5 in OKLab. Nobody tested that with eyes.</li>
+    <li>Who gets which color is a draft rule: people and agents first, in the order they joined, then each flow takes a free one.</li>
     <li>This is a web page, not a terminal. Nobody has seen these colors in the app's own tile, and no color-blind check was run.</li>
     <li>The contrast check here is the WCAG ratio only. The approved design also asks for APCA, which this page does not compute.</li>
   </ul>
@@ -232,6 +250,33 @@ const COMP = [
 ];
 const POINTS = Object.fromEntries(COMP.map((c) => [c[0], c[2]]));
 
+// ---- one list or two: the same ten stored colors under two sets of names ----
+// ORDER is the one list. Its first six are one from each family of hues: pink, cyan, lime, plum, mint, bronze.
+// Its last four each look like an earlier one: sky, purple, teal, violet.
+const ORDER = ["flow-2", "name-1", "flow-5", "flow-6", "name-3", "name-4", "flow-1", "name-2", "flow-3", "flow-4"];
+const ROOMS = { "land-7": { members: ["ada", "noor", "scout", "forge"], flows: ["t7", "t8", "t9"] },
+  busy: { members: ["ada", "noor", "scout", "forge", "kai", "pilot"], flows: ["t7", "t8", "t9", "t10", "t11"] } };
+const TWIN = 5; // a guess: two colors closer than this in OKLab (times 100) read as one
+let lists = "ten", room = "land-7";
+const listLen = () => (lists === "six" ? 6 : 10);
+const alias = (k) => { const i = ORDER.indexOf(k); return lists === "two" || i < 0 ? k : `actor-${i + 1}`; };
+const liveKeys = () => (lists === "two" ? KEYS : [...KEYS.filter((k) => !ORDER.includes(k)), ...ORDER.slice(0, listLen())]);
+const liveText = () => TEXT_KEYS.filter((k) => liveKeys().includes(k));
+const says = (k) => { const i = ORDER.indexOf(k); return lists === "two" || i < 0 ? SEM.find((x) => x[0] === k)[1] : `an actor's name, color ${i + 1} of ${listLen()}`; };
+const labOf = (hex, c) => { const [L, C, h] = toLch(over(hex, c.ground)); return [L, C * Math.cos(h), C * Math.sin(h)]; };
+const apart = (a, b, c) => { const A = labOf(a, c), B = labOf(b, c); return 100 * Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
+// Draft rule: people and agents hold a color first, in the order they joined. A flow takes the next color nobody in
+// the room holds. When none is free, flows go around the free ones again.
+function assign() {
+  const { members, flows } = ROOMS[room], who = {};
+  if (lists === "two") { members.forEach((m, i) => { who[m] = `name-${(i % 4) + 1}`; }); flows.forEach((f, i) => { who[f] = `flow-${(i % 6) + 1}`; }); return who; }
+  const list = ORDER.slice(0, listLen());
+  members.forEach((m, i) => { who[m] = list[i % list.length]; });
+  const held = new Set(members.map((m) => who[m])), free = list.filter((k) => !held.has(k)), pool = free.length ? free : list;
+  flows.forEach((f, i) => { who[f] = pool[i % pool.length]; });
+  return who;
+}
+
 const withColors = (look, over) => ({ ...BASE[look], ...over });
 const plain = (look, keys) => Object.fromEntries(keys.map((k) => [k, BASE[look].text]));
 const NAMEFLOW = KEYS.filter((k) => /^(name|flow)-/.test(k));
@@ -290,7 +335,7 @@ const FLOOR = 4.5, CAP = 0.25; // CAP is a placeholder: how far lightness may mo
 const worst = (fg, c) => Math.min(ratio(fg, c.ground), ratio(fg, c.desk), ratio(fg, c.raised));
 function check(theme, fixing) {
   const colors = { ...theme.colors }, rows = [];
-  for (const k of TEXT_KEYS) {
+  for (const k of liveText()) {
     const was = worst(colors[k], colors);
     if (was >= FLOOR) { rows.push({ k, was, state: "ok" }); continue; }
     if (!fixing) { rows.push({ k, was, state: "under" }); continue; }
@@ -308,7 +353,7 @@ function check(theme, fixing) {
 
 // ---- the theme file ----
 const toToml = (t, repaired) => [`# ~/.fabrika/themes/${t.name}.toml`, `name = "${t.name}"`, `look = "${t.look}"`, "", "[colors]",
-  ...KEYS.map((k) => `${k} = "${t.colors[k]}"`), "", "[terminal]", ...["foreground", "background", "cursor", "selection"].map((k) => `${k} = "${t.terminal[k]}"`),
+  ...liveKeys().map((k) => `${alias(k)} = "${t.colors[k]}"`), "", "[terminal]", ...["foreground", "background", "cursor", "selection"].map((k) => `${k} = "${t.terminal[k]}"`),
   `palette = [${t.terminal.palette.map((p) => `"${p}"`).join(", ")}]`,
   ...(repaired && repaired.length ? ["", "[repaired]", ...repaired] : [])].join("\n") + "\n";
 const near = (word, list) => { let best = null, d = 3; for (const w of list) { const n = lev(word, w); if (n < d) { d = n; best = w; } } return best; };
@@ -329,16 +374,18 @@ function fromToml(text) {
     if (table === "repaired") return;
     if (table === "") { if (key === "name" || key === "look") t[key] = str ?? ""; else errors.push(`${at}: unknown key ${key}`); return; }
     if (table === "colors") {
-      if (!KEYS.includes(key)) { const g = near(key, KEYS); errors.push(`${at}: unknown color ${key}${g ? `. Did you mean ${g}?` : ""}`); return; }
+      const live = liveKeys(), names = live.map(alias), slot = names.indexOf(key);
+      if (slot < 0) { const g = near(key, names); errors.push(`${at}: unknown color ${key}${g ? `. Did you mean ${g}?` : ""}`); return; }
       if (!str || !HEX.test(str)) { errors.push(`${at}: ${key} needs a hex color such as "#71d083"`); return; }
-      t.colors[key] = str.toLowerCase(); return;
+      t.colors[live[slot]] = str.toLowerCase(); return;
     }
     if (key === "palette") { const p = value.match(/#[0-9a-fA-F]{6}/g) ?? []; if (p.length !== 16) errors.push(`${at}: palette needs 16 colors, and this has ${p.length}`); else t.terminal.palette = p; return; }
     if (["foreground", "background", "cursor", "selection"].includes(key) && str && HEX.test(str)) t.terminal[key] = str; else errors.push(`${at}: unknown or bad terminal key ${key}`);
   });
   if (!/^[a-z][a-z0-9-]*$/.test(t.name)) errors.push('name: a theme needs a name in lower case, such as name = "dusk"');
   if (t.look !== "dark" && t.look !== "light") errors.push('look: say look = "dark" or look = "light"');
-  const missing = KEYS.filter((k) => !(k in t.colors));
+  const missing = liveKeys().filter((k) => !(k in t.colors)).map(alias);
+  for (const k of KEYS) if (!(k in t.colors) && !liveKeys().includes(k)) t.colors[k] = current.colors[k];
   if (missing.length) errors.push(`[colors]: a theme is a full set, and this one has no ${missing.join(", ")}`);
   if (!t.terminal.palette) errors.push("[terminal]: no palette");
   for (const k of ["foreground", "background", "cursor", "selection"]) if (!t.terminal[k]) errors.push(`[terminal]: no ${k}`);
@@ -360,15 +407,17 @@ function fromGhostty(text) {
   const colors = { ground: g.background, desk: shiftL(g.background, -0.025), raised: shiftL(g.background, d ? 0.025 : 0), card: shiftL(g.background, d ? 0.06 : -0.04),
     hover: fade(g.foreground, 0.08), edge: fade(g.foreground, 0.12), focus: fade(g.foreground, 0.45), text: g.foreground, faint: p[8], closed: p[8],
     "turn-text": pick(4, 12), "turn-fill": p[4], "on-turn": ratio("#ffffff", p[4]) >= ratio("#000000", p[4]) ? "#ffffff" : "#000000",
-    done: pick(2, 10), running: pick(3, 11), stuck: pick(1, 9),
-    "name-1": pick(6, 14), "name-2": pick(5, 13), "name-3": other(6, 14), "name-4": other(5, 13) };
-  for (let i = 1; i <= 6; i++) colors[`flow-${i}`] = BASE[look][`flow-${i}`]; // a 16 color file has no room for six flows
+    done: pick(2, 10), running: pick(3, 11), stuck: pick(1, 9) };
+  // a 16 color file has six hues. state takes three and your turn takes one, so cyan and magenta fill four colors
+  for (const k of ORDER) colors[k] = BASE[look][k];
+  const four = [pick(6, 14), pick(5, 13), other(6, 14), other(5, 13)];
+  (lists === "two" ? ["name-1", "name-2", "name-3", "name-4"] : ORDER.slice(0, 4)).forEach((k, i) => { colors[k] = four[i]; });
   return { errors, theme: { name: "brought", look, colors, terminal: { foreground: g.foreground, background: g.background, cursor: g["cursor-color"] ?? g.foreground,
     selection: g["selection-background"] ?? fade(g.foreground, 0.2), palette: p } } };
 }
 
 // ---- the screen: every span names the token it reads ----
-const WHO = { ada: "name-1", noor: "name-2", scout: "name-3", forge: "name-4", t7: "flow-1", t8: "flow-2", t9: "flow-3" };
+let WHO = {};
 const S = (t, tok, via, b) => ({ t, tok, via, b });
 const W = (t) => S(t, "text", "fabsh-line-word", 1), F = (t) => S(t, "faint", "fabsh-line-flag"), K = (t) => S(t, "faint", "fabsh-line-keyword");
 const V = (t) => S(t, "text", "fabsh-line-value"), N = (t, who) => S(t, WHO[who]), T = (t) => S(t, "text", "fabsh-talk"), U = (t) => S(t, "faint", "fabsh-line-unknown");
@@ -391,7 +440,14 @@ function rows(refused) {
     row("02:34", "ada", ">", [W("log"), U(" t7")]),
     row("02:34", null, "·", [T("a name carries @. did you mean: log @t7")]),
     row("02:35", "forge", "#", [N("@ada", "ada"), T(" c12 is pushed")]),
-    row("02:36", "t9", "·", step("builder: running, fix 2"), { sign: S("·", "running") }),
+    row("02:36", "t9", "·", step("builder: running, fix 2"), room === "busy" ? {} : { sign: S("·", "running") }),
+    ...(room === "busy" ? [
+      row("02:37", "kai", "#", [N("@pilot", "pilot"), T(" can you take ticket 10?")]),
+      row("02:37", "pilot", ">", [W("land"), F(" --ticket"), V(" 10"), K(" as"), V(" t10")]),
+      row("02:38", "t10", "·", step("builder: running")),
+      row("02:38", "kai", ">", [W("land"), F(" --ticket"), V(" 11"), K(" as"), V(" t11")]),
+      row("02:39", "t11", "·", step("ci: passed"), { sign: S("·", "done") }),
+    ] : []),
     [S("?", "turn-text", "fabsh-sign-ask"), S(" <tab> ", "text", "fabsh-talk", 1), S("@t7 fix", "text", "fabsh-talk"), S("   noor may too   waiting 22m", "faint", "fabsh-wait-detail")],
     [S("?", "turn-text", "fabsh-sign-ask"), S("       "), S("@t8 raise", "text", "fabsh-talk"), S("   only you may   waiting 5m", "faint", "fabsh-wait-detail")],
     [refused ? S("land-7> ", "stuck", "fabsh-prompt-refused") : S("land-7> ", "faint", "fabsh-prompt"), W("stop"), N(" @t9", "t9"), S(" "), { cursor: 1 }],
@@ -403,6 +459,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
 let current = PRESETS.fabrika, picked = "fabrika", shown = current.colors, raw = true;
 function draw() {
+  WHO = assign();
   const res = check(current, $("fix").checked); shown = res.colors;
   for (const k of KEYS) $("desk").style.setProperty(`--c-${k}`, shown[k]);
   $("out").innerHTML = rows($("refused").checked).map((r) => r.map((s) => {
@@ -413,32 +470,48 @@ function draw() {
   }).join("")).join("\n");
   $("pal").innerHTML = current.terminal.palette.map((p, i) => `<i style="background:${p}" title="color ${i}: ${p}"></i>`).join("");
   const builtin = raw && (picked === "fabrika" || picked === "fabrika-light"), col = current.look === "dark" ? 2 : 3;
-  $("sem").tBodies[0].innerHTML = SEM.map((s) => {
-    const [k, says, , , kind, by, isNew] = s, v = shown[k], r = kind === "text" ? worst(v, shown) : null;
-    return `<tr><td class="mono">${k}${isNew ? '<span class="new">new</span>' : ""}</td><td>${says}</td><td class="num"><span class="sw" style="background:${v}"></span> <span class="mono">${v}</span></td>` +
+  $("sem").tBodies[0].innerHTML = liveKeys().map((key) => SEM.find((x) => x[0] === key)).map((s) => {
+    const [k, , , , kind, by, isNew] = s, v = shown[k], r = kind === "text" ? worst(v, shown) : null;
+    return `<tr><td class="mono">${alias(k)}${isNew ? '<span class="new">new</span>' : ""}</td><td>${says(k)}${twinNote(k)}</td><td class="num"><span class="sw" style="background:${v}"></span> <span class="mono">${v}</span></td>` +
       `<td class="num">${r === null ? '<span class="note">not text</span>' : `${r.toFixed(2)}:1 <span class="${r >= FLOOR ? "ok" : "no"}">${r >= FLOOR ? "passes" : "under 4.5"}</span>`}</td>` +
       `<td class="mono">${builtin ? s[col] : '<span class="note">the theme\'s own</span>'}</td><td>${by}</td></tr>`;
   }).join("");
   $("comp").tBodies[0].innerHTML = COMP.map(([k, part, to]) => `<tr><td class="mono">${k}</td><td>${part}</td><td class="num"><span class="sw" style="background:${shown[to]}"></span> <span class="mono">${to}</span></td></tr>`).join("");
   const moved = res.rows.filter((r) => r.state === "moved"), fell = res.rows.filter((r) => r.state === "fell"), under = res.rows.filter((r) => r.state === "under");
-  const lines = [`theme "${current.name}" (${current.look}): ${TEXT_KEYS.length} text colors checked on desk, ground and raised`];
+  const lines = [`theme "${current.name}" (${current.look}): ${liveText().length} text colors checked on desk, ground and raised`];
   if (!moved.length && !fell.length && !under.length) lines.push("every one reads 4.5:1 or better. nothing moved.");
-  for (const r of moved) lines.push(`moved  ${r.k.padEnd(10)} ${r.was.toFixed(2)} -> ${r.now.toFixed(2)}   ${r.from} -> ${r.to}   lightness ${r.dL > 0 ? "+" : ""}${r.dL.toFixed(3)}`);
-  for (const r of fell) lines.push(`fell   ${r.k.padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> fabrika's own ${r.to} (the move was over the limit)`);
-  for (const r of under) lines.push(`under  ${r.k.padEnd(10)} ${r.was.toFixed(2)}   shown as written, since the repair is off`);
+  for (const r of moved) lines.push(`moved  ${alias(r.k).padEnd(10)} ${r.was.toFixed(2)} -> ${r.now.toFixed(2)}   ${r.from} -> ${r.to}   lightness ${r.dL > 0 ? "+" : ""}${r.dL.toFixed(3)}`);
+  for (const r of fell) lines.push(`fell   ${alias(r.k).padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> fabrika's own ${r.to} (the move was over the limit)`);
+  for (const r of under) lines.push(`under  ${alias(r.k).padEnd(10)} ${r.was.toFixed(2)}   shown as written, since the repair is off`);
   if (moved.length || fell.length) lines.push("", "your file is not rewritten. these are what the screen shows.");
   $("report").textContent = lines.join("\n");
+  const all = [...ROOMS[room].members, ...ROOMS[room].flows], notes = [];
+  const plainNames = new Set(all.map((n) => shown[WHO[n]])).size === 1;
+  if (!plainNames) {
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j], d = apart(shown[WHO[a]], shown[WHO[b]], shown);
+      if (WHO[a] === WHO[b]) notes.push(`${a} and ${b} share ${alias(WHO[a])}`);
+      else if (d < TWIN) notes.push(`${a} and ${b} look alike (${d.toFixed(1)} apart)`);
+    }
+    for (const n of all) for (const f of ["turn-text", "done", "running", "stuck"]) { const d = apart(shown[WHO[n]], shown[f], shown); if (d < TWIN) notes.push(`${n} reads like ${f} (${d.toFixed(1)} apart)`); }
+  }
+  $("legend").innerHTML = `<span class="note">Who holds which color:</span>` +
+    all.map((n) => `<span><span class="sw" style="background:${shown[WHO[n]]}"></span> <b>${n}</b> <span class="mono note">${alias(WHO[n])}</span></span>`).join("") +
+    `<span style="flex-basis:100%">${plainNames ? '<span class="note">Every name is plain in this theme.</span>' : notes.length ? `<span class="no">${notes.length} to fix:</span> ${notes.slice(0, 8).map(esc).join("; ")}${notes.length > 8 ? `; and ${notes.length - 8} more` : ""}.` : '<span class="ok">Every name in this room has a color of its own, and no two look alike.</span>'}</span>`;
   return res;
 }
+const twinNote = (k) => { const live = liveKeys().filter((x) => ORDER.includes(x)), at = live.indexOf(k); if (at < 1) return "";
+  const [d, o] = live.slice(0, at).map((x) => [apart(shown[k], shown[x], shown), x]).sort((a, b) => a[0] - b[0])[0];
+  return d < TWIN && d > 0 ? ` <span class="no">looks like ${alias(o)} (${d.toFixed(1)} apart)</span>` : ""; };
 function inspect(el) {
   document.querySelectorAll(".screen .on").forEach((n) => n.classList.remove("on")); el.classList.add("on");
   const tok = el.dataset.tok, via = el.dataset.via, v = shown[tok], s = SEM.find((x) => x[0] === tok), r = worst(v, shown);
   const builtin = raw && (picked === "fabrika" || picked === "fabrika-light");
   $("inspector").innerHTML = `<span class="chip">${esc(el.textContent.trim() || "·")}</span>` +
     (via ? `<span class="chip layer">fabsh's own</span><span class="chip">${via}</span>→` : "") +
-    `<span class="chip layer">semantic</span><span class="chip">${tok}</span>` +
+    `<span class="chip layer">semantic</span><span class="chip">${alias(tok)}</span>` +
     (builtin ? `→<span class="chip layer">raw</span><span class="chip">${s[current.look === "dark" ? 2 : 3]}</span>` : "") +
-    `→<span class="sw" style="background:${v}"></span><span class="mono">${v}</span><span class="note">${s[1]}.</span>` +
+    `→<span class="sw" style="background:${v}"></span><span class="mono">${v}</span><span class="note">${says(tok)}.</span>` +
     `<span>${r.toFixed(2)}:1 <span class="${r >= FLOOR ? "ok" : "no"}">${r >= FLOOR ? "passes" : "under 4.5"}</span></span>`;
 }
 function pick(key) { picked = key; current = PRESETS[key]; raw = true; $("file").value = toToml(current); syncPick(); draw(); }
@@ -467,14 +540,16 @@ $("import").addEventListener("click", () => {
   if (errors.length) { $("report").textContent = ["this is not a Ghostty theme I can read.", "", ...errors].join("\n"); return; }
   theme.name = "brought-fabrika";
   const res = check(theme, true), changed = res.rows.filter((r) => r.state !== "ok");
-  const repaired = changed.map((r) => `${r.k} = "${r.from} read ${r.was.toFixed(2)} on its ground, under 4.5; ${r.state === "moved" ? `lightness moved to ${r.to}` : `fabrika's own ${r.to} is used`}"`);
+  const repaired = changed.map((r) => `${alias(r.k)} = "${r.from} read ${r.was.toFixed(2)} on its ground, under 4.5; ${r.state === "moved" ? `lightness moved to ${r.to}` : `fabrika's own ${r.to} is used`}"`);
   setOwn({ ...theme, colors: res.colors }, "brought-fabrika (imported)", repaired);
   $("report").textContent = [`import: ${changed.length} colors read under their floor.`, 'saved as "brought-fabrika", never under the file\'s own name, with a [repaired] table.', "",
-    ...changed.map((r) => `${r.state === "moved" ? "moved" : "fell "}  ${r.k.padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> ${r.to}`), "",
-    "flow-1 to flow-6 are fabrika's own: a 16 color file has no room for them.", "the file's 16 colors go to [terminal] untouched."].join("\n");
+    ...changed.map((r) => `${r.state === "moved" ? "moved" : "fell "}  ${alias(r.k).padEnd(10)} ${r.was.toFixed(2)}   ${r.from} -> ${r.to}`), "",
+    `${lists === "two" ? "flow-1 to flow-6" : lists === "six" ? "actor-5 and actor-6" : "actor-5 to actor-10"} are fabrika's own: a 16 color file has six hues, and state and your turn take four.`, "the file's 16 colors go to [terminal] untouched."].join("\n");
   $("screen").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 });
 $("copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("file").value); $("copied").textContent = "copied"; } catch { $("copied").textContent = "select the text and copy it"; } });
+$("lists").addEventListener("change", (e) => { lists = e.target.value; $("file").value = toToml(current); draw(); });
+$("rooms").addEventListener("change", (e) => { room = e.target.value; draw(); });
 $("ghostty").value = GRUVBOX;
 pick("fabrika");
 </script>
