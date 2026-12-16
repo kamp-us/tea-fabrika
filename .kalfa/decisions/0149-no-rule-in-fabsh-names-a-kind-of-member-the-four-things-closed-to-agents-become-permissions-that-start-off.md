@@ -44,8 +44,8 @@ it does not hold "answer questions", so it could not hand that out.
 ## Consequences
 
 - Nothing to build for the first run: the defaults act like 0133's rule.
-- An install can switch off its own guard, for example by letting an agent's yes count on a change to CI's own
-  definition (0145). So the default has to be safe, and a room's settings have to be easy to see.
+- An install can switch off its own guard, for example by letting an agent answer every question in every room. So the
+  default has to be safe, and a room's settings have to be easy to see.
 - A question an agent answers is answered as its person plus the agent (0143), and the room shows both.
 - Who may set a permission is itself a permission, under the same two laws.
 - 0133's other lines about people stand: only an agent's person may change its config, and someone let in to use an

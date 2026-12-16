@@ -76,8 +76,8 @@ The **access** to send an input to a process that carries the **room**, or to th
 _Avoid_: execute, run, invoke
 
 **Owner**:
-The one who may change a **room**'s **access**. Not an agent, unless a person who holds that permission turns it on for
-that agent (0149).
+The one who may change a **room**'s **access**. Not an agent at the start: an owner may turn that permission on for an
+agent in that room.
 _Avoid_: admin, moderator, creator
 
 **Limited room**:
