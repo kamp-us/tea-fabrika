@@ -28,7 +28,7 @@ tokens, and how does a person write or bring a theme?
 
 - **Three layers.** A raw step, a semantic token that a theme sets, and fabsh's own tokens that each point at a
   semantic one. The page lists 26 semantic tokens (the sixteen the themes have, six flow colors and four name colors)
-  and a draft of thirteen tokens of fabsh's own.
+  and a draft of fourteen tokens of fabsh's own.
 - **A theme file.** An editor holds a theme as TOML, shaped like the `Theme` type in `fabrika-design`, and the
   screen repaints on each edit. A file with a missing or unknown color is not applied.
 - **A brought theme.** A Ghostty theme can be pasted and imported. The page maps its 16 colors onto the tokens,

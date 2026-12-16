@@ -141,7 +141,8 @@ function promptRow() {
 function waitRow(x, more = "", first = true) {
   const parts = [`? <tab> ${x.fill}`, x.others, `waiting ${clock - x.m}m`, more].filter(Boolean);
   while (parts.join("   ").length > cols - 1 && parts.length > 1) parts.splice(1, 1);
-  return hue(turnHue(), "?") + bold(first ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
+  // ruled 2026-12-16: only the question Tab answers wears the accent; the others keep a plain bold ?
+  return (first ? hue(turnHue(), "?") : bold("?")) + bold(first ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
 }
 function liveRows() {
   const r = has("accents") ? waits.slice(0, 3).map((x, i) => waitRow(x, "", i === 0))

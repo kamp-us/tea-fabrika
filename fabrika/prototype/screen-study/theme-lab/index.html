@@ -168,6 +168,7 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
     <li><b>A token named for a hue breaks with the first brought theme.</b> The tryout called them <code>flow-sky</code> and <code>name-cyan</code>. A theme may put orange there. This page numbers them.</li>
     <li><b>A 16 color file has no room for six flows.</b> It has six hues. State takes three and your turn takes one. So an import fills the names from cyan and magenta and keeps fabrika's own flow colors.</li>
     <li><b>fabsh cannot own tokens yet.</b> The build wants every owner to list a stylesheet, and a terminal program has none.</li>
+    <li><b>One blue mark, on the question Tab answers.</b> Ruled 2026-12-16. Any other question that waits on you keeps its ? and its words, and stays plain. The blue moves down when the first one is answered.</li>
     <li><b>A printed row cannot be repainted.</b> A color that must leave again (a state on the sign, your turn) sits only on the newest row and the rows above the prompt.</li>
   </ul>
 </section>
@@ -259,7 +260,8 @@ const TEXT_KEYS = SEM.filter((s) => s[4] === "text").map((s) => s[0]);
 const COMP = [
   ["fabsh-time", "the time at the start of a row", "faint"],
   ["fabsh-sign", "the sign after the name: > # ·", "faint"],
-  ["fabsh-sign-ask", "the ? of a question that still waits, where it can be repainted", "turn-text"],
+  ["fabsh-sign-ask", "the ? of the one waiting question that Tab answers: the only blue mark", "turn-text"],
+  ["fabsh-sign-wait", "the ? of any other question that waits on you", "text"],
   ["fabsh-step", "a flow's step, the quiet rows", "faint"],
   ["fabsh-talk", "what a person or an agent says", "text"],
   ["fabsh-prompt", "the prompt, land-7>", "faint"],
@@ -487,7 +489,7 @@ function rows(refused) {
       row("02:39", "t11", "·", step("ci: passed"), { sign: S("·", "done") }),
     ] : []),
     [S("?", "turn-text", "fabsh-sign-ask"), S(" <tab> ", "text", "fabsh-talk", 1), S("@t7 fix", "text", "fabsh-talk"), S(solo ? "   only you may   waiting 22m" : "   noor may too   waiting 22m", "faint", "fabsh-wait-detail")],
-    [S("?", "turn-text", "fabsh-sign-ask"), S("       "), S("@t8 raise", "text", "fabsh-talk"), S("   only you may   waiting 5m", "faint", "fabsh-wait-detail")],
+    [S("?", "text", "fabsh-sign-wait", 1), S("       "), S("@t8 raise", "text", "fabsh-talk"), S("   only you may   waiting 5m", "faint", "fabsh-wait-detail")],
     [refused ? S("land-7> ", "stuck", "fabsh-prompt-refused") : S("land-7> ", "faint", "fabsh-prompt"), W("stop"), N(" @t9", "t9"), S(" "), { cursor: 1 }],
   ];
 }
