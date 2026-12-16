@@ -58,16 +58,32 @@ No option keeps seven actors apart. The limit of 5 for "looks alike" is a guess 
 **A family per person.** A fourth pick on the same switch colors an actor by who started it: a person holds a hue, and
 everything they started wears a shade of it. This is the owner's idea of 2026-12-16, shown as a tryout and not ruled.
 It rests on a fact the records already hold: every process has a starter (Program's glossary), and a thing nobody
-started stays plain. The ten colors fall into families as they are: pink, plum, purple and violet for one person,
-cyan, sky, mint and teal for a second, lime for a third, bronze for a fourth. A third room has one person alone.
+started stays plain. A third room has one person alone.
 
-| Room | A family per person |
+Each family has four shades: the person's own, a deeper one, a paler one and a neighbor. Three scripts beside the page
+picked and measured them from the Radix scales (`node pick-families.mjs <path to @radix-ui/colors>`, then
+`check-families.mjs`; `families.mjs` lists every scale's hue, contrast and nearest state color).
+
+| Look | Family 1 | Family 2 | Family 3 | Family 4 |
+| --- | --- | --- | --- | --- |
+| dark | pink 11, pink 10, pink 12, purple 11 | sky 11, blue 9, sky 12, teal 9 | orange 11, orange 9, orange 12, brown 9 | lime 11, yellow 9, lime 12, lime 10 |
+| light | pink 11, pink 12, purple 9, violet 12 | sky 11, sky 12, mint 11, blue 11 | brown 11, bronze 11, gold 11 | lime 11 |
+
+In the dark look all sixteen pass 4.5:1 (the worst reads 4.90). Inside a family the closest two are 7.6 apart, two
+families are never closer than 7.2, and none is closer than 5.3 to a state color, to "your turn" or to plain text.
+The paler shades are the weak ones: they are the closest pairs between families and the closest to plain text.
+
+The light look has room for two families. A dark orange or a dark lime turns brown or olive, close to plain text and
+to the state words, so no four shades of them pass. A third person gets three earth shades about 2 apart, and a fourth
+gets one shade.
+
+| Room | A family per person, dark look |
 | --- | --- |
-| land-7: 2 people, 7 actors | The two families are 11.8 apart at their closest. One flag: violet is 4.3 from "your turn". |
-| a busy day: 3 people, 11 actors | The third person's family has one shade, so its four actors share it. |
-| one person alone: 6 actors | Every name is pink to violet, and two pairs share a shade. |
+| land-7: 2 people, 7 actors | Every name has a color of its own, and no two look alike. |
+| a busy day: 3 people, 11 actors | The same. |
+| one person alone: 6 actors | Every name is a pink. Five things share three shades, so two pairs share one. |
 
-Two limits. A row does not say who started a flow, so this color has no second cue on the row. And with these ten
-colors only two people get a family of four shades.
+Two limits. A row does not say who started a flow, so this color has no second cue on the row. And a person with more
+than three things of their own runs out of shades.
 
 The terminal program that followed these pages is in [`../fabsh-try`](../fabsh-try).

@@ -158,8 +158,9 @@ ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 
   <h2 id="h-found">What trying it showed</h2>
   <ul>
     <li><b>Of the ten new colors, six stand apart and four are look-alikes.</b> Measured in OKLab, times 100, in the dark look: mint and teal are 2.9 apart, cyan and sky 3.8, purple and plum 3.9, purple and violet 4.0. Violet is also 4.3 from the color that says "your turn". With two lists, scout and t9 get mint and teal in the same column.</li>
-    <li><b>A color per person turns the look-alikes into a family.</b> Every process has a starter, so a person can hold a hue and everything they started can wear a shade of it. Two people need two hues. With these ten colors, two people get four shades each, and a third and a fourth person get one shade each.</li>
-    <li><b>Alone in a room, a family is one hue.</b> Pick "ada alone" above: every name is pink to violet. And a row does not say who started a flow, so this color has no second cue on the row.</li>
+    <li><b>A color per person turns the look-alikes into a family.</b> Every process has a starter, so a person can hold a hue and everything they started can wear a shade of it. Two people need two hues. In the dark look, four people can each have four shades that pass 4.5:1: their own, a deeper one, a paler one and a neighbor. Inside a family the closest two are 7.6 apart, and two families are never closer than 7.2.</li>
+    <li><b>The light look has room for two families.</b> Pick fabrika-light and the busy day. A dark orange or a dark lime turns brown or olive, close to plain text and to the state words. So a third person gets three earth shades that look alike, and a fourth gets one shade.</li>
+    <li><b>Alone in a room, a family is one hue.</b> Pick "ada alone" above: every name is a pink. And a row does not say who started a flow, so this color has no second cue on the row.</li>
     <li><b>One list can put the most different colors first.</b> <code>actor-1</code> to <code>actor-6</code> are one from each family of hues. <code>actor-7</code> to <code>actor-10</code> each look like an earlier one. land-7 has seven actors, so the seventh already gets a look-alike.</li>
     <li><b>Ten new tokens pass the real token build</b> in both looks: six flow colors and four name colors, each at 4.5:1 or better on the desk, the ground and a raised surface.</li>
     <li><b>The build refuses a text token under 4.5:1.</b> So a name drawn as text needs 4.5, not the 3 a small mark needs.</li>
@@ -192,12 +193,14 @@ const BASE = {
     text: "#edeef0", faint: "#f1f7feb5", "turn-fill": "#3e63dd", "on-turn": "#ffffff", "turn-text": "#9eb1ff",
     done: "#71d083", running: "#ffca16", stuck: "#ff9592", closed: "#f1f7feb5",
     "name-1": "#4ccce6", "name-2": "#d19dff", "name-3": "#58d5ba", "name-4": "#d4b3a5",
-    "flow-1": "#75c7f0", "flow-2": "#ff8dcc", "flow-3": "#0bd8b6", "flow-4": "#baa7ff", "flow-5": "#bde56c", "flow-6": "#e796f3" },
+    "flow-1": "#75c7f0", "flow-2": "#ff8dcc", "flow-3": "#0bd8b6", "flow-4": "#baa7ff", "flow-5": "#bde56c", "flow-6": "#e796f3",
+    "family-1-1": "#ff8dcc", "family-1-2": "#de51a8", "family-1-3": "#fdd1ea", "family-1-4": "#d19dff", "family-2-1": "#75c7f0", "family-2-2": "#0090ff", "family-2-3": "#c2f3ff", "family-2-4": "#12a594", "family-3-1": "#ffa057", "family-3-2": "#f76b15", "family-3-3": "#ffe0c2", "family-3-4": "#ad7f58", "family-4-1": "#bde56c", "family-4-2": "#ffe629", "family-4-3": "#e3f7ba", "family-4-4": "#d4ff70" },
   light: { desk: "#f9f9fb", ground: "#fcfcfd", raised: "#fcfcfd", card: "#f0f0f3", hover: "#0000330f", edge: "#00002d17", focus: "#00051d74",
     text: "#1c2024", faint: "#0007149f", "turn-fill": "#3e63dd", "on-turn": "#ffffff", "turn-text": "#002bb7c5",
     done: "#203c25", running: "#4f3422", stuck: "#641723", closed: "#0007149f",
     "name-1": "#107d98", "name-2": "#8145b5", "name-3": "#027864", "name-4": "#7d5e54",
-    "flow-1": "#00749e", "flow-2": "#c2298a", "flow-3": "#0d3d38", "flow-4": "#6550b9", "flow-5": "#5c7c2f", "flow-6": "#953ea3" },
+    "flow-1": "#00749e", "flow-2": "#c2298a", "flow-3": "#0d3d38", "flow-4": "#6550b9", "flow-5": "#5c7c2f", "flow-6": "#953ea3",
+    "family-1-1": "#c2298a", "family-1-2": "#651249", "family-1-3": "#8e4ec6", "family-1-4": "#2f265f", "family-2-1": "#00749e", "family-2-2": "#1d3e56", "family-2-3": "#027864", "family-2-4": "#0d74ce", "family-3-1": "#815e46", "family-3-2": "#7d5e54", "family-3-3": "#71624b", "family-3-4": "#815e46", "family-4-1": "#5c7c2f", "family-4-2": "#5c7c2f", "family-4-3": "#5c7c2f", "family-4-4": "#5c7c2f" },
 };
 const TERM = {
   dark: { foreground: "#edeef0", background: "#111113", cursor: "#edeef0", selection: "#d9edfe25",
@@ -233,6 +236,22 @@ const SEM = [
   ["flow-4", "a flow's name, color 4 of 6", "violet.11", "violet.11", "text", "fabsh", 1],
   ["flow-5", "a flow's name, color 5 of 6", "lime.11", "lime.11", "text", "fabsh", 1],
   ["flow-6", "a flow's name, color 6 of 6", "plum.11", "plum.11", "text", "fabsh", 1],
+  ["family-1-1", "person 1: their own name", "pink.11", "pink.11", "text", "fabsh", 1],
+  ["family-1-2", "person 1: what they started, shade 2 of 4", "pink.10", "pink.12", "text", "fabsh", 1],
+  ["family-1-3", "person 1: what they started, shade 3 of 4", "pink.12", "purple.9", "text", "fabsh", 1],
+  ["family-1-4", "person 1: what they started, shade 4 of 4", "purple.11", "violet.12", "text", "fabsh", 1],
+  ["family-2-1", "person 2: their own name", "sky.11", "sky.11", "text", "fabsh", 1],
+  ["family-2-2", "person 2: what they started, shade 2 of 4", "blue.9", "sky.12", "text", "fabsh", 1],
+  ["family-2-3", "person 2: what they started, shade 3 of 4", "sky.12", "mint.11", "text", "fabsh", 1],
+  ["family-2-4", "person 2: what they started, shade 4 of 4", "teal.9", "blue.11", "text", "fabsh", 1],
+  ["family-3-1", "person 3: their own name", "orange.11", "brown.11", "text", "fabsh", 1],
+  ["family-3-2", "person 3: what they started, shade 2 of 4", "orange.9", "bronze.11", "text", "fabsh", 1],
+  ["family-3-3", "person 3: what they started, shade 3 of 4", "orange.12", "gold.11", "text", "fabsh", 1],
+  ["family-3-4", "person 3: what they started, shade 4 of 4", "brown.9", "brown.11", "text", "fabsh", 1],
+  ["family-4-1", "person 4: their own name", "lime.11", "lime.11", "text", "fabsh", 1],
+  ["family-4-2", "person 4: what they started, shade 2 of 4", "yellow.9", "lime.11", "text", "fabsh", 1],
+  ["family-4-3", "person 4: what they started, shade 3 of 4", "lime.12", "lime.11", "text", "fabsh", 1],
+  ["family-4-4", "person 4: what they started, shade 4 of 4", "lime.10", "lime.11", "text", "fabsh", 1],
 ];
 const KEYS = SEM.map((s) => s[0]);
 const TEXT_KEYS = SEM.filter((s) => s[4] === "text").map((s) => s[0]);
@@ -258,9 +277,9 @@ const POINTS = Object.fromEntries(COMP.map((c) => [c[0], c[2]]));
 // ORDER is the one list. Its first six are one from each family of hues: pink, cyan, lime, plum, mint, bronze.
 // Its last four each look like an earlier one: sky, purple, teal, violet.
 const ORDER = ["flow-2", "name-1", "flow-5", "flow-6", "name-3", "name-4", "flow-1", "name-2", "flow-3", "flow-4"];
-// FAM is the same ten colors again, as families: one per person, the person's own shade first.
-// pink plum purple violet | cyan sky mint teal | lime | bronze
-const FAM = [["flow-2", "flow-6", "name-2", "flow-4"], ["name-1", "flow-1", "name-3", "flow-3"], ["flow-5"], ["name-4"]];
+// FAM: a family of four shades for each of four people. The person's own shade is first, then a deeper one, a paler
+// one and a neighbor. pick-families.mjs and check-families.mjs chose and measured them.
+const FAM = [1, 2, 3, 4].map((f) => [1, 2, 3, 4].map((j) => `family-${f}-${j}`));
 const famOf = (k) => { for (let f = 0; f < FAM.length; f++) { const j = FAM[f].indexOf(k); if (j >= 0) return [f, j]; } return null; };
 // started: who started each actor. A person has no starter here.
 const ROOMS = { "land-7": { members: ["ada", "noor", "scout", "forge"], flows: ["t7", "t8", "t9"], started: { forge: "ada", scout: "noor", t7: "ada", t8: "noor", t9: "ada" } },
@@ -270,13 +289,11 @@ const rootOf = (n) => { const st = ROOMS[room].started; while (st[n]) n = st[n];
 const TWIN = 5; // a guess: two colors closer than this in OKLab (times 100) read as one
 let lists = "family", room = "land-7";
 const listLen = () => (lists === "six" ? 6 : 10);
-const alias = (k) => { const i = ORDER.indexOf(k); if (lists === "two" || i < 0) return k;
-  if (lists === "family") { const [f, j] = famOf(k); return `family-${f + 1}-${j + 1}`; } return `actor-${i + 1}`; };
-const liveKeys = () => (lists === "two" ? KEYS : [...KEYS.filter((k) => !ORDER.includes(k)), ...(lists === "family" ? FAM.flat() : ORDER.slice(0, listLen()))]);
+const alias = (k) => { const i = ORDER.indexOf(k); return i < 0 || lists === "two" || lists === "family" ? k : `actor-${i + 1}`; };
+const PLAIN = () => KEYS.filter((k) => !ORDER.includes(k) && !famOf(k));
+const liveKeys = () => [...PLAIN(), ...(lists === "family" ? FAM.flat() : lists === "two" ? KEYS.filter((k) => ORDER.includes(k)) : ORDER.slice(0, listLen()))];
 const liveText = () => TEXT_KEYS.filter((k) => liveKeys().includes(k));
-const says = (k) => { const i = ORDER.indexOf(k); if (lists === "two" || i < 0) return SEM.find((x) => x[0] === k)[1];
-  if (lists === "family") { const [f, j] = famOf(k); return j === 0 ? `person ${f + 1}: their own name` : `person ${f + 1}: what they started, shade ${j + 1} of ${FAM[f].length}`; }
-  return `an actor's name, color ${i + 1} of ${listLen()}`; };
+const says = (k) => { const i = ORDER.indexOf(k); return i < 0 || lists === "two" ? SEM.find((x) => x[0] === k)[1] : `an actor's name, color ${i + 1} of ${listLen()}`; };
 const labOf = (hex, c) => { const [L, C, h] = toLch(over(hex, c.ground)); return [L, C * Math.cos(h), C * Math.sin(h)]; };
 const apart = (a, b, c) => { const A = labOf(a, c), B = labOf(b, c); return 100 * Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
 // Draft rule: people and agents hold a color first, in the order they joined. A flow takes the next color nobody in
@@ -298,7 +315,7 @@ function assign() {
 
 const withColors = (look, over) => ({ ...BASE[look], ...over });
 const plain = (look, keys) => Object.fromEntries(keys.map((k) => [k, BASE[look].text]));
-const NAMEFLOW = KEYS.filter((k) => /^(name|flow)-/.test(k));
+const NAMEFLOW = KEYS.filter((k) => /^(name|flow|family)-/.test(k));
 const PRESETS = {
   fabrika: { name: "fabrika", look: "dark", colors: BASE.dark, terminal: TERM.dark, label: "fabrika" },
   "fabrika-light": { name: "fabrika-light", look: "light", colors: BASE.light, terminal: TERM.light, label: "fabrika-light" },
@@ -428,7 +445,7 @@ function fromGhostty(text) {
     "turn-text": pick(4, 12), "turn-fill": p[4], "on-turn": ratio("#ffffff", p[4]) >= ratio("#000000", p[4]) ? "#ffffff" : "#000000",
     done: pick(2, 10), running: pick(3, 11), stuck: pick(1, 9) };
   // a 16 color file has six hues. state takes three and your turn takes one, so cyan and magenta fill four colors
-  for (const k of ORDER) colors[k] = BASE[look][k];
+  for (const k of [...ORDER, ...FAM.flat()]) colors[k] = BASE[look][k];
   const four = [pick(6, 14), pick(5, 13), other(6, 14), other(5, 13)];
   if (lists === "family") [pick(5, 13), other(5, 13), pick(6, 14), other(6, 14)].forEach((c, i) => { colors[FAM[i >> 1][i & 1]] = c; });
   else (lists === "two" ? ["name-1", "name-2", "name-3", "name-4"] : ORDER.slice(0, 4)).forEach((k, i) => { colors[k] = four[i]; });
@@ -511,9 +528,9 @@ function draw() {
   if (!plainNames) {
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j], d = apart(shown[WHO[a]], shown[WHO[b]], shown);
-      const kin = lists === "family" && rootOf(a) === rootOf(b);
       if (WHO[a] === WHO[b]) notes.push(`${a} and ${b} share ${alias(WHO[a])}`);
-      else if (d < TWIN && !kin) notes.push(`${a} and ${b} look alike (${d.toFixed(1)} apart)${lists === "family" ? ", and are not one person's" : ""}`);
+      else if (d < 0.05) notes.push(`${a} and ${b} have the same color under two names`);
+      else if (d < TWIN) notes.push(`${a} and ${b} look alike (${d.toFixed(1)} apart)`);
     }
     for (const n of all) for (const f of ["turn-text", "done", "running", "stuck"]) { const d = apart(shown[WHO[n]], shown[f], shown); if (d < TWIN) notes.push(`${n} reads like ${f} (${d.toFixed(1)} apart)`); }
   }
@@ -522,7 +539,7 @@ function draw() {
     `<span style="flex-basis:100%">${plainNames ? '<span class="note">Every name is plain in this theme.</span>' : notes.length ? `<span class="no">${notes.length} to fix:</span> ${notes.slice(0, 8).map(esc).join("; ")}${notes.length > 8 ? `; and ${notes.length - 8} more` : ""}.` : '<span class="ok">Every name in this room has a color of its own, and no two look alike.</span>'}</span>`;
   return res;
 }
-const twinNote = (k) => { const live = liveKeys().filter((x) => ORDER.includes(x)), at = live.indexOf(k); if (at < 1) return "";
+const twinNote = (k) => { const live = liveKeys().filter((x) => ORDER.includes(x) || famOf(x)), at = live.indexOf(k); if (at < 1) return "";
   const before = live.slice(0, at).filter((x) => lists !== "family" || famOf(x)[0] !== famOf(k)[0]); if (!before.length) return "";
   const [d, o] = before.map((x) => [apart(shown[k], shown[x], shown), x]).sort((a, b) => a[0] - b[0])[0];
   return d < TWIN && d > 0 ? ` <span class="no">looks like ${alias(o)} (${d.toFixed(1)} apart)</span>` : ""; };
