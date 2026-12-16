@@ -14,7 +14,8 @@ whoever writes an edge acts as whoever's event fires it, and an agent could answ
 - An edge's send carries the event's sender and the edge's author.
 - An agent asked by a teammate sends as the teammate and the agent, and the agent is bounded by its own person.
 - Passing work along can only shrink power. It comes back only when a person sends something as themselves.
-- The case that decided it, traced by hand. A question is open on `t7`, and only a person may answer one (0139):
+- The case that decided it, traced by hand. A question is open on `t7`, and only a person may answer one (0139; 0149
+  later made answering a permission that starts off for agents, so the trace is a room where it is off):
 
   ```text
   scout  $ @ci: green -> @t7.fix      (scout is ada's agent)

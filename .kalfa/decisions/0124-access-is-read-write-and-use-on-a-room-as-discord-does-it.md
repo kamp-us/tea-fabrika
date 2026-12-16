@@ -27,8 +27,9 @@ and Discord's channels already answer who reads, who posts and who may use a com
 - A child room follows its parent's access until someone gives it its own, as a Discord channel stays synced with its
   category. A room named `public` inside a private room is as limited as its parent.
 - A process is used by whoever holds `use` on its room.
-- Only a room's owner changes its access, never an agent. By default only an agent's person may use it, and someone let
-  in to use an agent can use it, not change it.
+- Only a room's owner changes its access, and no agent does at the start. 0149 replaced the line that an agent never
+  does: it is a permission an owner can turn on for an agent in that room. By default only an agent's person may use
+  it, and someone let in to use an agent can use it, not change it.
 - For agents, programs and bots, things work by id. Names are mostly for people, and the names typed after `@` are the
   exception.
 - A label is not part of the path and need not be unique.
