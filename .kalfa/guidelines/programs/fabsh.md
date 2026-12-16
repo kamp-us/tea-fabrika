@@ -54,8 +54,10 @@ fabsh$ dismiss scout
   name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
   did-you-mean all read that one list; nothing reads the line with a pattern of its own.
 - **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
-- **Designed.** fabsh's pane is one fixed-width font at one size, the person's own, so fabsh's own sentences are in it
-  too (2026-12-15, replacing sans for them from 2026-11-02). How it looks is on [fabsh's screen](./fabsh-screen.md).
+- **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
+  fabsh's own sentences are sans (2026-11-02). For the first run, fabsh's pane is an exception: it is one fixed-width
+  font at one size, the person's own, and fabsh's own sentences are in it too (2026-12-15). How it looks is on
+  [fabsh's screen](./fabsh-screen.md).
 - **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
   message per chunk, never a second unsaved lane (2026-11-11, now [0020](../../decisions/0020-programs-meet-by-mail.md)).
 - **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
@@ -128,5 +130,5 @@ fabsh$ dismiss scout
 - No screen reader has run on the status and reply regions.
 - How fabsh looks (where the line sits, what an answer and a running line show) has a proposal with four drawn
   designs, never picked ([pull request 1254](https://github.com/kamp-us/tea-fabrika/pull/1254), closed). Its rules
-  are not carried here.
+  are not carried here; a proposed page carries them now, on [fabsh's screen](./fabsh-screen.md).
 - How a line in a long room talk feels with the `#room` prefix on every line is untested.
