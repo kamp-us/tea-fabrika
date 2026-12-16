@@ -8,7 +8,13 @@
 // six fabsh words, any other first word starts a program. A name that is used carries "@".
 // Color: a color that must leave again sits only on a row that can still be repainted (the newest
 // row, the bottom rows, and every row of look back). Printed history never keeps a state color.
+// Completion: Tab fills what is sure, a second Tab shows the list; a faint guess from your own lines, Right takes it.
+//   list    where the open list sits: below the prompt (as bash, zsh, fish), over (in place of the questions),
+//           row (one more row above the prompt), inline (on the prompt line). ctrl+t steps through them.
+//   open    tab: only when asked. at: by itself after "@". all: by itself at any word.
+//   case    exact: Enter refuses @Scout with one guess. any: a capital never matters. Tab forgives a capital in both.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light]
+//        [--list=below|over|row|inline] [--open=tab|at|all] [--case=exact|any]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -16,6 +22,8 @@ let mode = args.includes("lines") ? "lines" : "live";
 const FAST = args.includes("--fast"), IDS = args.includes("--ids"), STOP = Number(opt("stop", 400));
 const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "tokens-light"];
 let color = process.env.NO_COLOR ? "off" : opt("color", "rich");
+const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], CASES = ["exact", "any"];
+let place = opt("list", "below"), openOn = opt("open", "tab"), anyCase = opt("case", "exact") === "any";
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
@@ -39,9 +47,12 @@ const w = (s) => out.write(s);
 
 const ME = "ada", ROOM = "land-7", PROMPT = `${ROOM}> `;
 const SIX = ["ps", "summon", "stop", "kill", "help", "exit"];          // fabsh's own words
-const PROGRAMS = ["land", "log", "live", "lines", "look", "color"];     // programs; the last four are the try's own switches
+const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "case"];   // programs; all but the first two are the try's own switches
 const WORDS = new Set([...SIX, ...PROGRAMS]);
 const NAMES = new Set(["ada", "noor", "scout", "forge"]);
+// case any: a name is lower case, so a capital can only mean that one name
+const canon = (nm) => (anyCase && !NAMES.has(nm) && NAMES.has(nm.toLowerCase()) ? nm.toLowerCase() : nm);
+const noName = (nm) => `no ${nm} here` + (NAMES.has(nm.toLowerCase()) ? `. did you mean @${nm.toLowerCase()}` : "");
 // A 16 color theme has red, yellow and green for state and blue for "your turn". These four are what is left for names.
 const PEOPLE = ["ada", "noor", "scout", "forge"], PALETTE = [96, 95, 36, 35];
 const nameHue = (n) => (has("names") && PEOPLE.includes(n) ? (tok() ? rgb(tok().names[PEOPLE.indexOf(n)]) : PALETTE[PEOPLE.indexOf(n)]) : 0);
@@ -89,6 +100,9 @@ const waits = [];             // open questions for you, oldest first: { who, m,
 const pending = [];           // steps that follow an answer
 let last = null;              // the newest printed row, when it is a flow's step: { flow, n, id, ev }
 let input = "", refused = false, liveDrawn = 0, look = null, n = 0, step = 0, flowN = 9, landed = false, blockId = 0;
+let comp = null;              // a completion in progress: { orig: the line before its first Tab, open: is the list showing, auto: it opened by itself }
+let under = 0, quiet = false; // rows drawn under the prompt; quiet: Escape closed a list that opened by itself, until the next word
+const hist = SCRIPT.filter((e) => e.who === ME && e.sign === ">").map((e) => e.text);   // your earlier lines, for the faint guess
 
 function next() {
   if (pending.length) { const e = pending.shift(); e.m = clock += 2; return e; }
@@ -102,7 +116,7 @@ function next() {
   return ev;
 }
 
-const bare = (t) => t.slice(1).replace(/[^\w-]+$/, "");
+const bare = (t) => canon(t.slice(1).replace(/[^\w-]+$/, ""));
 const known = (t) => t[0] === "@" && NAMES.has(bare(t));
 const mentions = (text) => text.split(/(\s+)/).map((t) => (known(t) ? hue(nameHue(bare(t)) || 35, t) : t)).join("");
 function syn(text) { // tones for a typed line: the talk mark, a word fabsh knows, a name, a flag
@@ -131,27 +145,79 @@ function fmt(ev, tail = "", pad = 0, o = {}) {
   return `${dim(time)}  ${who}  ${sign}  ${body}`;
 }
 
+// Completion. All candidate logic is candidates(line); the cursor is always at the end of the line.
+// The table: what each program declares. A word after a flag or "as" takes a hint (free text) or a kind of name.
+const AGENTS = ["scout", "forge"], isFlow = (nm) => /^t\d+$/.test(nm);
+const TAKES = { __proto__: null, "--ticket": "a ticket number", as: "a new name", "--builder": "agent", "--reviewer": "agent" };
+const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS, case: CASES };
+const names = (kind, skip) => [...NAMES].filter((nm) => nm !== skip && (kind === "agent" ? AGENTS.includes(nm) : kind === "flow" ? isFlow(nm) : true)).map((nm) => "@" + nm);
+function candidates(line) { // { start: where the word under the cursor begins, list: what fits there, hint: for when nothing does }
+  const chat = line[0] === "#", start = chat ? (line.match(/@\S*$/)?.index ?? line.length) : line.search(/\S*$/);
+  const cur = line.slice(start), before = chat ? [] : line.slice(0, start).split(/\s+/).filter(Boolean);
+  const first = before[0], prev = before.at(-1), take = TAKES[prev], kind = PROG[first];
+  let pool = [], hint = "";   // the filter below forgives a capital: Tab is a finder
+  if (chat) pool = cur[0] === "@" ? names("any") : [];
+  else if (!first) pool = cur[0] === "@" ? names("any") : [...WORDS];
+  else if (take === "agent") pool = names("agent", prev === "--reviewer" && line.match(/--builder\s+@(\S+)/)?.[1]);
+  else if (take) hint = take;
+  else if (kind === "flow") pool = names("flow");
+  else if (first[0] === "@") pool = before.length === 1 ? Object.keys(ANSWERS[first.slice(1)] ?? {}) : [];
+  else if (cur[0] === "@") pool = names("any");
+  else if (Array.isArray(kind)) pool = kind.filter((x) => !before.includes(x));
+  const list = pool.filter((x) => x.toLowerCase().startsWith(cur.toLowerCase())), slot = cur[0] === "@" || take === "agent" || kind === "flow" ? "name" : "word";
+  return { start, list, hint: list.length ? "" : hint || (cur ? `no ${slot} starts with ${cur}` : "") };
+}
+const listText = (c, gap = "  ") => (c.list.length ? `${c.list.join(gap)}${gap}(${c.list.length})` : c.hint || "nothing to complete");
+const listRow = (c) => (c.list.length ? mentions(cut(listText(c), cols - 1)) : dim(cut(listText(c), cols - 1)));
+const guess = () => (mode === "live" && input && !comp?.open ? hist.findLast((h) => h.length > input.length && h.startsWith(input))?.slice(input.length) ?? "" : "");
+function tab() {
+  if (!input) { if (waits.length) input = waits[0].fill; return; }   // an empty line: answer the first question
+  const c = candidates(input), cnt = c.list.length, typed = input.slice(c.start);
+  if (!cnt && !c.hint) return;
+  comp ??= { orig: input, open: false };
+  const same = c.list.reduce((a, x) => { let i = 0; while (i < a.length && a[i] === x[i]) i++; return a.slice(0, i); }, c.list[0] ?? "");
+  if (cnt === 1 || (cnt > 1 && same.length > typed.length)) {   // one: whole and a space. several: their shared start
+    input = input.slice(0, c.start) + same + (cnt === 1 ? " " : "");
+    if (cnt === 1) comp = null;
+    return;
+  }
+  if (cnt > 1 && same !== typed) input = input.slice(0, c.start) + same;   // the same letters, written the real way
+  if (mode === "live") comp.open = true;
+  else { clearLive(); w(dim(PROMPT) + syn(input) + "\r\n" + listRow(c) + "\r\n"); drawLive(); }   // lines: like bash, the prompt again below
+}
+
 // The bottom rows: what waits on you, then the prompt. These are always live, so the accent lives here.
 function promptRow() {
   const room = cols - 1 - PROMPT.length, shown = cut(input, room);
-  const bad = input[0] !== "#" && input.match(/@(\S+)/), left = room - [...shown].length;
-  const note = bad && !NAMES.has(bad[1]) && left > 12 ? cut(`  no ${bad[1]} here`, left) : "";
-  return (refused ? hue(stateHue("stuck"), PROMPT) : dim(PROMPT)) + syn(shown) + (note ? dim(note) + `\x1b[${note.length}D` : "");
+  const bad = input[0] !== "#" && !comp?.open && input.match(/@(\S+)/), left = room - [...shown].length;
+  const note = bad && !NAMES.has(canon(bad[1])) && left > 12 ? cut(`  no ${bad[1]} here`, left) : "";
+  const c = comp?.open && place === "inline" && mode === "live" && candidates(input);   // list inline: on this row, after the cursor
+  const tail = c ? (left > 1 ? cut("  " + listText(c, " "), left) : "") : note || (left > 1 ? cut(guess(), left) : "");   // else the note, else the faint guess
+  const paint = c && c.list.length ? mentions(tail) : dim(tail);
+  return (refused ? hue(stateHue("stuck"), PROMPT) : dim(PROMPT)) + syn(shown) + (tail ? paint + `\x1b[${[...tail].length}D` : "");   // the cursor stays after what is typed
 }
 function waitRow(x, more = "", first = true) {
   const parts = [`? <tab> ${x.fill}`, x.others, `waiting ${clock - x.m}m`, more].filter(Boolean);
   while (parts.join("   ").length > cols - 1 && parts.length > 1) parts.splice(1, 1);
   // ruled 2026-12-16: only the question Tab answers wears the accent; the others keep a plain bold ?
-  return (first ? hue(turnHue(), "?") : bold("?")) + bold(first ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
+  return (first ? hue(turnHue(), "?") : bold("?")) + bold(first && !input ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
 }
 function liveRows() {
-  const r = has("accents") ? waits.slice(0, 3).map((x, i) => waitRow(x, "", i === 0))
+  const c = comp?.open && mode === "live" && candidates(input);
+  const r = c && place === "over" ? []   // over: the open list takes the place of the questions
+    : has("accents") ? waits.slice(0, 3).map((x, i) => waitRow(x, "", i === 0))
     : waits.length ? [waitRow(waits[0], waits.length > 1 ? `+${waits.length - 1} more` : "")] : [];
+  if (c && (place === "over" || place === "row")) r.push(listRow(c));
   r.push(promptRow());
-  return r;
+  if (c && place === "below") r.push(listRow(c));   // below: questions above the prompt, the list under it
+  return [r, c && place === "below" ? 1 : 0];
 }
-function clearLive() { w("\r" + (liveDrawn > 1 ? `\x1b[${liveDrawn - 1}A` : "") + "\x1b[J"); }
-function drawLive() { const r = liveRows(); w(r.join("\r\n")); liveDrawn = r.length; }
+// The cursor rests on the prompt row. "under" rows sit below it.
+function clearLive() { const up = liveDrawn - 1 - under; w("\r" + (up > 0 ? `\x1b[${up}A` : "") + "\x1b[J"); }
+function drawLive() {
+  const [r, u] = liveRows(); w(r.join("\r\n")); liveDrawn = r.length; under = u;
+  if (u) w(`\x1b[${u}A\r\x1b[${PROMPT.length + [...cut(input, cols - 1 - PROMPT.length)].length}C`);
+}
 function redraw() { if (look) drawLook(); else { clearLive(); drawLive(); } }
 
 function print(ev) {
@@ -159,12 +225,12 @@ function print(ev) {
   const id = (b) => (IDS ? `\x1b]7770;block=${b};from=${ev.who};loud=${ev.loud}\x1b\\` : "");
   if (live && flow && last?.flow === flow) { // its row is still the newest one: say the news there
     last.n++; last.ev = ev;
-    w(`\r\x1b[${liveDrawn}A\x1b[J` + id(last.id) + fmt(ev, `  +${last.n} earlier`, 0, { live }) + "\r\n");
+    w(`\r\x1b[${liveDrawn - under}A\x1b[J` + id(last.id) + fmt(ev, `  +${last.n} earlier`, 0, { live }) + "\r\n");
     return drawLive();
   }
   // The row that stops being the newest is drawn once more, without its state color. After that it is frozen.
   const fade = live && last ? fmt(last.ev, last.n ? `  +${last.n} earlier` : "") + "\r\n" : "";
-  const up = Math.max(0, liveDrawn - 1) + (fade ? 1 : 0);
+  const up = Math.max(0, liveDrawn - 1 - under) + (fade ? 1 : 0);
   w("\r" + (up ? `\x1b[${up}A` : "") + "\x1b[J" + fade + id(++blockId) + fmt(ev, "", 0, { live }) + "\r\n");
   last = flow ? { flow, n: 0, id: blockId, ev } : null;
   drawLive();
@@ -221,8 +287,10 @@ function lookKey(k) {
 }
 
 function submit() {
-  const line = input.trim(); input = ""; refused = false;
+  let line = input.trim(); input = ""; refused = false; quiet = false;
+  if (anyCase) line = line.replace(/@([\w-]+)/g, (m, nm) => "@" + canon(nm));   // case any: the line is kept with the real name
   if (!line) return redraw();
+  hist.push(line);
   const tell = (text, loud = "note") => say(E(clock, "to you", "·", text, loud));
   const refuse = (text) => { refused = true; tell(text, "say"); };   // the prompt is red once, until the next line
   const reply = (who) => setTimeout(() => say(E(clock, who, "#", `@${ME} on it`)), 900);
@@ -238,11 +306,11 @@ function submit() {
   const named = () => { // the name this word needs: it exists, and it carries @
     const nm = arg?.[0] === "@" ? arg.slice(1) : null;
     if (nm && NAMES.has(nm)) return nm;
-    refuse(nm ? `no ${nm} here` : NAMES.has(arg) ? `a name carries @. did you mean: ${word} @${arg}` : `${word} needs a name, like ${word} @t7`);
+    refuse(nm ? noName(nm) : NAMES.has(arg) ? `a name carries @. did you mean: ${word} @${arg}` : `${word} needs a name, like ${word} @t7`);
   };
   if (word[0] === "@") { // an input to a process
     const who = word.slice(1);
-    if (!NAMES.has(who)) refuse(`no ${who} here`);
+    if (!NAMES.has(who)) refuse(noName(who));
     else if (ANSWERS[who]?.[arg] && answered(who)) {
       pending.push(...ANSWERS[who][arg].map((t, i, a) => E(clock, who, "·", t, i === a.length - 1 ? "say" : "hum")));
       redraw();
@@ -253,6 +321,7 @@ function submit() {
     tell("six words: ps summon stop kill help exit.  # says to the room.  @name sends an input", "say");
     tell("programs in this try: log @t7, and its own switches: live, lines, look (or PgUp)", "say");
     tell(`color: ${COLORS.join(" | ")}   (now: ${color})`, "say");
+    tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})   case: ${CASES.join(" | ")}   (now: ${anyCase ? "any" : "exact"})`, "say");
   } else if (word === "ps") {
     for (const f of [...NAMES].filter((x) => /^t\d+$/.test(x))) tell(`@${f.padEnd(4)} ${tape.findLast((e) => e.who === f).text}`);
   } else if (word === "stop" || word === "kill") {
@@ -267,18 +336,32 @@ function submit() {
   } else if (word === "color") {
     if (COLORS.includes(arg)) { color = arg; tell(`try: color ${arg}. printed rows stay as they are. new rows and look back use it`); }
     else refuse(`color takes one of: ${COLORS.join(" ")}`);
+  } else if (word === "list" || word === "open" || word === "case") {
+    const set = { list: PLACES, open: OPENS, case: CASES }[word];
+    if (!set.includes(arg)) refuse(`${word} takes one of: ${set.join(" ")}`);
+    else { if (word === "list") place = arg; else if (word === "open") openOn = arg; else anyCase = arg === "any"; tell(`try: ${word} ${arg}`); }
   } else if (word === "look") openLook();
   else if (word === "summon" || word === "land") refuse(`this try has no ${word}`);
   else refuse(`no program ${word} here`);
+}
+function follow() { // open at | all: the list opens and closes by itself as you type
+  if (mode !== "live" || openOn === "tab" || (comp && !comp.auto)) return;
+  const c = candidates(input), cur = input.slice(c.start);
+  if (!cur) quiet = false;
+  const more = c.list.length > 1 || (c.list.length === 1 && c.list[0] !== cur);   // a list of the word you already typed says nothing
+  comp = !quiet && cur && more && (openOn === "all" || cur[0] === "@") ? { orig: input, open: true, auto: true } : null;
 }
 function key(k) {
   if (k === "\x03" || k === "\x04") return quit();
   if (look) return lookKey(k);
   if (k === "\x1b[5~") return openLook();
-  if (k === "\r") return submit();
-  if (k === "\x7f") input = [...input].slice(0, -1).join("");
-  else if (k === "\t") { if (!input && waits.length) input = waits[0].fill; }
-  else if (k >= " " && k[0] !== "\x1b") input += k;
+  if (k === "\r") { comp = null; return submit(); }   // Enter submits what is in the line, never a guess or a candidate
+  if (k === "\x14") { place = PLACES[(PLACES.indexOf(place) + 1) % PLACES.length]; return say(E(clock, "to you", "·", `try: list ${place}`, "note")); }
+  if (k === "\x7f") { input = [...input].slice(0, -1).join(""); if (!input || !comp?.open) comp = null; follow(); }
+  else if (k === "\t") { tab(); follow(); }
+  else if (k === "\x1b") { if (comp?.auto) quiet = true; else if (comp) input = comp.orig; comp = null; }   // Escape: the line as it was before the first Tab
+  else if ((k === "\x1b[C" || k === "\x06") && guess()) { input += guess(); comp = null; }
+  else if (k >= " " && k[0] !== "\x1b") { input += k; if (!comp?.open) comp = null; follow(); }   // typing narrows an open list
   redraw();
 }
 function quit() { if (look) w("\x1b[?25h\x1b[?1049l"); clearLive(); w("\x1b[0m"); inp.setRawMode(false); process.exit(0); }
