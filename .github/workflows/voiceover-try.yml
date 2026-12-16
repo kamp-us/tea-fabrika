@@ -1,0 +1,36 @@
+name: voiceover-try
+
+on:
+  push:
+    branches: [umut/try-voiceover]
+
+permissions: {}
+
+jobs:
+  voiceover:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Show the machine
+        run: |
+          sw_vers
+          node --version
+          npm --version
+      - name: Set up the machine for screen reader automation
+        uses: guidepup/setup-action@acf1a64cc26292ebe0db6a28d1341bd1bae93c65 # 0.21.0
+      - name: Install Guidepup
+        run: npm install --no-save --no-audit --no-fund @guidepup/guidepup@0.41.0
+      - name: Install the VoiceOver assets that this Guidepup version needs
+        run: npx -y @guidepup/setup@0.30.0 install
+      - name: Drive VoiceOver
+        run: node drive.mjs
+      - name: Print the spoken log
+        if: always()
+        run: cat spoken-log.txt || echo "no spoken log was written"
