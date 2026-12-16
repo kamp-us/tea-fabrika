@@ -16,6 +16,7 @@ which words are live things. Discord's mentions and Unix's job names (`%1`) mark
 - One more character per name.
 - The first word of a line that starts a program stays bare, as 0138 says.
 - The examples in 0148 change with this decision.
-- Not decided here: whether a program named as an argument, as in `help land` or `summon git_bot as git_buddy`, carries
-  a mark.
+- A program is not a process, so a program named as an argument stays bare. `help land` is help for the program `land`,
+  and `help @land` is help for the process named `land`. In `summon git_bot as git_buddy`, `git_bot` is a program and
+  `git_buddy` is a name being made, so both are bare.
 - Nothing here is built. A throwaway terminal try refuses a bare name with one guess, and that try is not product code.
