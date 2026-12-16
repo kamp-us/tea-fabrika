@@ -199,7 +199,28 @@ const cases = [
     await lit("la"); const s = snap();
     return [s.ghost === "" && s.typed === "la", `ghost=${JSON.stringify(s.ghost)}`, s];
   }],
+  ["z1", "busy: five questions wait, three get a row, oldest first, and the last row counts the rest", "live --list=below --busy --stop=50", async () => {
+    const s = await settle();
+    const ok = /^\? <tab> @t7 fix/.test(s.above3) && /^\?\s+@t8 raise/.test(s.above2) && !s.above2.includes("<tab>") && /^\?\s+@t9 retry.*\+2 more\s*$/.test(s.above) && !/more/.test(s.above3 + s.above2);
+    return [ok, `rows=${JSON.stringify([s.above3, s.above2, s.above])}`, s];
+  }],
+  ["z2", "busy: answer the top one and the queue moves up, the count drops by one", "live --list=below --busy --stop=50", async () => {
+    await settle(); await key("Tab"); await key("Enter"); await sleep(1500); const s = await settle();
+    const ok = /^\? <tab> @t8 raise/.test(s.above3) && /^\?\s+@t9 retry/.test(s.above2) && /^\?\s+@t10 retry.*\+1 more\s*$/.test(s.above);
+    return [ok, `rows=${JSON.stringify([s.above3, s.above2, s.above])}`, s];
+  }],
+  ["z3", "questions 2: two rows, the second counts three more; `@t9 ` + Tab fills retry", "live --list=below --busy --stop=50", async () => {
+    await settle(); await line("questions 2"); const a = snap(); await lit("@t9 "); await key("Tab"); const b = snap();
+    const ok = /^\? <tab> @t7 fix/.test(a.above2) && /^\?\s+@t8 raise.*\+3 more\s*$/.test(a.above) && !a.above3.startsWith("?") && b.typed === "@t9 retry ";
+    return [ok, `rows=${JSON.stringify([a.above2, a.above])} typed=${JSON.stringify(b.typed)}`, b];
+  }],
+  ["z4", "two questions: both get a row and nothing is counted", "live --list=below", async () => {
+    const s = snap();
+    return [/^\? <tab> @t7 fix/.test(s.above2) && /^\?\s+@t8 raise/.test(s.above) && !/more/.test(s.above2 + s.above), `rows=${JSON.stringify([s.above2, s.above])}`, s];
+  }],
 ];
+// the room is quiet when two looks 700 ms apart are the same
+async function settle() { let a = ""; for (let i = 0; i < 40; i++) { await sleep(700); const b = T("capture-pane", "-p", "-t", "try"); if (b === a) break; a = b; } return snap(); }
 // family helpers. D = dark family colors, L = light family colors (shade 1 first), from theme-lab family-1-1 .. family-2-4
 const D1 = ["ff8dcc", "de51a8", "fdd1ea", "d19dff"], D2 = ["75c7f0", "0090ff", "c2f3ff", "12a594"], L1 = ["c2298a", "651249", "8e4ec6", "2f265f"], L2 = ["00749e", "1d3e56", "027864", "0d74ce"];
 const hx = (r, g, b) => [r, g, b].map((v) => Number(v).toString(16).padStart(2, "0")).join("");

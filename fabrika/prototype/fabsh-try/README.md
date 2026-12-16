@@ -17,7 +17,7 @@ what the screen shows.
 ## Completion, added 2026-12-16
 
 Tab fills what is sure, and a second Tab shows the list. A faint guess comes from your own earlier lines, and Right
-takes it. Enter runs only what is in the line. Three switches let a person compare. Each is a flag and also a typed
+takes it. Enter runs only what is in the line. Three switches let a person compare, and two more show a busy room. Each is a flag and also a typed
 word at the prompt:
 
 - `list below|over|row|inline`: where the open list sits. `below` is the start: the waiting questions stay above
@@ -27,14 +27,17 @@ word at the prompt:
 - `guess room|own|off`: where the faint guess comes from. `room` is the start: the person's own lines first, then the
   lines other people ran in the room, newest first, and a guess from the room says whose line it was. `own` uses only
   the person's lines, and `off` shows none. A guess leaves off a new name that is taken by now, so it ends at `as`
-  (a lean, not ruled).
+  (ruled 2026-12-16).
+- `busy` and `questions N`: `busy` makes new flows stop at a question for the person until five wait. At most three
+  waiting questions get a row above the prompt, oldest first, and the last row counts the rest (ruled 2026-12-16).
+  `questions N` changes the three.
 
 A capital is not a switch. Tab forgives it and writes the real name, and Enter is exact: `@Scout` is refused with one
 guess.
 
 ```sh
 node fabrika/prototype/fabsh-try/fabsh-try.mjs --list=row --open=at
-node fabrika/prototype/fabsh-try/complete-check.mjs       # 34 cases in a private tmux server; name cases to run a few
+node fabrika/prototype/fabsh-try/complete-check.mjs       # 38 cases in a private tmux server; name cases to run a few
 ```
 
 `land` is refused at Enter here. It is in the table so that its flags can be completed. Ruled by the owner on

@@ -13,10 +13,12 @@
 //           row (one more row above the prompt), inline (on the prompt line). ctrl+t steps through them.
 //   open    tab: only when asked. at: by itself after "@". all: by itself at any word.
 //   guess   room: the faint guess draws on the room's lines, your own first (ruled 2026-12-16). own: only yours. off: none.
+//   busy    a new flow stops at a question for you until five wait, so more than three do. questions N: how many get a row.
+// At most three waiting questions get a row, oldest first, and the last row counts the rest (ruled 2026-12-16).
 // A capital is not a switch (ruled 2026-12-16): Tab forgives it and writes the real name. Enter is exact, so @Scout is
 // refused with one guess.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light|family|family-light]
-//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off]
+//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -26,6 +28,7 @@ const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "to
 let color = process.env.NO_COLOR ? "off" : opt("color", "family");
 const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], GUESSES = ["room", "own", "off"];
 let place = opt("list", "below"), openOn = opt("open", "tab"), guessFrom = opt("guess", "room");
+let busy = args.includes("--busy"), maxq = Number(opt("questions", 3));   // busy: each new flow stops at a question for you
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
@@ -105,6 +108,8 @@ const ANSWERS = {
     land: ["merger: merged c11 as 4f2a91c"] },
   t8: { raise: ["budget raised to $40", "builder: done, pushed c1", "ci: passed", "merger: merged c1 as 9e01b7d"] },
 };
+const RETRY = ["ci: running, try 2", "ci: passed", "merger: merged c1"], asked = new Set();   // busy: the flows that asked, and what retry starts
+const stepsOf = (who, arg) => ANSWERS[who]?.[arg] ?? (asked.has(who) && arg === "retry" ? RETRY : null);
 const STEPS = ["started: builder, ci, reviewer, merger", "builder: running", "builder: done, pushed c1", "ci: running",
   "ci: passed", "reviewer: running", "reviewer: passed", "merger: merged c1"];
 
@@ -127,6 +132,8 @@ function next() {
   if (n % 7 === 0) return E(clock, "noor", "#", `@scout how is t${flowN}?`);
   if (n % 7 === 1) return E(clock, "scout", "#", `@noor t${flowN} is at step ${step} of ${STEPS.length}, nothing odd`);
   if (!landed) { landed = true; return E(clock, "noor", ">", `land --ticket ${flowN} as t${flowN}`); }
+  // busy keeps five waiting, and asks again once you answer one
+  if (busy && step === 4 && waits.length < 5) { const f = `t${flowN}`; asked.add(f); step = 0; flowN++; landed = false; return E(clock, f, "?", "ada: ci failed. retry, or stop?", "ask", `@${f} retry`); }
   const ev = E(clock, `t${flowN}`, "·", STEPS[step], "hum");
   if (++step === STEPS.length) { step = 0; flowN++; landed = false; }
   return ev;
@@ -177,7 +184,7 @@ function candidates(line) { // { start: where the word under the cursor begins, 
   else if (take === "agent") pool = names("agent", prev === "--reviewer" && line.match(/--builder\s+@(\S+)/)?.[1]);
   else if (take) hint = take;
   else if (kind === "flow") pool = names("flow");
-  else if (first[0] === "@") pool = before.length === 1 ? Object.keys(ANSWERS[first.slice(1)] ?? {}) : [];
+  else if (first[0] === "@") pool = before.length === 1 ? Object.keys(ANSWERS[first.slice(1)] ?? (asked.has(first.slice(1)) ? { retry: 1 } : {})) : [];
   else if (cur[0] === "@") pool = names("any");
   else if (Array.isArray(kind)) pool = kind.filter((x) => !before.includes(x));
   const list = pool.filter((x) => x.toLowerCase().startsWith(cur.toLowerCase())), slot = cur[0] === "@" || take === "agent" || kind === "flow" ? "name" : "word";
@@ -186,7 +193,7 @@ function candidates(line) { // { start: where the word under the cursor begins, 
 const listText = (c, gap = "  ") => (c.list.length ? `${c.list.join(gap)}${gap}(${c.list.length})` : c.hint || "nothing to complete");
 const listRow = (c) => (c.list.length ? mentions(cut(listText(c), cols - 1)) : dim(cut(listText(c), cols - 1)));
 // The faint guess: your own lines first, then the room's, newest first. A new name that is taken by now is left off,
-// so such a guess ends at "as " (a lean, not ruled).
+// so such a guess ends at "as " (ruled 2026-12-16).
 const fresh = (t) => t.replace(/ as (\S+)$/, (m, nm) => (NAMES.has(nm) ? " as " : m));
 function guessOf() { // { rest: what would be added, who: whose line it was, "" when it is your own }
   if (mode !== "live" || !input || comp?.open || guessFrom === "off") return null;
@@ -227,14 +234,14 @@ function promptRow() {
 }
 function waitRow(x, more = "", first = true) {
   const parts = [`? <tab> ${x.fill}`, x.others, `waiting ${clock - x.m}m`, more].filter(Boolean);
-  while (parts.join("   ").length > cols - 1 && parts.length > 1) parts.splice(1, 1);
+  while (parts.join("   ").length > cols - 1 && parts.length > (more ? 2 : 1)) parts.splice(1, 1);
   // ruled 2026-12-16: only the question Tab answers wears the accent; the others keep a plain bold ?
   return (first ? hue(turnHue(), "?") : bold("?")) + bold(first && !input ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
 }
 function liveRows() {
   const c = comp?.open && mode === "live" && candidates(input);
   const r = c && place === "over" ? []   // over: the open list takes the place of the questions
-    : has("accents") ? waits.slice(0, 3).map((x, i) => waitRow(x, "", i === 0))
+    : has("accents") ? waits.slice(0, maxq).map((x, i, a) => waitRow(x, i === a.length - 1 && waits.length > a.length ? `+${waits.length - a.length} more` : "", i === 0))
     : waits.length ? [waitRow(waits[0], waits.length > 1 ? `+${waits.length - 1} more` : "")] : [];
   if (c && (place === "over" || place === "row")) r.push(listRow(c));
   r.push(promptRow());
@@ -339,8 +346,8 @@ function submit() {
   if (word[0] === "@") { // an input to a process
     const who = word.slice(1);
     if (!NAMES.has(who)) refuse(noName(who));
-    else if (ANSWERS[who]?.[arg] && answered(who)) {
-      pending.push(...ANSWERS[who][arg].map((t, i, a) => E(clock, who, "·", t, i === a.length - 1 ? "say" : "hum")));
+    else if (stepsOf(who, arg) && answered(who)) {
+      pending.push(...stepsOf(who, arg).map((t, i, a) => E(clock, who, "·", t, i === a.length - 1 ? "say" : "hum")));
       redraw();
     } else if (/^t\d+$/.test(who)) refuse(`${who} takes no ${arg ?? "input"} now`);
     else reply(who);
@@ -350,6 +357,7 @@ function submit() {
     tell("programs in this try: log @t7, and its own switches: live, lines, look (or PgUp)", "say");
     tell(`color: ${COLORS.join(" | ")}   (now: ${color})`, "say");
     tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})   guess: ${GUESSES.join(" | ")}   (now: ${guessFrom})`, "say");
+    tell(`busy: each new flow stops at a question for you (now: ${busy ? "on" : "off"})   questions N: how many get a row (now: ${maxq})`, "say");
   } else if (word === "ps") {
     for (const f of [...NAMES].filter((x) => /^t\d+$/.test(x))) tell(`@${f.padEnd(4)} ${tape.findLast((e) => e.who === f).text}`);
   } else if (word === "stop" || word === "kill") {
@@ -368,6 +376,11 @@ function submit() {
     const set = { list: PLACES, open: OPENS, guess: GUESSES }[word];
     if (!set.includes(arg)) refuse(`${word} takes one of: ${set.join(" ")}`);
     else { if (word === "list") place = arg; else if (word === "open") openOn = arg; else guessFrom = arg; tell(`try: ${word} ${arg}`); }
+  } else if (word === "busy") {
+    busy = !busy; tell(busy ? "try: busy. new flows stop at a question for you, until five wait" : "try: busy off");
+  } else if (word === "questions") {
+    if (/^[1-9]$/.test(arg ?? "")) { maxq = Number(arg); tell(`try: questions ${maxq}. at most ${maxq} waiting questions get a row`); }
+    else refuse("questions takes a number from 1 to 9");
   } else if (word === "look") openLook();
   else if (word === "summon" || word === "land") refuse(`this try has no ${word}`);
   else refuse(`no program ${word} here`);
