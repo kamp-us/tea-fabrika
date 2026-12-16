@@ -86,7 +86,7 @@ const cases = [
     await lit("stop @t"); await key("Tab"); const s = snap(), codes = sgrCodes(s.raw);
     return [/\(3\)/.test(s.above) && codes.length === 0, `list row=${JSON.stringify(s.above)}, color codes found: ${JSON.stringify(codes)}`, s];
   }],
-  ["l", "default color: names in the list wear the room's name colors", "live", async () => {
+  ["l", "rich color: names in the list wear the room's name colors", "live --color=rich", async () => {
     await lit("land --ticket 7 --builder @"); await key("Tab"); const s = snap();
     const ok = /(\[|;)36m@scout/.test(s.rawAbove) && /(\[|;)35m@forge/.test(s.rawAbove);
     return [ok, `raw row=${JSON.stringify(s.rawAbove)}`, s];
@@ -147,7 +147,66 @@ const cases = [
     const ok = LIST3.test(a.below) && prompts(a.pane) === 1 && count(b.pane, (r) => r.includes("(3)")) === 0 && prompts(b.pane) === 1 && b.typed === "stop @t" && s.typed === "stop @t9 " && prompts(s.pane) === 1 && count(s.pane, (r) => /\(\d\)\s*$/.test(r)) === 0 && s.above.includes("@t8 raise");
     return [ok, `open: below=${JSON.stringify(a.below.trim())} prompts=${prompts(a.pane)}; esc: lists=${count(b.pane, (r) => r.includes("(3)"))} prompts=${prompts(b.pane)}; end: ${JSON.stringify(s.typed)} prompts=${prompts(s.pane)} rows=${s.pane.length} cy=${s.cy}`, s];
   }, 12],
+  // ---- family color: a name wears the color of the person who started it
+  ["x1", "family (default): ada=family-1-1, noor=family-2-1; what they started wears another shade; `to you` has no hue", "live", async () => {
+    const s = await warm(), h = (n) => hexOf(s.raw, n), has = (n, list) => list.includes(h(n));
+    const toYou = s.raw.filter((r) => /to you {3}/.test(r)).map((r) => r.slice(0, r.search(/to you {3}/) + 7));
+    const ok = h("ada") === D1[0] && h("noor") === D2[0] && has("forge", D1.slice(1)) && has("t7", D1.slice(1)) && has("scout", D2.slice(1)) && has("t8", D2.slice(1)) && toYou.length >= 2 && toYou.every((r) => !r.includes("38;2"));
+    return [ok, ["ada", "noor", "forge", "t7", "scout", "t8"].map((n) => `${n}=${h(n)}`).join(" ") + ` | to you rows=${toYou.length}, any 38;2 on them=${toYou.some((r) => r.includes("38;2"))}`, s];
+  }, 40],
+  ["x2", "family: no two actors wear the same color in the quiet room", "live", async () => {
+    const s = await warm(), who = ["ada", "noor", "forge", "scout", "t7", "t8", "t9"], got = who.map((n) => hexOf(s.raw, n));
+    return [got.every(Boolean) && new Set(got).size === who.length, who.map((n, i) => `${n}=${got[i]}`).join(" "), s];
+  }, 40],
+  ["x3", "--color=family-light: ada and noor wear the light family-1-1 and family-2-1", "live --color=family-light", async () => {
+    const s = await warm(), a = hexOf(s.raw, "ada"), n = hexOf(s.raw, "noor"), f = hexOf(s.raw, "forge");
+    return [a === L1[0] && n === L2[0] && L1.slice(1).includes(f), `ada=${a} (want ${L1[0]}) noor=${n} (want ${L2[0]}) forge=${f}`, s];
+  }, 40],
+  ["x4", "an open list, in all four places: each name wears the color of its name column", "live", async () => {
+    const notes = []; let ok = true, last = null;
+    for (const place of ["below", "over", "row", "inline"]) {
+      await start(`live --list=${place}`, 40); const base = await warm(true); await lit("# hey @"); await key("Tab"); const s = last = snap();
+      const listRow = s.raw.find((r) => r.replace(/\x1b\[[0-9;]*m/g, "").includes("(7)")) ?? "";
+      const names = ["ada", "noor", "scout", "forge", "t7", "t8", "t9"], mism = names.filter((n) => { const m = listRow.match(new RegExp(`38;2;(\\d+);(\\d+);(\\d+)m@${n}\\b`)); return !m || hx(m[1], m[2], m[3]) !== hexOf(base.raw, n); });
+      ok &&= listRow !== "" && mism.length === 0; notes.push(`${place}: ${listRow ? 7 - mism.length : 0}/7 match`);
+    }
+    return [ok, notes.join(", "), last];
+  }, 40],
+  ["x5", "a flow landed while the try runs (noor types `land --ticket 10 as t10`) wears a shade of noor's family", "live --stop=34", async () => {
+    for (let i = 0; i < 40 && !T("capture-pane", "-p", "-t", "try").includes("t10"); i++) await sleep(250);
+    await sleep(500); const s = snap(), t = hexOf(s.raw, "t10"), landRow = s.pane.some((r) => /noor\s+>\s+land --ticket 10 as t10/.test(r));
+    return [landRow && D2.slice(1).includes(t), `landed by noor=${landRow}, t10=${t}, family 2 shades 2..4 = ${D2.slice(1).join(" ")}, scout=${hexOf(s.raw, "scout")} (the rule goes around: t10 is noor's 4th started thing)`, s];
+  }, 40],
+  ["x6", "tokens and rich still color ada's name column exactly as fabsh-try.v7.mjs does", "live --color=tokens", async () => {
+    const a = runOf(snap().raw, "ada"); await start("live --color=rich", 40); const b = runOf(snap().raw, "ada");
+    return [a === "\x1b[1m\x1b[38;2;76;204;230m" && b === "\x1b[1m\x1b[96m", `tokens=${JSON.stringify(a)} (v7: "\\x1b[1m\\x1b[38;2;76;204;230m") rich=${JSON.stringify(b)} (v7: "\\x1b[1m\\x1b[96m")`, snap()];
+  }, 40],
+  // ---- the faint guess draws on the room (ruled 2026-12-16)
+  ["y1", "a guess from the room: `land --ticket 8` shows noor's line up to the taken name, and says noor in noor's color", "live --list=below", async () => {
+    await lit("land --ticket 8"); const a = snap(); await key("Right"); const s = snap();
+    const tag = /38;2;117;199;240mnoor/.test(a.rawRow) && /\x1b\[2m[^n]*noor/.test(a.rawRow);   // tmux writes dim and the color as two codes
+    return [a.ghost === " as    noor" && tag && s.typed === "land --ticket 8 as " && s.ghost === "", `ghost=${JSON.stringify(a.ghost)} noor's color on the name=${tag} after Right typed=${JSON.stringify(s.typed)} ghost=${JSON.stringify(s.ghost)}`, a];
+  }],
+  ["y2", "your own lines come first: `la` guesses ada's own line and names nobody", "live --list=below", async () => {
+    await lit("la"); const s = snap();
+    return [s.ghost === "nd --ticket 7 --builder @forge --reviewer @scout as", `ghost=${JSON.stringify(s.ghost)}`, s];
+  }],
+  ["y3", "guess own: the room's lines are not used", "live --list=below --guess=own", async () => {
+    await lit("land --ticket 8"); const a = snap(); for (let i = 0; i < 13; i++) await key("BSpace"); const s = snap();
+    return [a.ghost === "" && s.typed === "la" && s.ghost.startsWith("nd --ticket 7"), `room line: ghost=${JSON.stringify(a.ghost)}; own line: ghost=${JSON.stringify(s.ghost)}`, s];
+  }],
+  ["y4", "guess off: no faint guess at all", "live --list=below --guess=off", async () => {
+    await lit("la"); const s = snap();
+    return [s.ghost === "" && s.typed === "la", `ghost=${JSON.stringify(s.ghost)}`, s];
+  }],
 ];
+// family helpers. D = dark family colors, L = light family colors (shade 1 first), from theme-lab family-1-1 .. family-2-4
+const D1 = ["ff8dcc", "de51a8", "fdd1ea", "d19dff"], D2 = ["75c7f0", "0090ff", "c2f3ff", "12a594"], L1 = ["c2298a", "651249", "8e4ec6", "2f265f"], L2 = ["00749e", "1d3e56", "027864", "0d74ce"];
+const hx = (r, g, b) => [r, g, b].map((v) => Number(v).toString(16).padStart(2, "0")).join("");
+const runOf = (raw, name) => { for (const r of raw) { const m = r.match(new RegExp(`((?:\\x1b\\[[0-9;]*m)+)${name} +\\x1b`)); if (m) return m[1]; } return ""; };   // the color codes right before a name column
+const hexOf = (raw, name) => { const m = runOf(raw, name).match(/38;2;(\d+);(\d+);(\d+)/); return m ? hx(m[1], m[2], m[3]) : ""; };
+// forge and the "to you" refusal only show up if someone asks: one line to forge, one bad color word
+async function warm(keep) { await line("# @forge hi"); await line("color zzz"); await sleep(1200); return snap(); }
 const LIST3 = /^@t7\s+@t8\s+@t9\s+\(3\)\s*$/;
 
 let failed = 0;

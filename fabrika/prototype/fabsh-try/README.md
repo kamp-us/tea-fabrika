@@ -5,37 +5,46 @@ Not product code. It answers one question for the screen study
 as a real terminal program? It has no tests and no dependencies, and nothing imports it.
 
 ```sh
-node fabrika/prototype/fabsh-try/fabsh-try.mjs            # live mode, the rich colors
+node fabrika/prototype/fabsh-try/fabsh-try.mjs            # live mode, the family colors: a hue per person (decision 0151)
 node fabrika/prototype/fabsh-try/fabsh-try.mjs lines      # plain lines: nothing above the prompt ever changes
 node fabrika/prototype/fabsh-try/fabsh-try.mjs --color=tokens   # the token values from this branch, dark look
 ```
 
-At its prompt: `help`, `# hello @scout`, `@t7 fix`, `log @t7`, `ps`, `color off|state|names|accents|all|rich|tokens|tokens-light`,
+At its prompt: `help`, `# hello @scout`, `@t7 fix`, `log @t7`, `ps`, `color off|state|names|accents|all|rich|tokens|tokens-light|family|family-light`,
 PgUp for look-back, Ctrl+D to leave. `drive.mjs` and `tokens-check.mjs` run it inside a private tmux server and save
 what the screen shows.
 
 ## Completion, added 2026-12-16
 
 Tab fills what is sure, and a second Tab shows the list. A faint guess comes from your own earlier lines, and Right
-takes it. Enter runs only what is in the line. Two switches let a person compare. Each is a flag and also a typed
+takes it. Enter runs only what is in the line. Three switches let a person compare. Each is a flag and also a typed
 word at the prompt:
 
 - `list below|over|row|inline`: where the open list sits. `below` is the start: the waiting questions stay above
   the prompt and the list sits under it, as bash, zsh and fish do. `over` puts the list in place of the questions,
   `row` adds one row above the prompt, and `inline` puts it on the prompt line. Ctrl+T steps through them.
 - `open tab|at|all`: the list opens only on Tab, by itself after `@`, or by itself at any word.
+- `guess room|own|off`: where the faint guess comes from. `room` is the start: the person's own lines first, then the
+  lines other people ran in the room, newest first, and a guess from the room says whose line it was. `own` uses only
+  the person's lines, and `off` shows none. A guess leaves off a new name that is taken by now, so it ends at `as`
+  (a lean, not ruled).
 
 A capital is not a switch. Tab forgives it and writes the real name, and Enter is exact: `@Scout` is refused with one
 guess.
 
 ```sh
 node fabrika/prototype/fabsh-try/fabsh-try.mjs --list=row --open=at
-node fabrika/prototype/fabsh-try/complete-check.mjs       # 24 cases in a private tmux server; name cases to run a few
+node fabrika/prototype/fabsh-try/complete-check.mjs       # 34 cases in a private tmux server; name cases to run a few
 ```
 
 `land` is refused at Enter here. It is in the table so that its flags can be completed. Ruled by the owner on
 2026-12-16: where the list sits and how it opens are each a real setting, with no pick between their values yet, and
-a capital is never a setting. The start values here (below, Tab) are nobody's decision.
+a capital is never a setting. The faint guess draws on the room's lines, not only the
+person's own. The start values here (below, Tab) are nobody's decision.
+
+The colors: `family` is the start. A person holds a hue, and what they started wears a shade of it (decision 0151).
+The four families and their shades are the theme lab's measured picks for the dark look. `rich` is the terminal
+theme's own colors, as before.
 
 ## What it showed
 

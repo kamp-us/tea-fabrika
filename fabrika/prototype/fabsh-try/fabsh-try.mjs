@@ -12,19 +12,20 @@
 //   list    where the open list sits: below the prompt (as bash, zsh, fish), over (in place of the questions),
 //           row (one more row above the prompt), inline (on the prompt line). ctrl+t steps through them.
 //   open    tab: only when asked. at: by itself after "@". all: by itself at any word.
+//   guess   room: the faint guess draws on the room's lines, your own first (ruled 2026-12-16). own: only yours. off: none.
 // A capital is not a switch (ruled 2026-12-16): Tab forgives it and writes the real name. Enter is exact, so @Scout is
 // refused with one guess.
-// Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light]
-//        [--list=below|over|row|inline] [--open=tab|at|all]
+// Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light|family|family-light]
+//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
 let mode = args.includes("lines") ? "lines" : "live";
 const FAST = args.includes("--fast"), IDS = args.includes("--ids"), STOP = Number(opt("stop", 400));
-const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "tokens-light"];
-let color = process.env.NO_COLOR ? "off" : opt("color", "rich");
-const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"];
-let place = opt("list", "below"), openOn = opt("open", "tab");
+const COLORS = ["off", "state", "names", "accents", "all", "rich", "tokens", "tokens-light", "family", "family-light"];
+let color = process.env.NO_COLOR ? "off" : opt("color", "family");
+const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], GUESSES = ["room", "own", "off"];
+let place = opt("list", "below"), openOn = opt("open", "tab"), guessFrom = opt("guess", "room");
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
@@ -39,7 +40,20 @@ const TOKENS = {
   "tokens-light": { stuck: "#641723", running: "#4f3422", done: "#203c25", turn: "#395bc7",
     names: ["#107d98", "#8145b5", "#027864", "#7d5e54"], flows: ["#00749e", "#c2298a", "#0d3d38", "#6550b9", "#5c7c2f", "#953ea3"] },
 };
-const tok = () => TOKENS[color];
+// family (the default) and family-light: the color of a name comes from the person who started it. Everything else
+// (state words, "your turn") uses the values tokens and tokens-light hold. Rule ported from theme-lab: a person wears
+// shade 1 of a family; what they started takes shades 2, 3, 4 in the order it was started, then around again.
+const fam = () => color === "family" || color === "family-light";
+const tok = () => TOKENS[color] ?? (fam() ? TOKENS[color === "family" ? "tokens" : "tokens-light"] : undefined);
+const FAMILY = {
+  family: [["#ff8dcc", "#de51a8", "#fdd1ea", "#d19dff"], ["#75c7f0", "#0090ff", "#c2f3ff", "#12a594"], ["#ffa057", "#f76b15", "#ffe0c2", "#ad7f58"], ["#bde56c", "#ffe629", "#e3f7ba", "#d4ff70"]],
+  "family-light": [["#c2298a", "#651249", "#8e4ec6", "#2f265f"], ["#00749e", "#1d3e56", "#027864", "#0d74ce"], ["#815e46", "#7d5e54", "#71624b", "#815e46"], ["#5c7c2f", "#5c7c2f", "#5c7c2f", "#5c7c2f"]],
+};
+const PERSONS = ["ada", "noor"], STARTER = { forge: "ada", scout: "noor" }, SHADE = {}, GAVE = {};   // STARTER: who started what
+const rootOf = (n) => (STARTER[n] ? rootOf(STARTER[n]) : n);
+const claim = (n) => { const r = rootOf(n); SHADE[n] = ((GAVE[r] = (GAVE[r] ?? -1) + 1) % 3) + 1; };   // the next shade 2..4 of the starter's family
+Object.keys(STARTER).forEach(claim);
+const famHue = (n) => { const i = PERSONS.indexOf(rootOf(n)); return i < 0 ? 0 : rgb(FAMILY[color][i % 4][SHADE[n] ?? 0]); };
 const rgb = (h) => `38;2;${parseInt(h.slice(1, 3), 16)};${parseInt(h.slice(3, 5), 16)};${parseInt(h.slice(5, 7), 16)}`;
 const full = () => color === "rich" || !!tok();
 const has = (x) => color === x || color === "all" || full();
@@ -48,20 +62,20 @@ const w = (s) => out.write(s);
 
 const ME = "ada", ROOM = "land-7", PROMPT = `${ROOM}> `;
 const SIX = ["ps", "summon", "stop", "kill", "help", "exit"];          // fabsh's own words
-const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open"];   // programs; all but the first two are the try's own switches
+const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "guess"];   // programs; all but the first two are the try's own switches
 const WORDS = new Set([...SIX, ...PROGRAMS]);
 const NAMES = new Set(["ada", "noor", "scout", "forge"]);
 // a name is lower case: a capital at Enter is refused, with the real name as the one guess
 const noName = (nm) => `no ${nm} here` + (NAMES.has(nm.toLowerCase()) ? `. did you mean @${nm.toLowerCase()}` : "");
 // A 16 color theme has red, yellow and green for state and blue for "your turn". These four are what is left for names.
 const PEOPLE = ["ada", "noor", "scout", "forge"], PALETTE = [96, 95, 36, 35];
-const nameHue = (n) => (has("names") && PEOPLE.includes(n) ? (tok() ? rgb(tok().names[PEOPLE.indexOf(n)]) : PALETTE[PEOPLE.indexOf(n)]) : 0);
+const nameHue = (n) => (fam() ? famHue(n) : has("names") && PEOPLE.includes(n) ? (tok() ? rgb(tok().names[PEOPLE.indexOf(n)]) : PALETTE[PEOPLE.indexOf(n)]) : 0);
 // rich only: a color per flow. These six are outside a 16 color theme (the 256 color table), so a theme does not set them.
 const FLOWS = [173, 109, 139, 108, 174, 110];
 const stateOf = (t) => (/failed|stuck|stopped|killed/.test(t) ? "stuck" : /running|started/.test(t) ? "running" : /done|passed|merged|raised/.test(t) ? "done" : null);
 const stateHue = (t) => { const k = stateOf(t); return !k ? 0 : tok() ? rgb(tok()[k]) : { stuck: 31, running: 33, done: 32 }[k]; };
 const turnHue = () => (tok() ? rgb(tok().turn) : 34);
-const flowHue = (who) => { const i = Number(who.slice(1)) - 1; return tok() ? rgb(tok().flows[i % 6]) : `38;5;${FLOWS[i % FLOWS.length]}`; };
+const flowHue = (who) => { if (fam()) return famHue(who); const i = Number(who.slice(1)) - 1; return tok() ? rgb(tok().flows[i % 6]) : `38;5;${FLOWS[i % FLOWS.length]}`; };
 const mins = (t) => (typeof t === "string" ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : t);
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 // loud: hum (a flow's step, folds), note (told to you alone), say, ask (fill is the line that answers it)
@@ -104,6 +118,8 @@ let comp = null;              // a completion in progress: { orig: the line befo
 let under = 0, quiet = false; // rows drawn under the prompt; quiet: Escape closed a list that opened by itself, until the next word
 const hist = SCRIPT.filter((e) => e.who === ME && e.sign === ">").map((e) => e.text);   // your earlier lines, for the faint guess
 
+// a flow's starter is whoever typed the "land ... as tN" line; it is known when that row is said
+function landed_by(ev) { const f = ev.sign === ">" && ev.text.match(/^land .* as (t\d+)$/)?.[1]; if (f && !STARTER[f]) { STARTER[f] = ev.who; claim(f); } }
 function next() {
   if (pending.length) { const e = pending.shift(); e.m = clock += 2; return e; }
   if (n < SCRIPT.length) return SCRIPT[n++];
@@ -149,7 +165,7 @@ function fmt(ev, tail = "", pad = 0, o = {}) {
 // The table: what each program declares. A word after a flag or "as" takes a hint (free text) or a kind of name.
 const AGENTS = ["scout", "forge"], isFlow = (nm) => /^t\d+$/.test(nm);
 const TAKES = { __proto__: null, "--ticket": "a ticket number", as: "a new name", "--builder": "agent", "--reviewer": "agent" };
-const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS };
+const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS, guess: GUESSES };
 const names = (kind, skip) => [...NAMES].filter((nm) => nm !== skip && (kind === "agent" ? AGENTS.includes(nm) : kind === "flow" ? isFlow(nm) : true)).map((nm) => "@" + nm);
 function candidates(line) { // { start: where the word under the cursor begins, list: what fits there, hint: for when nothing does }
   const chat = line[0] === "#", start = chat ? (line.match(/@\S*$/)?.index ?? line.length) : line.search(/\S*$/);
@@ -169,7 +185,17 @@ function candidates(line) { // { start: where the word under the cursor begins, 
 }
 const listText = (c, gap = "  ") => (c.list.length ? `${c.list.join(gap)}${gap}(${c.list.length})` : c.hint || "nothing to complete");
 const listRow = (c) => (c.list.length ? mentions(cut(listText(c), cols - 1)) : dim(cut(listText(c), cols - 1)));
-const guess = () => (mode === "live" && input && !comp?.open ? hist.findLast((h) => h.length > input.length && h.startsWith(input))?.slice(input.length) ?? "" : "");
+// The faint guess: your own lines first, then the room's, newest first. A new name that is taken by now is left off,
+// so such a guess ends at "as " (a lean, not ruled).
+const fresh = (t) => t.replace(/ as (\S+)$/, (m, nm) => (NAMES.has(nm) ? " as " : m));
+function guessOf() { // { rest: what would be added, who: whose line it was, "" when it is your own }
+  if (mode !== "live" || !input || comp?.open || guessFrom === "off") return null;
+  const fits = (t) => t.length > input.length && t.startsWith(input), own = hist.map(fresh).findLast(fits);
+  if (own) return { rest: own.slice(input.length), who: "" };
+  const ev = guessFrom === "room" && tape.findLast((e) => e.sign === ">" && e.who !== ME && fits(fresh(e.text)));
+  return ev ? { rest: fresh(ev.text).slice(input.length), who: ev.who } : null;
+}
+const guess = () => guessOf()?.rest ?? "";
 function tab() {
   if (!input) { if (waits.length) input = waits[0].fill; return; }   // an empty line: answer the first question
   const c = candidates(input), cnt = c.list.length, typed = input.slice(c.start);
@@ -192,8 +218,11 @@ function promptRow() {
   const bad = input[0] !== "#" && !comp?.open && input.match(/@(\S+)/), left = room - [...shown].length;
   const note = bad && !NAMES.has(bad[1]) && left > 12 ? cut(`  no ${bad[1]} here`, left) : "";
   const c = comp?.open && place === "inline" && mode === "live" && candidates(input);   // list inline: on this row, after the cursor
-  const tail = c ? (left > 1 ? cut("  " + listText(c, " "), left) : "") : note || (left > 1 ? cut(guess(), left) : "");   // else the note, else the faint guess
-  const paint = c && c.list.length ? mentions(tail) : dim(tail);
+  const g = !c && !note && left > 1 ? guessOf() : null, rest = g ? cut(g.rest, left) : "";   // else the note, else the faint guess
+  const by = g?.who && left - [...rest].length >= g.who.length + 3 ? "   " + g.who : "";   // a guess from the room says whose line it was
+  const tail = c ? (left > 1 ? cut("  " + listText(c, " "), left) : "") : note || rest + by;
+  const whose = by && color !== "off" && nameHue(g.who) ? `   \x1b[2;${nameHue(g.who)}m${g.who}\x1b[0m` : dim(by);
+  const paint = c && c.list.length ? mentions(tail) : by ? dim(rest) + whose : dim(tail);
   return (refused ? hue(stateHue("stuck"), PROMPT) : dim(PROMPT)) + syn(shown) + (tail ? paint + `\x1b[${[...tail].length}D` : "");   // the cursor stays after what is typed
 }
 function waitRow(x, more = "", first = true) {
@@ -320,7 +349,7 @@ function submit() {
     tell("six words: ps summon stop kill help exit.  # says to the room.  @name sends an input", "say");
     tell("programs in this try: log @t7, and its own switches: live, lines, look (or PgUp)", "say");
     tell(`color: ${COLORS.join(" | ")}   (now: ${color})`, "say");
-    tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})`, "say");
+    tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})   guess: ${GUESSES.join(" | ")}   (now: ${guessFrom})`, "say");
   } else if (word === "ps") {
     for (const f of [...NAMES].filter((x) => /^t\d+$/.test(x))) tell(`@${f.padEnd(4)} ${tape.findLast((e) => e.who === f).text}`);
   } else if (word === "stop" || word === "kill") {
@@ -335,10 +364,10 @@ function submit() {
   } else if (word === "color") {
     if (COLORS.includes(arg)) { color = arg; tell(`try: color ${arg}. printed rows stay as they are. new rows and look back use it`); }
     else refuse(`color takes one of: ${COLORS.join(" ")}`);
-  } else if (word === "list" || word === "open") {
-    const set = word === "list" ? PLACES : OPENS;
+  } else if (word === "list" || word === "open" || word === "guess") {
+    const set = { list: PLACES, open: OPENS, guess: GUESSES }[word];
     if (!set.includes(arg)) refuse(`${word} takes one of: ${set.join(" ")}`);
-    else { if (word === "list") place = arg; else openOn = arg; tell(`try: ${word} ${arg}`); }
+    else { if (word === "list") place = arg; else if (word === "open") openOn = arg; else guessFrom = arg; tell(`try: ${word} ${arg}`); }
   } else if (word === "look") openLook();
   else if (word === "summon" || word === "land") refuse(`this try has no ${word}`);
   else refuse(`no program ${word} here`);
@@ -369,4 +398,4 @@ inp.setRawMode(true); inp.setEncoding("utf8");
 inp.on("data", (d) => { for (const k of d.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1b|[\s\S]/gu) ?? []) key(k); });
 out.on("resize", () => { cols = out.columns; rows = out.rows; last = null; if (look) drawLook(); else { w("\r\x1b[J"); drawLive(); } });
 say(E(clock, "to you", "·", "fabsh-try, a throwaway. type help. PgUp looks back. ctrl+d leaves", "note"));
-(function tick() { if (n < STOP || pending.length) say(next()); setTimeout(tick, FAST ? 120 : n < SCRIPT.length ? 900 : 2600); })();
+(function tick() { if (n < STOP || pending.length) { const e = next(); landed_by(e); say(e); } setTimeout(tick, FAST ? 120 : n < SCRIPT.length ? 900 : 2600); })();
