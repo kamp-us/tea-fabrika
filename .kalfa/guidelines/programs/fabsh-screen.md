@@ -57,8 +57,9 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 - **Elm or OTP:** the view is a pure function of the model, as in Elm. We leave Elm at the font: the person's terminal
   picks it, not the program.
 - **WCAG:** 1.4.4 Resize Text and 1.4.12 Text Spacing rest on the person's own font and size. 1.4.10 Reflow: a
-  terminal wraps a long row again when a pane gets narrower. A VoiceOver run in Apple's Terminal read the try's rows
-  as text. Needs a run in fabrika's own pane, which is drawn another way.
+  terminal wraps a long row again when a pane gets narrower. One VoiceOver run in Apple's Terminal, a stock terminal
+  and not fabrika's own pane, read the try's rows as text. Every "VoiceOver run" on this page is that one run. Needs a
+  run in fabrika's own pane, which is drawn another way.
 
 ## S2: plain lines are the floor, and only the newest row may change
 
@@ -381,8 +382,12 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 ## What this page cannot tell us
 
 - One VoiceOver run, in Apple's Terminal at 80 by 24 with VoiceOver's start settings, on an older commit of the try.
-  It cannot say how fabrika's own pane reads, what was spoken between two samples, how any other setting or a braille
-  display behaves, or whether any WCAG criterion passes.
+  It shows what a stock terminal does with these rows, and nothing more. It cannot say how fabrika's own pane reads,
+  what was spoken between two samples, how any other setting or a braille display behaves, or whether any WCAG
+  criterion passes.
+- What a screen reader says in fabrika's own pane is not designed, and no principle on this page picks it. The owner
+  ruled that work out of the first run on 2026-12-16
+  ([the screen ticket, point 8n](https://github.com/kamp-us/tea-fabrika/issues/3570#issuecomment-7762434459)).
 - Every row here comes from a terminal try with a scripted run and made-up people. Nobody has worked in a real room.
 - The owner's yes to the look covers the dark look only. Nobody has seen these colors in the app's own pane, and no
   color-blind check was run. The light look has room for two people's hues, not four.
