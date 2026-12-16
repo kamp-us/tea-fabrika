@@ -69,9 +69,12 @@ function openTerminal(args) {
   chmodSync(file, 0o755);
   execFileSync("/usr/bin/open", ["-a", "Terminal", file]);
 }
-const kb = { application: "Terminal" };
-const press = (key, capture = true) => voiceOver.press(key, { ...kb, capture });
-const type = (text) => voiceOver.type(text, { ...kb, capture: text.length <= 2 ? true : "initial" });
+// Not Guidepup's `application` option: it activates the app through AppleScript, and that makes macOS ask
+// "may this control Terminal?", a dialog nobody can answer on a runner. `open -a` brings Terminal to the front
+// without it, then the keys go to the front app.
+const focusTerminal = () => execFileSync("/usr/bin/open", ["-a", "Terminal"]);
+const press = (key, capture = true) => (focusTerminal(), voiceOver.press(key, { capture }));
+const type = (text) => (focusTerminal(), voiceOver.type(text, { capture: text.length <= 2 ? true : "initial" }));
 async function closeTerminal() {
   try {
     await press("Control+d", false); // the prototype leaves on ctrl+d
