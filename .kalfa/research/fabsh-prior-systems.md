@@ -132,6 +132,13 @@ demlik's decisions 0026 and 0029 (https://github.com/kamp-us/demlik) **(checked 
 
 ## What this says about the open calls
 
+**A Durable Object for each process.** The older cloud design chose one object for each program's process, with a
+separate project object. The later `fabrika/` runner looked up a process object by project and registered name, so
+successive process ids under that name shared an object. That history leaves the new mapping by id and child
+behavior after a root program crash untested.
+[Cloud design](https://github.com/kamp-us/tea-fabrika/blob/8b997623af4d6f52f15872c474bb0fcb78b7c3d1/docs/direction/the-cloud-is-one-more-host.md#L331-L376),
+[fabrika/ runtime](https://github.com/kamp-us/tea-fabrika/blob/56bd7d9c3a686222f1a60a46da7c4c5e5234c69d/fabrika/packages/libfabrika/src/cloudflare/runtime.ts#L408-L415)
+
 **The kernel, and the standard library in `/bin`.** System services as ordinary programs that the kernel happens to start is the oldest habit here: microverse did it in 2018, and in Tuval even the scheduler and the shell were programs. The kernel never grew by taking in features. The test this gives: a thing that could be a program others reach by messages goes in `/bin`. fabsh already applies it once, since wiring sat in the Tuval kernel and is the `flow` program here. The caution from microverse is that the list of what starts must not be fixed inside the kernel.
 
 **Loading code, and an adapter per environment.** This is the best-covered question, with three shapes. microverse's adapter answers one question, how to reach another node. The browser service list answers many questions with one small service each, and it reuses an interface that already has implementations instead of inventing one. The remote-machine service puts processes and files behind one interface with a test double. Two cautions come with it. The adapter is message-based (see the mistakes table). And the contract between programs moved toward plain data even in the most Effect-heavy build (0445), so expect the pack contract to stay free of any one runtime's types.

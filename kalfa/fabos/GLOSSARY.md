@@ -15,7 +15,7 @@ The top of the tree, written `/`. It is the project: another project is another 
 _Avoid_: `/project/<name>`, workspace, server; the root program
 
 **Root program**:
-The process at the top that owns and restarts every process no flow owns. It is a plain program, not a flow.
+The plain program at the top. It owns the processes no flow owns and chooses their restart policies.
 _Avoid_: the root (the top of the tree), init, supervisor (Program's word for one supervised program), top flow
 
 **Path**:
