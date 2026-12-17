@@ -12,7 +12,7 @@ export default defineConfig({
     ...base.test,
     forceRerunTriggers: [
       ...(base.test?.forceRerunTriggers ?? []),
-      ...["*.sh", "*.mjs", "*.json"].map((glob) => join(import.meta.dirname, glob)),
+      ...["*.sh", "*.json"].map((glob) => join(import.meta.dirname, glob)),
     ],
   },
 });

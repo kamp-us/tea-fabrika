@@ -222,7 +222,7 @@ jobs:
           pnpm exec turbo run typecheck --force
 
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
-  # Their own config files are .github/actionlint.yaml and .github/zizmor.yml. Any finding fails the job.
+  # zizmor has its own config file, .github/zizmor.yml; actionlint has none. Any finding fails the job.
   workflows:
     runs-on: ubuntu-latest
     steps:

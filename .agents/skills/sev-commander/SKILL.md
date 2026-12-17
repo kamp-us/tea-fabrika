@@ -18,7 +18,7 @@ Read a lane's state from its pull request and its last message to you.
 
 ## The two levels
 
-- **sev1** is on while a GitHub issue labeled `ci-scheduled` is open (main's full run opens it on red and closes it on green). Work goes on. Ticket each cause the same day and give it a lane. One red leg can hide a second cause, so read past the first. A fix is proven by main's next full run, not by its own green run.
+- **sev1** is on while main's newest full run is red. Read it with `gh run list --workflow scheduled.yaml --branch main --limit 5 --json databaseId,conclusion,url,headSha`: skip a `cancelled` run with no jobs (a newer push replaced it while it waited); a `failure`, or any other `cancelled`, is red. Its annotations name each failing test. Work goes on. Ticket each cause the same day and give it a lane. One red leg can hide a second cause, so read past the first. A fix is proven by main's next full run, not by its own green run.
 - **sev0** is the owner's call alone: nothing can land, or every run makes it worse. When you think one fits, tell him in one line why. Do not argue the level while it is on.
 
 Below a sev1 there is no level: a slow or odd run is a ticket, and a flaky test is fixed the day it is seen.
@@ -37,7 +37,7 @@ Order the fixes: the one the others wait on goes first. Two fixes that touch the
 ## Judgment
 
 - **A fix makes CI land again, faster, cheaper or green.** A feature almost done is not one.
-- **A full run's word is its verdict:** red ends `failure`; `cancelled` means something stopped it, so read its report job first.
+- **A full run's word is its verdict:** red ends `failure`; `cancelled` means something stopped it (a job past its time limit, or a person), so read which job stopped first.
 - **A narrowed proof bar is yours to sign** when it keeps every law and tickets the dropped cause. A loosened or removed law goes to the owner.
 - **Ask the owner for a manual step only when it is truly needed.** First check that the step must happen and that no cheaper path exists.
 - **Each pull request in a chain gets its own plan.** One shared design doc does not stand in for them.

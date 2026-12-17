@@ -4,14 +4,12 @@ name: scheduled
 # plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
 # tests included, at full depth. Every push to main starts it, and a daily catch-up. GitHub's concurrency group holds
 # one run per ref and at most one waiting, so landings close together test the newest head once the running one ends.
-# A red run opens one GitHub issue labeled `ci-scheduled`, or comments on the open one, and a green run closes it
-# (scheduled.mjs).
+# A red run is the record: its page and its annotations name the failing tests.
 #
 #   what           legs   how
 #   tests          3      `test` (every package's plain tests), `integration`, `visual`; turbo runs
 #                         each package's own script
 #   dead-exports   1      `lint:dead` and its ledger
-#   report         1      after the others, on any result; fails unless the run is green
 on:
   # Every push to main.
   push:
@@ -20,7 +18,7 @@ on:
   # on the hour. The push does the real work.
   schedule:
     - cron: "17 3 * * *"
-  # By hand, on main or on a branch: the full run of that ref. Only main's run writes the issue.
+  # By hand, on main or on a branch: the full run of that ref.
   workflow_dispatch:
 
 # One run per ref at a time; a running one is never cut short; a newer run replaces the one waiting (GitHub's default
@@ -29,12 +27,12 @@ concurrency:
   group: scheduled-${{ github.ref }}
   cancel-in-progress: false
 
-# `contents: read` is the checkout's. The report job alone takes `actions: read` and `issues: write`, in its own map.
+# `contents: read` is the checkout's.
 permissions:
   contents: read
 
-# The test step's limit, written once: the step and the report read it (scheduled.mjs's LIMIT tells a time-out from a
-# red test by it). A job's limit cannot read `env`, so the tests job's own backstop is a plain number. This run puts
+# The test step's limit, written once: the turbo steps read it. A job's limit cannot read `env`, so the tests job's
+# own backstop is a plain number. This run puts
 # every integration test on one runner, 28 to 40 minutes, and an uncached `test` leg took up to 78 minutes, in the seven
 # full runs before the limit fell to 30 (run 48006336589 and earlier; issue 3562).
 env:
@@ -44,8 +42,8 @@ jobs:
   # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests,
   # `integration` every package's `test:integration`, `visual` every package's `test:visual` after chromium. Turbo runs
   # each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
-  # not installed here, as in check.yaml. Each package writes its own Vitest report, which the report job reads to name
-  # the failing tests.
+  # not installed here, as in check.yaml. A failing test prints Vitest's GitHub annotation, which names it on the run's
+  # page (the shared Vitest base keeps Vitest's own reporters).
   tests:
     runs-on: ubuntu-latest
     # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
@@ -93,22 +91,12 @@ jobs:
           VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && '2' || '' }}
         run: |-
           pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
-      # Each package's Vitest report, for the report job to name each failing test. After a red step too.
-      - name: results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: results-${{ matrix.shard }}
-          path: "**/.turbo/test-report.json"
-          if-no-files-found: ignore
-          retention-days: 7
 
   # The dead exports check, after merge rather than in the merge queue: whether an export is used is a whole-repo
   # question, so any code change reruns it whole (1 to 2 minutes), and a dead export breaks nothing. Turbo's cache
   # (`//#lint:dead`) replays it on a head with no code change. Then the ledger: `lint:dead` prunes its entries whose
   # finding is gone, and the step fails when a pruned ledger was not committed, so it only shrinks. A red step makes
-  # the run red and the report opens or comments on the `ci-scheduled` issue. kamp-us/demlik#1058 asks code-graph to
-  # redo only changed files.
+  # the run red. kamp-us/demlik#1058 asks code-graph to redo only changed files.
   dead-exports:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -128,49 +116,3 @@ jobs:
         run: pnpm exec turbo run lint:dead --filter=//
       - name: dead exports ledger committed
         run: git diff --exit-code -- unreachable-ledger.json
-
-  # The verdict. On main: red opens one `ci-scheduled` issue naming the commits since the last
-  # green full run, the legs that made it red and the failing tests, or comments on the open
-  # one; a leg that ran into its time limit is red, named as a time-out; green closes it; a run
-  # stopped by hand does nothing. On a branch it writes nothing. On both it fails unless the run is
-  # green (scheduled.mjs), so a red run with no failed job, such as a leg that ended odd, still ends
-  # `failure`; its failure cannot turn a run GitHub ends `cancelled` into one (probe run
-  # 43778355238). `always()`, so it runs after a red leg, as ci-required does in check.yaml. The
-  # one job with `issues: write`, and `actions: read` to read the run's jobs and steps and find
-  # the last green run: `needs` folds a matrix's legs into one result. No install: the runner's own
-  # Node runs scheduled.mjs.
-  report:
-    concurrency:
-      group: scheduled-control
-      queue: max
-      cancel-in-progress: false
-    needs: [tests, dead-exports]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/ci
-          persist-credentials: false
-      # A run that broke before any leg wrote a report has none to fetch; the report says so.
-      - name: results
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
-        with:
-          pattern: results-*
-          path: ${{ runner.temp }}/results
-      # Each test job's test step limit, the workflow's TURBO_RUN_TIMEOUT_MINUTES as that step reads it. A
-      # step that ran into it ends `failure` like a red test, and a job that ran into its backstop
-      # ends `cancelled` like a leg stopped after another leg failed, so only the run time against
-      # this limit tells a time-out apart (scheduled.mjs's `ending`).
-      - name: report
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          RESULTS: ${{ runner.temp }}/results
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/ci/scheduled.mjs
