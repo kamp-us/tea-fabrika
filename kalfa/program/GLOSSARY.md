@@ -278,10 +278,14 @@ reads it.
 _Avoid_: Pending restart, backoff
 
 **Send**:
-Handing one message to the process started under a process name. It arrives after every earlier
-message from the same sender. A name with no live process keeps it only while a restart is owed;
-any other fails with no process. OTP's `send`.
+Handing one **message** to the process under a **process name**, in order from the same sender, as in OTP's `send`.
+A fresh send to a name with no live process fails with **no process** unless a restart is owed.
 _Avoid_: Tell (Agents' today's name), post, cast, mail; `ProgramMail`, letter (fabrika/'s today's names)
+
+**Receipt**:
+Confirmation that the inbox kept a **send**. In the design, an authenticated retry of that same send gets the
+original receipt even after the target ends.
+_Avoid_: Delivery confirmation, reply, refusal
 
 **Call**:
 A send that waits for the answer, up to a time limit. A step never blocks, so the answer, matched by its reply link,
@@ -289,7 +293,7 @@ comes back as a later message. OTP's `call`. Designed, not built yet.
 _Avoid_: Ask (Agents' today's name), request, RPC
 
 **No process** (`NoProcess`):
-What a send fails with when its name has no live process and no restart is owed: the name never
+What a fresh send fails with when its name has no live process and no restart is owed: the name never
 started, has not started yet, ended, or ran out of restarts.
 _Avoid_: Not found, dead letter, `noproc` (a monitor's exit reason)
 
