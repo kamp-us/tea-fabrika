@@ -123,11 +123,16 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Ledger supplies, the rest are its customers.** Tracker, Pipeline and Program write facts to it
   and read them back.
 - **Pipeline and Tracker are partners.** A pipeline asks a question; the tracker shows it to a person.
-- **A question in chat and in the tracker's window is one question.** Conversation only carries it. The first pick
-  from either place settles it, and only a clear pick counts: other chat text is talk.
-- **Ticket vs issue:** an issue is Code hosting's; `@kalfa/tracker/github` is the provider that turns a host's issue
-  into a ticket, and GitHub's assignees, sub-issues and dependencies into Tracker's assignee, children and blocked by.
-  More than one assignee is refused.
+- **One question can appear in several places.** A flow asks with [`-> ?`](../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md).
+  When Tracker shows it on a GitHub issue, a person can answer the same question there or in fabsh. The answer is an
+  input to the flow. Conversation carries questions and answers between Tracker and chat. When a question has picks,
+  the first valid pick settles it everywhere, whether made in chat, in Tracker's window, on the issue or in fabsh.
+  Other chat text is talk.
+- **Ticket vs issue.** Tracker keeps each ticket's history on the
+  [project's Ledger](../decisions/0031-tickets-live-on-our-ledger.md). Only Ledger members can file or edit a ticket.
+  From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
+  It maps GitHub's assignees, sub-issues and dependencies to Tracker's assignee, children and blocked by. It refuses
+  multiple assignees.
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
@@ -135,7 +140,8 @@ words are ours. The client names no operation: each entry point declares the Git
   (Source control) is a full name such as `refs/heads/main`.
 - **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
   settings, and Fabrika is the one app.
-- **Assign vs take:** a person or agent is assigned a ticket (Tracker); hands take a task (Dispatch).
+- **Assign vs take.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
+  Each flow decides which other flows may work on the ticket at the same time.
 - **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
 - **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
 - **Evidence vs proof:** evidence (Tracker) shows a criterion is met; a proof (Permissions, Identity) is signed and
@@ -292,10 +298,11 @@ words are ours. The client names no operation: each entry point declares the Git
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
   hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
   (file, line, commit).
-- **Comment vs reply:** a comment is Code hosting's: text posted on a change request or an issue, one write with no
-  marker, which the app records. A reply is Conversation's: a message we post into a room or a thread, recorded on the
-  Ledger before it is sent and known again by its reply id. How a reply reaches GitHub is
-  https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
+- **Comment vs reply.** Code hosting calls text posted on an issue or a change request a comment. It is one write
+  with no marker, which the app records. In [the first run](https://github.com/kamp-us/tea-fabrika/issues/3468#issuecomment-7472010024),
+  Tracker takes over issue comments. A reply is a message Conversation posts into a room or a thread. Conversation
+  records it on the Ledger before sending it and knows it again by its reply id.
+  How a reply reaches GitHub is https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
 - **Speaker vs sender:** a sender (Identity) is the client or summoned agent the gateway or the brain stamped; a speaker (Conversation) is the human
   or agent Identity knows behind a chat app's account (Conversation's word for the name a chat app knows someone by). An unknown speaker may ask for nothing, which Permissions
   enforces.
@@ -417,7 +424,4 @@ Borders that are still fuzzy, one line each.
   things. Fine until joining a room gets a typed spelling.
 - **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (fabOS) is one name in a room. Whether
   the tree keeps the word is not settled.
-- **Question vs question:** a question (Tracker) is what the machine puts to a person on a ticket, with picks and a
-  rec; a question (fabsh) is what a flow puts to a person, written `-> ?` and answered with a typed input (0139). One
-  idea: the machine asks and a person answers. Whether a flow's question is shown as a Tracker question, with picks and
-  a rec, is not settled.
+- **Picks and a rec.** Tracker's questions have both. Which of a flow's questions need them is still open.
