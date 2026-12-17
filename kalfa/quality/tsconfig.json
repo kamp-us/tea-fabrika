@@ -3,5 +3,10 @@
   "compilerOptions": {
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "vitest.config.ts", "vitest.integration.config.ts"]
+  "include": [
+    "src",
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    "vitest.mutation.config.ts"
+  ]
 }

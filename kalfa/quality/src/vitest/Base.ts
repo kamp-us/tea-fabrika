@@ -4,9 +4,12 @@
  * seed for both property engines), one time limit for every test and every hook, only the test files a change reaches
  * inside a turbo run below full depth, and the integration split: the
  * default config never collects a `*.integration.test.*` file, and `integration(config)` is the config that collects
- * only those. Importing it runs nothing.
+ * only those. `mutation(config)` is the config a mutation run uses: the package's own, less its integration and visual
+ * laws. Importing it runs nothing.
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { configDefaults, defineConfig, type ViteUserConfig } from "vitest/config";
 
@@ -17,6 +20,9 @@ import { depth } from "./Depth.ts";
  * so it runs in CI's scheduled integration leg and never in a plain run.
  */
 const INTEGRATION_GLOB = "**/*.integration.test.?(c|m)[jt]s?(x)";
+
+/** A visual law's file name: it opens a real window or browser, so it runs only through a package's `test:visual`. */
+const VISUAL_GLOB = "**/*.visual.test.?(c|m)[jt]s?(x)";
 
 /**
  * The commit a run compares against, so it runs only the test files whose imports reach a file changed since then, or
@@ -94,3 +100,31 @@ export const integration = (config: ViteUserConfig): ViteUserConfig => ({
     exclude: (config.test?.exclude ?? []).filter((glob) => glob !== INTEGRATION_GLOB),
   },
 });
+
+/**
+ * A package's mutation config, from its default config: the same settings with its integration and visual laws left
+ * out, even where the package's own config keeps an integration law in its plain run. mutator runs each package's
+ * tests with it (`--config`).
+ *
+ * @category config
+ */
+export const mutation = (config: ViteUserConfig): ViteUserConfig => ({
+  ...config,
+  test: {
+    ...config.test,
+    exclude: [...(config.test?.exclude ?? configDefaults.exclude), INTEGRATION_GLOB, VISUAL_GLOB],
+  },
+});
+
+/**
+ * The config `folder/vitest.config.ts` exports, or an empty config when the folder has none. The mutation config reads
+ * the package's own config with it, from the folder mutator runs in.
+ *
+ * @category config
+ */
+export const packageConfig = async (folder: string): Promise<ViteUserConfig> => {
+  const file = join(folder, "vitest.config.ts");
+  if (!existsSync(file)) return {};
+  const module: { readonly default: ViteUserConfig } = await import(pathToFileURL(file).href);
+  return module.default;
+};
