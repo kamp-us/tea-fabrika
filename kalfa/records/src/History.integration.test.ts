@@ -27,7 +27,7 @@ const git = (folder: string, ...args: ReadonlyArray<string>) =>
   });
 
 it.live(
-  "L12 scenario: on real git, a renamed file's old path and a deleted path with a space and a non-ASCII letter are deletions read back exactly, `search 1807` lists the old path, and a folder in no repo has no top",
+  "L12 scenario: on real git, a renamed file's old path and a deleted path with a space and a non-ASCII letter are deletions read back exactly, `search 0063` lists the old path, and a folder in no repo has no top",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
