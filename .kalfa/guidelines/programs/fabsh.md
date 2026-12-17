@@ -2,7 +2,7 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Proposed 2026-12-16.** Written again from the decisions and ticket answers of 2026-12-10 to 2026-12-16. It replaces
+**Approved 2026-12-16.** Written again from the decisions and ticket answers of 2026-12-10 to 2026-12-16. It replaces
 the page approved on 2026-12-06.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
