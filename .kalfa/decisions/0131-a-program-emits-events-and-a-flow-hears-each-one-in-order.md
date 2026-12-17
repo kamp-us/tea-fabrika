@@ -30,9 +30,10 @@ followed at once by a new check is not lost.
   writes `-> ?`, waits for a person (0139, which replaced the line that every such event waits).
 - Outputs are what shipped `Program.outputs` already is: one value computed from states, written after each handled
   message, optional. `build` shows files touched and money spent that way.
-- Agreed in direction: the declaration gets an `events` slot, written in Effect's `Entity` shape. `Program.make(name, {
-  args, inputs, events })` declares and the handlers come separately, so a checker reads declarations with no handlers
-  present. This rewrites a shipped API. A throwaway prototype of it type-checks and has never run.
+- The declaration gets an `events` slot. `Program.make(name, { args, inputs, events, outputs })` declares, each slot a
+  map from a name to a plain Schema (0156, which replaced the `Entity` shape first agreed here), and the handlers come
+  separately, so a checker reads declarations with no handlers present. This rewrites a shipped API. A throwaway
+  prototype of the first shape type-checks and has never run.
 - 0121's line on what an edge joins now points here.
 - How a flow hears each event once, in order, is not built.
 
