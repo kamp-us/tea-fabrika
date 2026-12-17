@@ -19,8 +19,13 @@ decide accepted
 notify accepted
 Remaining provides only count and ticket @closer: remaining -> done! cannot supply decision
 Remove the remaining line entirely @closer: remaining has no line
-A notification that accepts only a close [@t7: done -> @notice.send] decision is a tracker.closed, and decision is a tracker.decision
-Change one ending, reuse the same close and close-only caller accepted
+
+Which callers can handle every successful output?
+tracker.decision -> tracker.decision accepted
+tracker.decision -> tracker.closed rejected
+tracker.closed -> tracker.decision accepted
+tracker.closed -> tracker.closed accepted
+tracker.closed -> tracker.remaining rejected
 
 Real Program.outputs and simulated event delivery
 land remaining outputs {"_tag":"running"} -> {"_tag":"done"}
@@ -48,10 +53,14 @@ decide remaining outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag"
 With just the remaining ending changed
 decide remaining outputs {"_tag":"running"} -> {"_tag":"stopped","why":"closer: remaining"}
   stopped -> [] repeat []
+The same close-only run with a receiver that accepts both cases
+  stopped -> [] repeat []
 decide closed outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
   done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
 With just the remaining ending changed
 decide closed outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
+  done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
+The same close-only run with a receiver that accepts both cases
   done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
 
 The same two decisions with just the end of land in its own flow

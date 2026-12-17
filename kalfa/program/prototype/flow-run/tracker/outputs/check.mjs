@@ -132,16 +132,21 @@ report(
   compile("decide", load("decide").replace(/^@closer: remaining.*$/m, ""), alternate),
 );
 const onlyClosed = { ...alternate.notify, inputs: { send: { decision: closedCase } } };
-report(
-  "A notification that accepts only a close",
-  compile("notify", load("notify"), { ...alternate, decide: decide.visible, notify: onlyClosed }, {}),
-);
-
 const exact = compile("decide", load("decide").replace("remaining  -> done!", "remaining  -> stopped!"), alternate);
-report(
-  "Change one ending, reuse the same close and close-only caller",
-  compile("notify", load("notify"), { ...alternate, decide: exact.visible, notify: onlyClosed }, {}),
-);
+const onlyRemaining = { ...alternate.notify, inputs: { send: { decision: remainingCase } } };
+console.log("\nWhich callers can handle every successful output?");
+for (const [source, destination, accepts] of [
+  [decide, alternate.notify, true],
+  [decide, onlyClosed, false],
+  [exact, alternate.notify, true],
+  [exact, onlyClosed, true],
+  [exact, onlyRemaining, false],
+]) {
+  const caller = compile("notify", load("notify"), { ...alternate, decide: source.visible, notify: destination }, {});
+  const label = source.visible.events.done.decision.kind + " -> " + destination.inputs.send.decision.kind;
+  console.log(label, caller.diagnostics.length ? "rejected" : "accepted");
+  if (source.diagnostics.length || accepts !== (caller.diagnostics.length === 0)) throw Error(label);
+}
 
 // The old prototype carries only string and number fields. Extend the event
 // envelope locally to allow the one structured field in this alternative.
@@ -274,7 +279,11 @@ for (const message of [partial, closed]) {
   receive(notify, await simulate(decide, heard));
   console.log("With just the remaining ending changed");
   const closeOnly = compile("notify", load("notify"), { ...alternate, decide: exact.visible, notify: onlyClosed }, {});
-  receive(closeOnly, await simulate(exact, heard));
+  const result = await simulate(exact, heard);
+  receive(closeOnly, result);
+  const either = compile("notify", load("notify"), { ...alternate, decide: exact.visible }, {});
+  console.log("The same close-only run with a receiver that accepts both cases");
+  receive(either, result);
 }
 
 console.log("\nThe same two decisions with just the end of land in its own flow");

@@ -392,7 +392,9 @@ export const check = (data: FlowData, programs: Declarations, options: { readonl
       const source = target.take[field] ?? field;
       const has = eventFields[source];
       if (has === undefined) no("edge-does-not-fit", `[${edge.text}] ${target.input} needs ${field}, and ${edge.event} carries no ${source}`);
-      else if (has.kind !== wants.kind) no("edge-does-not-fit", `[${edge.text}] ${field} is a ${wants.kind}, and ${source} is a ${has.kind}`);
+      // If the receiver accepts the whole union, it accepts any one of its declared cases.
+      else if (has.kind !== wants.kind && !("parent" in has && has.parent === wants))
+        no("edge-does-not-fit", `[${edge.text}] ${field} is a ${wants.kind}, and ${source} is a ${has.kind}`);
     }
   };
 

@@ -36,6 +36,12 @@ The second and third examples try one rule. The script names the fields to keep.
 the screen its output and the caller its event. The spelling, the type check and carrying those fields on `done`
 are proposals. A script with no declaration keeps today's empty `done`. It can still emit other public events.
 
+## Check both directions
+
+The first checker compared field types for equality. It rejected a run that only produces a close when the caller
+could handle both a close and work remaining. The checker now accepts a case wherever the whole declared union
+is accepted. It still refuses the reverse and a close sent to a receiver that only takes work remaining.
+
 ## What ran and what this cannot tell us
 
 Run `node check.mjs` in this folder on the throwaway branch. [The trace](trace.txt) uses the real memory journal,
