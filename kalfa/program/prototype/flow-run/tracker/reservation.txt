@@ -1,0 +1,6 @@
+Starts [ 'k41', 'k42' ] [ 'Placed', 'RevisionConflict' ] retained k41 retry Placed translate k43
+Later start k44 original release retried Placed 2 new release, old revision RevisionConflict old acquire replayed Placed 1
+Current owner check returned WrongRun. With that check skipped, the newest revision gave Placed owner null
+Starts [ 'k42', 'k41' ] [ 'Placed', 'RevisionConflict' ] retained k42 retry Placed translate k43
+Later start k44 original release retried Placed 2 new release, old revision RevisionConflict old acquire replayed Placed 1
+Current owner check returned WrongRun. With that check skipped, the newest revision gave Placed owner null
