@@ -2,8 +2,7 @@
 summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-17.** Adds the `outputs` line and shows how another flow uses `done`. The rest follows the
-page approved on 2026-12-16.
+**Approved 2026-12-17.** Adds the `outputs` line and checks that a caller can answer a question in a script it calls.
 
 This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
 [fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
@@ -118,6 +117,10 @@ land --ticket 7 --builder @forge --reviewer @scout as t7
 Remove `outputs head` from `land.fab` and the caller fails its check. The input `check` needs `head`.
 Change the `withdrawn` arrow in `land.fab` to `done!` while keeping `outputs head` and the script itself fails its
 check. `withdrawn` carries `account` and cannot supply `head`.
+
+Now remove `inputs fix t7.fix` from the caller. The checker refuses the caller before it starts. If the reviewer
+asked for changes a third time, the person would have no way to send a fix. Changing the line to
+`inputs repair t7.fix` works. The person sends `repair` to the caller, which sends `fix` to `t7`.
 
 ## Principles
 
@@ -240,6 +243,10 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   the bang. In `@t7: done -> @after.check`, the event comes from the one `done!` in `land.fab`.
 - Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
   `@t7 fix` ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- [Each question must have a way to answer it](../../decisions/0161-a-script-must-leave-a-way-to-answer-each-question.md).
+  Before a script starts, the checker follows the inputs through every script it calls. For each `-> ?`, including
+  `then -> ?`, the outer script must accept at least one input that answers that question. Sending the same fields
+  to an unrelated step does not count. The flow checks permission and the exact open question when the answer arrives.
 - A notice is an event that no edge took. It is a plain line in the room and blocks no one ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
 - A step that is gone for good emits `ended`, with Program's exit reason. A script with no line for it takes its
   `stopped` ending and says why. A room's flow shows a notice, and a room never stops ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
@@ -283,8 +290,9 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
 - The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
   design has written a script from a cold start.
-- Still takes: an edge that sends to a gone step shows a notice, and a `-> ?` in a script with no `inputs` line is a
-  checker error.
+- The [question experiment](https://github.com/kamp-us/tea-fabrika/blob/09fa2cdf69388c12541988bea32ac488bbd1b167/kalfa/program/prototype/flow-run/tracker/choices/paths.md)
+  supplied the inputs that answer each question. How a direct `-> ?` names those inputs is still open.
+- Showing a notice when an edge sends to a gone step remains a proposal.
 - How a person joins or forks a room from a line is not designed.
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
 - Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a fresh start and reaches
