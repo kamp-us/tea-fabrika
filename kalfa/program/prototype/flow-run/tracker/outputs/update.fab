@@ -1,0 +1,13 @@
+// A caller for ticket 7. The same input reaches the close program.
+from . use resolve
+from /packs/fabrikalfa use notify
+
+inputs submit t7.submit
+
+notify as notice
+resolve --ticket 7 as t7
+
+@t7: done       -> @notice.send
+@t7: stopped    -> stopped!
+@notice: sent   -> done!
+@notice: failed -> stopped!

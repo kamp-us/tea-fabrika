@@ -1,0 +1,13 @@
+// notify.send accepts both decisions. It can announce a close or request the missing work.
+from . use decide
+from /packs/fabrikalfa use notify
+
+inputs fix t7.fix
+
+notify as notice
+decide --ticket 7 --builder @forge --reviewer @scout as t7
+
+@t7: done      -> @notice.send
+@t7: stopped   -> stopped!
+@notice: sent  -> done!
+@notice: failed -> stopped!

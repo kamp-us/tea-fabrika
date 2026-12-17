@@ -1,0 +1,13 @@
+// The caller needs a close. It waits for the publication.
+from . use finish
+from /packs/fabrikalfa use announce
+
+inputs fix t7.fix
+
+announce as news
+finish --ticket 7 --builder @forge --reviewer @scout as t7
+
+@t7: done        -> @news.publish
+@t7: stopped     -> stopped!
+@news: published -> done!
+@news: failed    -> stopped!

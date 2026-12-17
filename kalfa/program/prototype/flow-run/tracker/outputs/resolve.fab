@@ -1,0 +1,13 @@
+// The last part of land on its own. Submit the checked evidence as an input.
+from /packs/fabrikalfa use close
+
+args --ticket close.ticket
+inputs submit closer.close
+outputs decision
+
+close --ticket $ticket as closer
+
+@closer: closed    -> done!
+@closer: remaining -> done!
+@closer: changed   -> stopped!
+@closer: failed    -> stopped!

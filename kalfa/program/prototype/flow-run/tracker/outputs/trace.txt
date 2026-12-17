@@ -1,0 +1,72 @@
+land accepted
+finish accepted
+ticket7 accepted
+publish accepted
+
+Try to break the promise
+No output declaration [@t7: done -> @news.publish] publish needs closure, and done carries no closure
+Allow a partial close @closer: remaining -> done! cannot supply closure
+Accept a merge alone @merger: landed -> done! cannot supply closure
+Success after the retry cap @ci: failed -> @builder.fix { notes: why } max 3 per @reviewer: changes then -> done! cannot supply closure
+Connect flexible done to publish [@t7: done -> @news.publish] publish needs closure, and done carries no closure
+Call a commit a closure [@t7: done -> @news.publish] closure is a tracker.closure, and closure is a commit
+Delete the remaining event, check land by itself accepted
+Check its caller too [@t7: remaining -> @followup.request] t7 emits no remaining
+Companion events on each success [["closed"],["remaining"]]
+An extra audit event [["closed","logged"],["remaining"]]
+An omitted event [["closed"],[]]
+decide accepted
+notify accepted
+Remaining provides only count and ticket @closer: remaining -> done! cannot supply decision
+Remove the remaining line entirely @closer: remaining has no line
+A notification that accepts only a close [@t7: done -> @notice.send] decision is a tracker.closed, and decision is a tracker.decision
+Change one ending, reuse the same close and close-only caller accepted
+
+Real Program.outputs and simulated event delivery
+land remaining outputs {"_tag":"running"} -> {"_tag":"done"}
+  remaining -> [["request",{"ticket":"7","count":1}]] repeat []
+  done -> [] repeat []
+land closed outputs {"_tag":"running"} -> {"_tag":"done"}
+  closed -> [["publish",{"closure":"ticket/7/entry/26"}]] repeat []
+  done -> [] repeat []
+land changed outputs {"_tag":"running"} -> {"_tag":"stopped","why":"reopened during the merge"}
+  stopped -> [] repeat []
+finish remaining outputs {"_tag":"running"} -> {"_tag":"stopped","why":"closer: remaining"}
+  stopped -> [] repeat []
+finish changed outputs {"_tag":"running"} -> {"_tag":"stopped","why":"reopened during the merge"}
+  stopped -> [] repeat []
+finish closed outputs {"_tag":"running"} -> {"_tag":"done","closure":"ticket/7/entry/26"}
+Before the caller runs, the ticket is reopened, then closed again.
+Current ticket over time [{"_tag":"closed","closure":"ticket/7/entry/26"},{"_tag":"open"},{"_tag":"closed","closure":"ticket/7/entry/28"}]
+Run still shows {"_tag":"done","closure":"ticket/7/entry/26"}
+Deliver the old done event twice
+  done -> [["publish",{"closure":"ticket/7/entry/26"}]] repeat []
+
+One field with two possible values
+decide remaining outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag":"remaining","ticket":"7","count":1}}
+  done -> [["send",{"decision":{"_tag":"remaining","ticket":"7","count":1}}]] repeat []
+With just the remaining ending changed
+decide remaining outputs {"_tag":"running"} -> {"_tag":"stopped","why":"closer: remaining"}
+  stopped -> [] repeat []
+decide closed outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
+  done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
+With just the remaining ending changed
+decide closed outputs {"_tag":"running"} -> {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
+  done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
+
+The same two decisions with just the end of land in its own flow
+resolve tracker.decision accepted
+update caller accepted
+resolve tracker.closed accepted
+update caller accepted
+A caller that needs a close [@t7: done -> @notice.send] decision is a tracker.closed, and decision is a tracker.decision
+update submit -> t7 submit ticket/7/merge/c11
+resolve submit -> closer close ticket/7/merge/c11
+resolve remaining outputs {"_tag":"done","decision":{"_tag":"remaining","ticket":"7","count":1}}
+  done -> [["send",{"decision":{"_tag":"remaining","ticket":"7","count":1}}]] repeat []
+resolve remaining outputs {"_tag":"stopped","why":"closer: remaining"}
+  stopped -> [] repeat []
+resolve closed outputs {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
+  done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
+resolve closed outputs {"_tag":"done","decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}
+  done -> [["send",{"decision":{"_tag":"closed","closure":"ticket/7/entry/26"}}]] repeat []
