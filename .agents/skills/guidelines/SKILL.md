@@ -31,8 +31,6 @@ Every design, prototype and page in the study follows them.
 
 ### 1. Check what is settled
 
-- Search the `decisions`, `glossary` and `guidelines` records in two or three wordings of the area,
-  and read every hit. A guideline page is settled when its status line says Approved.
 - Write down each decided point with its source. A decided point stays decided in every later step:
   follow it, and ask nobody about it again.
 - Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one

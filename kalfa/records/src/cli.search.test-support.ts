@@ -259,7 +259,19 @@ const PLAIN = ["notes", "tea", "shelf", "order", "drafts", "çay", "Ünlü", "a.
  * Text that a regex built from a wording would match and the wording itself does not, and `xxx`, where `xx` occurs once
  * without overlap and twice with it.
  */
-const DECOYS = ["axb", "xx", "xxx", "y", "z", "ab", "teashelf", "cay", "unlu", "plain", "words"] as const;
+const DECOYS = [
+  "axb",
+  "xx",
+  "xxx",
+  "y",
+  "z",
+  "ab",
+  "teashelf",
+  "cay",
+  "unlu",
+  "plain",
+  "words",
+] as const;
 
 /** A word in one of three cases. */
 const cased = <const A extends string>(words: ReadonlyArray<A>) =>
