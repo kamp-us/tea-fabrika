@@ -68,8 +68,8 @@ The one optional field of `stopped!`, free text.
 _Avoid_: reason (one value from a fixed list, as in Program's exit reason and Agents' stop reason), message, error
 
 **Question**:
-What a flow puts to a person who can answer it. A script writes it `-> ?` on the right of an arrow, and the answer is a
-typed input to that flow. Only a question waits for a person.
+What a flow puts to a person, written `-> ?` in a **Script**. The answer is a typed input to that flow, even
+when it comes through a calling **Script**.
 _Avoid_: hole (the retired word, which also meant a notice, a refusal and an ended step), ask, prompt, request
 
 **Notice**:
