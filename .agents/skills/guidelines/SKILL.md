@@ -217,16 +217,16 @@ cuts its build work once every ticket is answered, from all the answers together
 earlier is drawn on answers that are still open. Put what the build must close in the ticket's
 resolution, and leave the plan to the map.
 
-- The same day as the merge, write the build as a spec on the tracker with the to-spec skill: the
-  ruling as requirements, naming the prototype branch and the page's pull request. The study writes
-  no plan record.
+- The same day as the merge, write the build as a spec on the tracker: read
+  [to-spec](../to-spec/SKILL.md) and follow it, with the ruling as requirements, naming the prototype
+  branch and the page's pull request. The study writes no plan record.
 - The spec picks which principles get codified, from each one's kind. A codified principle goes
   into the spec as user stories until it is built, then lives as a test whose name reads like the
   principle, so a reader finds it by the page's own words.
-- Bring it to the owner as one yes or no: approve the spec? On a yes, cut it into build tickets with
-  the to-tickets skill, each with `from` set to the page's pull request. Each build ticket takes the
-  lead skill's steps, so its plan is a comment on that ticket, then one review, as for every pull
-  request.
+- Bring it to the owner as one yes or no: approve the spec? On a yes, cut it into build tickets: read
+  [to-tickets](../to-tickets/SKILL.md) and follow it, each ticket with `from` set to the page's pull
+  request. Each build ticket takes the lead skill's steps, so its plan is a comment on that ticket,
+  then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
 **Done when** the spec is filed and the owner answered it, or the study's map holds the plan.
