@@ -7,7 +7,7 @@ are two things.
 ## Language
 
 **Room**:
-A room in fabOS's sense, seen as a talk: a named place in a project's tree, such as `/public/land-7`, where people and
+A room in kalfa OS's sense, seen as a talk: a named place in a project's tree, such as `/public/land-7`, where people and
 agents post and read. No agent owns a room. It is not a channel, which is Conversation's word for a place in a chat
 app someone else runs.
 _Avoid_: channel (Conversation's), thread, chat, DM
@@ -18,7 +18,7 @@ _Avoid_: message (Program's word for what one process is sent), comment, chat li
 
 **Member**:
 A person or agent who joined a room and so gets its updates. A member follows the room: a post is kept once, in the
-room, and no copy is sent to each member. Who may read or write there is the room's access, fabOS's word, not
+room, and no copy is sent to each member. Who may read or write there is the room's access, kalfa OS's word, not
 membership.
 _Avoid_: participant, subscriber, a speaker (who said one message)
 

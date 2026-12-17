@@ -1,4 +1,4 @@
-# fabOS
+# kalfa OS
 
 The operating system project: the one tree a project is shown as, the kinds of thing on it, and who may read, write
 and use them. What a program and a process are is Program's, a room as a talk with members is Rooms', and who a human
@@ -6,10 +6,10 @@ is belongs to Identity.
 
 ## Language
 
-**fabOS**:
-The first name of the operating system project, and still this glossary's name. The system installs as one package,
-`@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
-_Avoid_: fabOS for the system in new text, `@kalfa/fabos` (a package name that was never made), the OS
+**kalfa**:
+The operating system project, called kalfa OS where it has to be told apart from kalfa's loose packages. It installs
+as one package, `@kalfa/os`, over one kernel, `@kalfa/kernel`, and fabsh is its shell.
+_Avoid_: fabOS (its first name, and still this folder's), `@kalfa/fabos` (a package name that was never made), the OS
 
 **Root**:
 The top of the tree, written `/`. It is the project: another project is another tree.

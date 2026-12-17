@@ -4,7 +4,7 @@ summary: How fabsh draws a room inside one pane, from the log, the prompt and a 
 
 **Approved 2026-12-16.**
 
-How fabsh, the shell of fabOS, draws a room inside one pane: the room's log, the line you type, a question that waits on
+How fabsh, the shell of kalfa, draws a room inside one pane: the room's log, the line you type, a question that waits on
 you, a notice, a refusal, a step that ended, the process list, a sign that someone is working, colors, and completion
 at the prompt. This page covers what is inside the pane, not the window's chassis around it. The board of what is true
 now is a program of its own and is not on this page. fabsh's language, its words and its lines are on

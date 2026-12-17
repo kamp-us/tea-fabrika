@@ -1,6 +1,6 @@
 # Access is read, write and use on a room, checked by the room's id, as Discord does it
 
-Every container in fabOS's tree is a room (0123), and people, agents and programs meet in rooms. We decided that
+Every container in kalfa's tree (0162; this line said fabOS's) is a room (0123), and people, agents and programs meet in rooms. We decided that
 permissions follow Discord: a room's permission lives with the room, a room can be limited where it sits, and a move
 keeps the room's own permission. Access is three words on a room: `read` (see the room, read its talk and its files),
 `write` (post, save files, change its settings) and `use` (send an input to a process that carries this room, or to the

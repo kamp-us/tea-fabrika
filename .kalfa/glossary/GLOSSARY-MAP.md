@@ -6,7 +6,7 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
 Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-nine exist so
-far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown, fabOS and fabsh. Its shape is in the `domain-modeling` skill's
+far: Window, Keys, Tracker, Rooms, Packs, fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents, Markdown, kalfa OS and fabsh. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -78,9 +78,9 @@ moves the line here if it does.
 - **Conversation** ([`kalfa/chat/GLOSSARY.md`](../../kalfa/chat/GLOSSARY.md)): hearing and answering people in a channel:
   of a chat app someone else runs, or of a pull request's comments (the comments under a line of code included). Not
   the system's rooms.
-- **fabOS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
+- **kalfa OS** ([`kalfa/fabos/GLOSSARY.md`](../../kalfa/fabos/GLOSSARY.md)): the one tree a project is shown as: rooms, the
   kinds of thing in them, and who may read, write and use them.
-- **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): fabOS's shell and its language: lines,
+- **fabsh** ([`kalfa/fabsh/GLOSSARY.md`](../../kalfa/fabsh/GLOSSARY.md)): kalfa's shell and its language: lines,
   scripts, steps, edges, caps and endings, the question, the notice and the refusal, and the six words fabsh knows by
   itself. Built on Program's event and flow.
 - **Rooms** ([`fabrika/packages/libfabrika/src/rooms/GLOSSARY.md`](../../fabrika/packages/libfabrika/src/rooms/GLOSSARY.md)):
@@ -266,14 +266,14 @@ words are ours. The client names no operation: each entry point declares the Git
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
 - **Fabrika's rooms are not Conversation's.** Nothing implements Conversation in the first run, and `kalfa/chat`
-  stays out. A room has its own words in fabOS and Rooms, and a fork starts empty.
-- **Room vs channel:** a room (fabOS) is a container in a project's tree, and Rooms is that same room seen as a talk,
+  stays out. A room has its own words in kalfa OS and Rooms, and a fork starts empty.
+- **Room vs channel:** a room (kalfa OS) is a container in a project's tree, and Rooms is that same room seen as a talk,
   with members; a channel (Conversation) is a place people talk in a chat app someone else runs, or a pull request's
   comment list. They are two things.
 - **Post vs message:** a post (Rooms) is one thing said in a room, kept in the room for whoever follows it; a message
   (Program) is what one process is sent, kept in that process's inbox; a message (Conversation) is one thing a
   speaker said in a channel. A mention is the message a post sends to the process it names.
-- **Root vs root program:** the root (fabOS) is the top of a project's tree, `/`; the root program (fabOS) is the
+- **Root vs root program:** the root (kalfa OS) is the top of a project's tree, `/`; the root program (kalfa OS) is the
   process that owns every process no flow owns.
 - **Prompt vs prompt:** a prompt (Agents) is the text sent to a session to start a turn; a prompt (fabsh) is where one
   person types lines.
@@ -414,12 +414,12 @@ Borders that are still fuzzy, one line each.
 - **One sender vs several.** A message can have several senders behind it, and it passes only if all of them may
   do it (0143). Identity's current Sender describes one client or agent and the human it acts for. It has yet to cover
   several senders or a member answering through a linked account (0157).
-- **Human vs user vs person:** Identity says human and avoids user and person. fabOS's tree says user and has
+- **Human vs user vs person:** Identity says human and avoids user and person. kalfa's tree says user and has
   `/users`, and the flow, fabsh and tree answers and decisions 0122 to 0129 say person in plain talk. Which word wins
   where is not settled.
-- **Access vs permission:** fabOS says access for `read`, `write` and `use` on a room, and its answers also say a
+- **Access vs permission:** kalfa OS says access for `read`, `write` and `use` on a room, and its answers also say a
   room's permission. A permission (Permissions) is a rule in an app's model that a step must pass a check for. Whether
-  the three words are permissions in fabOS's model, with the room as the object, is not settled.
+  the three words are permissions in kalfa OS's model, with the room as the object, is not settled.
 - **Step vs step:** a step (Program) is handling one message; a step (fabsh) is a process a flow started. The flow
   answers say turn for Program's step in places, which Program avoids and Agents owns. Not settled.
 - **Summon vs summon:** summon (Agents) starts an agent for a human under a name; summon (fabsh) starts any process
@@ -430,6 +430,6 @@ Borders that are still fuzzy, one line each.
   and owns nothing (0138), so it has no jobs. Window's word waits on the screen ticket.
 - **Join vs `join`:** joining (Rooms) makes someone a member of a room; `join` is also the program that waits for two
   things. Fine until joining a room gets a typed spelling.
-- **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (fabOS) is one name in a room. Whether
+- **Entry vs entry:** an entry (Ledger) is one item kept in a stream; an entry (kalfa OS) is one name in a room. Whether
   the tree keeps the word is not settled.
 - **Picks and a rec.** Tracker's questions have both. Which of a flow's questions need them is still open.
