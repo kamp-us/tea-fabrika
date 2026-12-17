@@ -476,7 +476,6 @@ export const writable = (seed: Seed = {}): Writable => {
   const faults = seed.faults ?? [];
 
   const failure = (tag: PlatformError.SystemErrorTag, method: string, path: string) =>
-    // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
     PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
 
   /** Every path of a folder's ancestors, root first. */

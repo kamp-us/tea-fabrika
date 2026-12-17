@@ -1,0 +1,6 @@
+{
+  "$schema": "../../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../../.oxlintrc.json", "../../../kalfa/quality/src/oxlint/react.json"],
+  // The root's skip list, again: oxlint reads ignorePatterns only from the nearest config, never through extends.
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**"]
+}

@@ -277,6 +277,7 @@ export class Slots extends Data.Class<{
     });
   }
 
+  // oxlint-disable-next-line no-unused-private-class-members -- end and cancel call it on another Slots, which TypeScript allows; oxlint 1.98.0 misses that call (https://github.com/oxc-project/oxc/issues/31360)
   private withEnding(build: BuildId): Slots {
     return new Slots({
       classes: this.classes,

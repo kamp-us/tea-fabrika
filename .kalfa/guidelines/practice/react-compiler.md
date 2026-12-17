@@ -1,28 +1,27 @@
 ---
-summary: How a view in fabrika/ is written so the React Compiler can compile it, and how the build holds that with one check and one way out.
+summary: How a view in fabrika/ is written so the React Compiler can compile it, and how the build and oxlint hold that with the Compiler's own findings.
 ---
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-02, 2026-11-03 and 2026-11-05, in today's words.
 
-How a view in `fabrika/` is written so the React Compiler can compile it, and how the build holds that: the check, its
-one way out, and the rules a view writer meets. React's own
+How a view in `fabrika/` is written so the React Compiler can compile it, and how the build and lint hold that: the
+Compiler's own findings, and the rules a view writer meets. React's own
 [Rules of React](https://react.dev/reference/rules) are the base. The words are the
 [Program](../../../kalfa/program/GLOSSARY.md) glossary's. Each rule says **Built** when `fabrika/` has it, or
 **Designed** when it is decided with no `fabrika/` code yet.
 
 ```text
 one view saved, traced (fabrika/)
-the build          every .tsx file goes through oxc's native port of the Compiler; there is no Babel
-the check          each function compiled or skipped, with the reason and line, and each clock read in render
-a skip             the build fails and names the function and the Compiler's reason
-"use no memo"      fails too, unless compiler-ledger.json holds the owner's row for that function
-pnpm lint:compiler the same check over fabrika/**/*.tsx, with no bundle
-a hot reload       code that fails the check writes code.failed (compiler) and never loads
+pnpm lint         oxlint's react rules, on each package with views, report the Compiler's findings at their line
+the build         every .tsx file goes through oxc's native port of the Compiler once; there is no Babel
+a finding         a skip or a purity finding fails the build, with each path and line in its error
+"use no memo"     hides no finding: the Compiler reports inside such a function too
+a hot reload      code with a finding writes code.failed (compiler) and never loads
 ```
 
 ## Principles
 
-- **Strict, with one way out.** Every finding fails the build, in every repo, always. A false alarm is a bug to fix,
+- **Strict, with no way out.** Every finding fails the build, in every repo, always. A false alarm is a bug to fix,
   never a reason to loosen the rule.
 - **Render is pure.** The same data and the same view state draw the same output.
 - **Memoizing is the Compiler's job.**
@@ -31,13 +30,15 @@ a hot reload       code that fails the check writes code.failed (compiler) and n
 
 ### The check
 
-- **Built.** Every Compiler finding fails the build: a skipped function, a purity finding, a directive with no row, a
-  row with no directive, and a component that draws JSX yet did not compile with no word from the Compiler. No
-  setting loosens it (`fabrika/packages/libfabrika/src/node/build/compiler.ts`).
-- **Built.** The one way out is `"use no memo"` in the function plus a row in `compiler-ledger.json` that says why.
-  The owner adds a row, in a change of its own. The file starts empty and only shrinks (decided 2026-11-03).
-- **Built.** The build owns the check, and `pnpm lint:compiler` runs the same function with no bundle, so both fail on
-  the same findings.
+- **Built.** Every diagnostic the Compiler reports fails the build: a skipped function and a purity finding alike. The
+  build reads them from the one compile it already runs, the Compiler's own `reportDiagnostics` output and nothing on
+  top (ticket 3455). No setting loosens it, and `"use no memo"` hides nothing
+  (`fabrika/packages/libfabrika/src/node/build/compiler.ts`). A real exception would need a new design: there is no
+  ledger since ticket 3660.
+- **Built.** oxlint reports the same findings while a view is written. Each `fabrika/` package with a `.tsx` file has
+  an `.oxlintrc.json` that adds `@kalfa/quality/oxlint/react`: the `react` plugin and the five Compiler rules no default
+  category turns on (`react/todo`, `react/invariant`, `react/hooks`, `react/rule-suppression`,
+  `react/unsupported-syntax`). An oxlint disable comment quiets lint, never the build.
 - **Built.** No Babel: oxc's native port of the Compiler runs in the build
   ([decision 0038](../../decisions/0038-react-compiler-without-babel.md)). `oxc-transform-react` is pinned exactly
   and moves with oxlint, since both come from one repository.
@@ -51,9 +52,9 @@ a hot reload       code that fails the check writes code.failed (compiler) and n
   clock.
 - **Designed.** A small lint rule refuses `Date`, `Date.now` and `performance.now` in a view file, since the purity
   check misses a clock read in a component's own click handler.
-- **Designed.** Refs are read only in effects and handlers, never in render. oxlint's `react/refs` blocks, and the
-  Compiler skips a function that breaks it, which the check already fails.
-- **Designed.** Nothing changes after render: props, data, a hook's value and anything passed to JSX. oxlint's
+- **Built.** Refs are read only in effects and handlers, never in render. oxlint's `react/refs` blocks, and the
+  Compiler skips a function that breaks it, which fails the build.
+- **Built.** Nothing changes after render: props, data, a hook's value and anything passed to JSX. oxlint's
   `react/immutability` blocks.
 - **Built.** A view draws the data its window hands it and sends presses through it
   (`fabrika/programs/counter/src/window.tsx`, `WindowProps`).
@@ -73,9 +74,9 @@ a hot reload       code that fails the check writes code.failed (compiler) and n
 ## What this page cannot tell us
 
 - The evidence is small: two skips on eleven view files, and counter panes, not real ones. None of it is a benchmark.
-- The purity check is a Compiler option React's pages do not describe. A later version could rename it; the check's
-  planted test fails loudly if so.
-- Whether oxlint's React rules match the Compiler's own checks was not run, and they are not set in `.oxlintrc.json`
-  today.
+- The purity check is a Compiler option React's pages do not describe. A later version could rename it; the compile
+  step's laws fail loudly if so.
+- oxlint's React rules were matched to the Compiler's findings on 22 planted views (`kalfa/quality/fixtures/react-compiler/`),
+  not on real panes. Five kinds of mutation and a dropped hook result stay silent in both.
 - Whether React's own advice, to not fail production builds on a finding, costs us a merge on a Compiler gap. None
   has happened yet.

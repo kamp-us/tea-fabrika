@@ -180,7 +180,6 @@ const respond = (request: Request) =>
         ),
       );
 
-// oxlint-disable-next-line import/no-default-export -- workerd loads a module Worker by its default export
 export default {
   // An edge: workerd calls `fetch` and waits on the Promise it answers.
   fetch: (request: Request): Promise<Response> => Effect.runPromise(respond(request)),

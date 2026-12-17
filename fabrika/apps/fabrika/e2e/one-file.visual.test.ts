@@ -64,7 +64,6 @@ type Build = {
     }[];
     readonly chaos: boolean;
     readonly files: readonly string[];
-    readonly ledger: readonly unknown[];
   }) => Effect.Effect<
     Built & { readonly assets: Readonly<Record<string, Asset>> },
     BuildError | PlatformError.PlatformError
@@ -156,7 +155,6 @@ describe("P16 real browser from a copied one-file build", () => {
                   ),
                   chaos: false,
                   files: [],
-                  ledger: [],
                 })
                 .pipe(Effect.provide(NodeServices.layer)),
             );
@@ -452,7 +450,6 @@ const servedCounter = Effect.gen(function* () {
       programs,
       chaos: false,
       files: [],
-      ledger: [],
       tab: { entry: join(tab, "entry.tsx"), styles: [join(tab, "tab.css")] },
     })
     .pipe(Effect.provide(NodeServices.layer));

@@ -1,7 +1,7 @@
 // T695, fabrika/. The build keeps the failure behind each BuildError (decision 0043 rule 12). Disk goes
 // through Effect's FileSystem, which each law supplies with generated failures; Path is Effect's own.
 // Audit sites: `build.ts:51`, the curried `fail(reason)` callback, through its callers at `:66` and
-// `:71` (a selected package's manifest) and `:273` and `:283` (listed files and the Compiler ledger);
+// `:71` (a selected package's manifest) and `:273` (listed files);
 // `css.ts:24`, `:28`, `:32` and `:35`, the four branches of the stylesheet refusal, through both of
 // its callers; `bundle.ts:47`, a Rolldown build that rejects.
 import { describe, expect, it } from "@effect/vitest";
@@ -53,24 +53,15 @@ const options = (over: Partial<Parameters<typeof build>[0]> = {}): Parameters<ty
   entry: `${ROOT}/fabrika/apps/fabrika/brain.ts`,
   programs: [],
   files: [],
-  ledger: [],
   chaos: false,
   ...over,
 });
 
 /** Each disk step `fail(reason)` serves before any bundle runs, and what goes wrong in it. */
-type Step =
-  | "listed"
-  | "ledger_read"
-  | "ledger_decode"
-  | "manifest_exists"
-  | "manifest_read"
-  | "manifest_decode";
+type Step = "listed" | "manifest_exists" | "manifest_read" | "manifest_decode";
 
 const steps = fc.constantFrom<Step>(
   "listed",
-  "ledger_read",
-  "ledger_decode",
   "manifest_exists",
   "manifest_read",
   "manifest_decode",
@@ -86,15 +77,6 @@ const world = (step: Step, failure: object, bad: string) => {
     return {
       options: options({ files: ["fabrika/a.tsx"] }),
       disk: disk({ readFileString: () => fails() }),
-    };
-  }
-
-  if (step === "ledger_read" || step === "ledger_decode") {
-    const { ledger: _, ...rest } = options();
-
-    return {
-      options: rest,
-      disk: disk({ readFileString: () => (step === "ledger_read" ? fails() : damaged) }),
     };
   }
 
@@ -114,7 +96,7 @@ const stepReason = (step: Step) =>
   Function.pipe(step, Str.startsWith("manifest")) ? "table" : "read";
 
 describe("T695, the build's shared callback keeps what failed", () => {
-  // C5, build.ts:51 through :66, :71, :273 and :283. Plant: `const fail = (reason) => () => ...`.
+  // C5, build.ts:51 through :66, :71 and :273. Plant: `const fail = (reason) => () => ...`.
   law(
     "C5: whichever disk step fails, the build fails with that step's reason and the failure as its cause",
     fc.record({

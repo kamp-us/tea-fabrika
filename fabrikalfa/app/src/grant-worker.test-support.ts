@@ -71,7 +71,6 @@ const github = GitHubTest.httpClient([
 const json = (value: unknown) =>
   HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
 
-// oxlint-disable-next-line import/no-default-export -- edge: Alchemy runs this Worker from main: import.meta.url, and workerd loads a Worker by its default export (1797)
 export default Fabrikalfa.make(
   {
     name: "fabrikalfa-laws",

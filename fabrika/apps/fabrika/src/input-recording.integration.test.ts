@@ -182,7 +182,6 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   const built = yield* build({
     out: path.join(home, "dist"),
     files: [],
-    ledger: [],
     programs: { [PROGRAM]: file },
   });
   const held = yield* Effect.acquireRelease(heldPort(), (p) => p.release);

@@ -28,7 +28,6 @@ type Files = Readonly<Record<string, Entry>>;
 const entryText = (entry: Entry) => (typeof entry === "string" ? entry : entry.text);
 
 const missing = (method: string, path: string) =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
   PlatformError.systemError({
     _tag: "NotFound",
     module: "FileSystem",

@@ -329,6 +329,6 @@ quick edit with no test first.
 No program outside this package imports it today: the changes job's classifier that once did was deleted.
 
 `DocsOnly.ts` imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime
-runs it as it is. The layer rules hold it apart from every other module of this repository, and a block in the root
-`.oxlintrc.json` refuses every other import. Its laws are in
+runs it as it is. The layer rules hold it apart from every other module of this repository; no lint rule refuses an
+import in it since ticket 3660. Its laws are in
 `src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

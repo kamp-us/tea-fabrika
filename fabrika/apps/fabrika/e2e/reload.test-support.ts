@@ -89,7 +89,7 @@ export const fixtureBuild = Effect.fnUntraced(function* (
   const counter = { name: PROGRAM, package: copy.file, export: "program" };
   const watch = { root: copy.home, entry: `${APP}/src/brain.ts`, programs: [counter] };
   const programs = [...Arr.filter(selected, (p) => p.name !== PROGRAM), counter];
-  const built = yield* build({ ...watch, programs, out, files: [], ledger: [], chaos: false });
+  const built = yield* build({ ...watch, programs, out, files: [], chaos: false });
 
   return { ...built, watch };
 });

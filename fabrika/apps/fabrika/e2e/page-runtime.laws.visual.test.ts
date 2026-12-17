@@ -110,7 +110,7 @@ beforeAll(
             (folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
           );
 
-          const built = yield* build({ out: join(folder, "dist"), ledger: [] });
+          const built = yield* build({ out: join(folder, "dist") });
 
           return {
             page: built.assets["/index.html"]!.body,
