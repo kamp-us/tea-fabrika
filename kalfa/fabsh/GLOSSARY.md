@@ -17,8 +17,7 @@ closes.
 _Avoid_: terminal, console, pane; a prompt in Agents' sense, which is the text sent to a session
 
 **Line**:
-What a person submits at a prompt, or one row of a script. One line is one input, and the first thing on it tells what
-it is.
+What a person submits at a **Prompt**, or one row of a **Script**. At a prompt each submitted line is one input.
 _Avoid_: command, statement, instruction
 
 **Script**:
@@ -126,6 +125,11 @@ _Avoid_: import, include, require, source
 The line where a script names each of its own args and borrows each type from a program's declared arg, such as
 `args --ticket build.ticket`. An arg is always written `--name value`, never by position.
 _Avoid_: params, flags, options
+
+**`outputs` line**:
+The optional **Line** in a **Script** that names the fields its flow promises on success. The `done` event carries
+their values when the flow finishes.
+_Avoid_: results, return value, an event to wait for
 
 **fabsh word**:
 One of the six words fabsh knows by itself: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a
