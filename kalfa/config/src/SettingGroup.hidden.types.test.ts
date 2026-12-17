@@ -6,20 +6,28 @@
 // `@ts-expect-error` is unused, and the exact-type line fails; (b) type `SettingsError`'s cause as `Schema.optional(Schema.Defect())`: the same two failures.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Redacted } from "effect";
+
 import { SettingGroup } from "./index.ts";
 import { SnapshotError } from "./Snapshot.ts";
 
 const hiddenTypes = (raw: Error) => {
   expectTypeOf<SnapshotError["cause"]>().toEqualTypeOf<Redacted.Redacted<unknown> | undefined>();
-  expectTypeOf<SettingGroup.SettingsError["cause"]>().toEqualTypeOf<Redacted.Redacted<unknown> | undefined>();
+  expectTypeOf<SettingGroup.SettingsError["cause"]>().toEqualTypeOf<
+    Redacted.Redacted<unknown> | undefined
+  >();
 
   // No cause, or a hidden one.
   const none = new SnapshotError({ message: "m" });
   const hidden = new SnapshotError({ message: "m", cause: Redacted.make(raw) });
   // @ts-expect-error a raw error is no cause: a cause is made hidden first
   const rawSnapshot = new SnapshotError({ message: "m", cause: raw });
-  // @ts-expect-error a raw error is no cause of a settings error either
-  const rawSettings = new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: raw });
+  const rawSettings = new SettingGroup.SettingsError({
+    reason: "read",
+    fault: "f",
+    closing: "c",
+    // @ts-expect-error a raw error is no cause of a settings error either
+    cause: raw,
+  });
 
   expectTypeOf([none, hidden, rawSnapshot, rawSettings]).toBeArray();
 };

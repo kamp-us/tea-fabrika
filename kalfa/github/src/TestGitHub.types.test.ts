@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Layer } from "effect";
 import type { HttpClient } from "effect/http";
+
 import { CancelRun, Dispatch, ListCheckRuns, Zen } from "./GitHub.test-support.ts";
 import type * as GitHub from "./GitHub.ts";
 import { ListBranches } from "./Pages.test-support.ts";
@@ -17,20 +18,28 @@ const answers = () => {
     // Part of the description's answer: every key is optional, at every depth.
     GitHubTest.answer(ListCheckRuns, () => ({})),
     GitHubTest.answer(ListCheckRuns, () => ({ total_count: 1 })),
-    GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ id: 7 }, { name: "lint", conclusion: null }] })),
+    GitHubTest.answer(ListCheckRuns, () => ({
+      check_runs: [{ id: 7 }, { name: "lint", conclusion: null }],
+    })),
     // A field the caller's Schema does not read, and the description has.
-    GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ id: 7, head_sha: "abc", app: { id: 1, slug: "x" } }] })),
+    GitHubTest.answer(ListCheckRuns, () => ({
+      check_runs: [{ id: 7, head_sha: "abc", app: { id: 1, slug: "x" } }],
+    })),
     // `f` is handed the asked parts, and the payload is the one the Request carried: the encoded text of a number.
     GitHubTest.answer(EchoIssue, (asked) => ({ title: asked.payload.title }), { status: 201 }),
-    GitHubTest.answer(ListCheckRuns, (asked) => ({ check_runs: [{ name: asked.params["ref"] ?? "" }] })),
+    GitHubTest.answer(ListCheckRuns, (asked) => ({
+      check_runs: [{ name: asked.params["ref"] ?? "" }],
+    })),
   ];
 
   // @ts-expect-error a key the description's answer lacks, at the top
   const top = GitHubTest.answer(ListCheckRuns, () => ({ check_rnus: [] }));
   // @ts-expect-error a key the description's answer lacks, inside an array item
   const deep = GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ idd: 1 }] }));
-  // @ts-expect-error a key the description's answer lacks, two objects down
-  const deeper = GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ app: { slugg: "x" } }] }));
+  const deeper = GitHubTest.answer(ListCheckRuns, () => ({
+    // @ts-expect-error a key the description's answer lacks, two objects down
+    check_runs: [{ app: { slugg: "x" } }],
+  }));
   // @ts-expect-error a value of the wrong type
   const wrong = GitHubTest.answer(ListCheckRuns, () => ({ total_count: "one" }));
   // @ts-expect-error a key the description's answer lacks, beside one it has, at the top
@@ -38,13 +47,30 @@ const answers = () => {
   // @ts-expect-error a key the description's answer lacks, beside one it has, inside an array item
   const besideDeep = GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ id: 1, idd: 2 }] }));
   // @ts-expect-error a key the description's answer lacks, beside one it has, two objects down
-  const besideDeeper = GitHubTest.answer(ListCheckRuns, () => ({ check_runs: [{ app: { slug: "x", slugg: "x" } }] }));
+  const besideDeeper = GitHubTest.answer(ListCheckRuns, () => ({
+    check_runs: [{ app: { slug: "x", slugg: "x" } }],
+  }));
   // @ts-expect-error `undefined` is an answer only beside a status with no body, and the check runs route has none
   const nothing = GitHubTest.answer(ListCheckRuns, () => undefined);
-  // @ts-expect-error the payload is the encoded text, not the decoded number
-  const decoded = GitHubTest.answer(EchoIssue, (asked) => ({ title: asked.payload.title.toFixed(0) }), { status: 201 });
+  const decoded = GitHubTest.answer(
+    EchoIssue,
+    // @ts-expect-error the payload is the encoded text, not the decoded number
+    (asked) => ({ title: asked.payload.title.toFixed(0) }),
+    { status: 201 },
+  );
 
-  expectTypeOf([ok, top, deep, deeper, beside, besideDeep, besideDeeper, wrong, nothing, decoded]).toBeArray();
+  expectTypeOf([
+    ok,
+    top,
+    deep,
+    deeper,
+    beside,
+    besideDeep,
+    besideDeeper,
+    wrong,
+    nothing,
+    decoded,
+  ]).toBeArray();
 };
 
 // T11, the status. Plant: type the status as any 2xx, and the cancel `200` line compiles.
@@ -90,7 +116,16 @@ const statuses = () => {
   // @ts-expect-error nor with a redirect status
   const logsMoved = GitHubTest.answer(RunLogs, () => undefined, { status: 302 });
 
-  expectTypeOf([dispatched, emptyOk, emptyOkGiven, bodyOnEmpty, logs, logsEmpty, logsOk, logsMoved]).toBeArray();
+  expectTypeOf([
+    dispatched,
+    emptyOk,
+    emptyOkGiven,
+    bodyOnEmpty,
+    logs,
+    logsEmpty,
+    logsOk,
+    logsMoved,
+  ]).toBeArray();
   expectTypeOf([ok, missing, other, created, listed]).toBeArray();
 };
 
@@ -98,8 +133,15 @@ const statuses = () => {
 const refusals = () => {
   const ok = [
     GitHubTest.refuse(ListCheckRuns, { status: 404 }),
-    GitHubTest.refuse(ListCheckRuns, { status: 400, message: "m", documentation_url: "https://docs.github.com/x" }),
-    GitHubTest.refuse(CreatedIssue, { status: 422, errors: [{ resource: "Issue", field: "title", code: "missing" }] }),
+    GitHubTest.refuse(ListCheckRuns, {
+      status: 400,
+      message: "m",
+      documentation_url: "https://docs.github.com/x",
+    }),
+    GitHubTest.refuse(CreatedIssue, {
+      status: 422,
+      errors: [{ resource: "Issue", field: "title", code: "missing" }],
+    }),
     GitHubTest.refuse(ListCheckRuns, { status: 499 }),
     // A route with no 2xx is refused, since that is all a fake can say for it.
     GitHubTest.refuse(RunLogs, { status: 404 }),
@@ -123,11 +165,13 @@ const layers = () => {
     GitHubTest.layer([GitHubTest.refuse(ListCheckRuns, { status: 404 })], { poll: "5 seconds" }),
   ).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
   expectTypeOf(
-    GitHubTest.layer([GitHubTest.refuse(ListCheckRuns, { status: 429 })], { longestWait: "0 seconds" }),
+    GitHubTest.layer([GitHubTest.refuse(ListCheckRuns, { status: 429 })], {
+      longestWait: "0 seconds",
+    }),
   ).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
-  expectTypeOf(GitHubTest.layer([], { poll: "5 seconds", longestWait: "15 minutes" })).toEqualTypeOf<
-    Layer.Layer<GitHub.GitHub>
-  >();
+  expectTypeOf(
+    GitHubTest.layer([], { poll: "5 seconds", longestWait: "15 minutes" }),
+  ).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
 };
 
 it("T9 type: answer takes part of the description's answer and refuses a key it lacks at any depth, with the encoded payload", () => {
@@ -180,12 +224,17 @@ it("T16 type: the fake answers a text route with a text, and refuse takes errors
 // T21, the fake's pages. Plant: type `list` as a plain array, and the empty list compiles; drop `ExactFake` from the list, and the
 // unknown key compiles; type `op` as a plain `Op`, and the POST and widened lines compile; drop the one-name branch from
 // `Check.Pageable`, and the widened line compiles.
-const pagesFake = (widened: GitHub.AnyRoute, wideList: readonly [GitHubTest.Answered<GitHub.AnyRoute>]) => {
+const pagesFake = (
+  widened: GitHub.AnyRoute,
+  wideList: readonly [GitHubTest.Answered<GitHub.AnyRoute>],
+) => {
   const ok = [
     // Each page is part of the description's answer, as `answer`'s is.
     GitHubTest.pages(ListCheckRuns, [{}, {}]),
     GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 7 }] }, { total_count: 2 }]),
-    GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 7, head_sha: "abc", app: { id: 1, slug: "x" } }] }]),
+    GitHubTest.pages(ListCheckRuns, [
+      { check_runs: [{ id: 7, head_sha: "abc", app: { id: 1, slug: "x" } }] },
+    ]),
     // A route whose answer is a list: each page is a list.
     GitHubTest.pages(ListBranches, [[{ name: "a" }], []]),
   ];
@@ -204,10 +253,15 @@ const pagesFake = (widened: GitHub.AnyRoute, wideList: readonly [GitHubTest.Answ
   const beside = GitHubTest.pages(ListCheckRuns, [{ total_count: 1, check_rnus: [] }]);
   // @ts-expect-error a key the description's answer lacks, beside one it has, inside an array item
   const besideDeep = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 1, idd: 2 }] }]);
-  // @ts-expect-error a key the description's answer lacks, beside one it has, two objects down
-  const besideDeeper = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ app: { slug: "x", slugg: "x" } }] }]);
-  // @ts-expect-error a key the description's answer lacks, beside one it has, on a later page
-  const besideLater = GitHubTest.pages(ListCheckRuns, [{ total_count: 1 }, { total_count: 2, check_rnus: [] }]);
+  const besideDeeper = GitHubTest.pages(ListCheckRuns, [
+    // @ts-expect-error a key the description's answer lacks, beside one it has, two objects down
+    { check_runs: [{ app: { slug: "x", slugg: "x" } }] },
+  ]);
+  const besideLater = GitHubTest.pages(ListCheckRuns, [
+    { total_count: 1 },
+    // @ts-expect-error a key the description's answer lacks, beside one it has, on a later page
+    { total_count: 2, check_rnus: [] },
+  ]);
   // @ts-expect-error a value of the wrong type
   const wrong = GitHubTest.pages(ListCheckRuns, [{ total_count: "one" }]);
   // @ts-expect-error a POST route has no pages

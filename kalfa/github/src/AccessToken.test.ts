@@ -3,12 +3,31 @@
 // answer is not. Each runs the real `GitHub.call` over the stand-in
 // service of GitHub.test-support.ts, which answers in GitHub's own JSON. Nothing reaches the network.
 import { inspect } from "node:util";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Exit, Redacted } from "effect";
+
 import { AccessToken, read } from "./AccessToken.ts";
-import { between, failure, json, observed, reachable, SEED, tokenForms, word } from "./GitHub.test-support.ts";
+import {
+  between,
+  failure,
+  json,
+  observed,
+  reachable,
+  SEED,
+  tokenForms,
+  word,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { changed, drawn, markerOf, narrowings, textless, TOKEN_ROUTE, unreadDetails } from "./Login.test-support.ts";
+import {
+  changed,
+  drawn,
+  markerOf,
+  narrowings,
+  textless,
+  TOKEN_ROUTE,
+  unreadDetails,
+} from "./Login.test-support.ts";
 
 const RUNS = { arbitrary: { seed: SEED, runs: 100 } } as const;
 
@@ -44,12 +63,22 @@ const written = (seconds: number, offset: number): string => {
 const body = (draw: Drawn) => ({
   token: `ghs_${markerOf(draw.marker, draw.length)}`,
   expires_at: written(draw.seconds, draw.offset),
-  permissions: { metadata: "read", ...Object.fromEntries(draw.levels.map(({ name, level }) => [name, level])) },
-  ...(draw.selection === 2 ? {} : { repository_selection: draw.selection === 0 ? "all" : "selected" }),
+  permissions: {
+    metadata: "read",
+    ...Object.fromEntries(draw.levels.map(({ name, level }) => [name, level])),
+  },
+  ...(draw.selection === 2
+    ? {}
+    : { repository_selection: draw.selection === 0 ? "all" : "selected" }),
   ...(draw.names.length === 0
     ? {}
     : {
-        repositories: draw.names.map((name, index) => ({ id: index + 1, name, full_name: `o/${name}`, private: true })),
+        repositories: draw.names.map((name, index) => ({
+          id: index + 1,
+          name,
+          full_name: `o/${name}`,
+          private: true,
+        })),
       }),
   // A field GitHub sends that the route does not read.
   has_multiple_single_files: false,
@@ -65,7 +94,9 @@ describe("T23, the ask", () => {
       Effect.gen(function* () {
         for (const narrowing of narrowings(draw)) {
           const payload = {
-            ...(narrowing.repositories === undefined ? {} : { repositories: narrowing.repositories }),
+            ...(narrowing.repositories === undefined
+              ? {}
+              : { repositories: narrowing.repositories }),
             ...(narrowing.permissions === undefined ? {} : { permissions: narrowing.permissions }),
           };
 
@@ -105,7 +136,9 @@ describe("T24, the answer", () => {
       Effect.gen(function* () {
         const sent = body(draw);
         const run = yield* observed(
-          GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }).pipe(Effect.flatMap(read)),
+          GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }).pipe(
+            Effect.flatMap(read),
+          ),
           () => json(sent, 201),
         );
 
@@ -119,9 +152,13 @@ describe("T24, the answer", () => {
 
         expect(Redacted.isRedacted(given.token), "the token is Redacted").toBe(true);
         expect(Redacted.value(given.token), "and is GitHub's text").toBe(sent.token);
-        expect(DateTime.toEpochMillis(given.expires_at), "the instant GitHub wrote").toBe(draw.seconds * 1000);
+        expect(DateTime.toEpochMillis(given.expires_at), "the instant GitHub wrote").toBe(
+          draw.seconds * 1000,
+        );
         expect(given.permissions, "GitHub's permissions, whole").toEqual(sent.permissions);
-        expect(given.repository_selection, "the selection, when sent").toBe(sent.repository_selection);
+        expect(given.repository_selection, "the selection, when sent").toBe(
+          sent.repository_selection,
+        );
         expect(
           given.repositories?.map((each) => each.full_name),
           "the repositories, when sent",
@@ -139,8 +176,9 @@ describe("T25, the token never shows", () => {
     ({ draw }) =>
       Effect.gen(function* () {
         const sent = body(draw);
-        const run = yield* observed(GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }), () =>
-          json(sent, 201),
+        const run = yield* observed(
+          GitHub.call(AccessToken, { params: { installation_id: 678 }, payload: {} }),
+          () => json(sent, 201),
         );
 
         expect(Exit.isSuccess(run.exit), "the call succeeds").toBe(true);
@@ -167,8 +205,12 @@ describe("T25, the token never shows", () => {
   it("type: a token ask takes no per-call token, since it goes as the App", () => {
     // type: the route's auth decides what a call takes; no input is drawn.
     const ask = () =>
-      // @ts-expect-error a route declared auth: "app" takes no token
-      GitHub.call(AccessToken, { params: { installation_id: 1 }, payload: {} }, { token: Redacted.make("t") });
+      GitHub.call(
+        AccessToken,
+        { params: { installation_id: 1 }, payload: {} },
+        // @ts-expect-error a route declared auth: "app" takes no token
+        { token: Redacted.make("t") },
+      );
 
     expect(typeof ask).toBe("function");
   });
@@ -233,7 +275,9 @@ describe("T22, the token reads apart from the rest", () => {
             [
               error?._tag,
               error?._tag === "GitHubError" && error.reason._tag,
-              error?._tag === "GitHubError" && error.reason._tag === "Undecodable" && error.reason.side,
+              error?._tag === "GitHubError" &&
+                error.reason._tag === "Undecodable" &&
+                error.reason.side,
             ],
             `${label}: the call fails Undecodable answer`,
           ).toEqual(["GitHubError", "Undecodable", "answer"]);
@@ -247,9 +291,10 @@ describe("T22, the token reads apart from the rest", () => {
           const answer = yield* read(run.exit.value);
 
           expect(Redacted.value(answer.token), "readable: the same token").toBe(sent.token);
-          expect(DateTime.toEpochMillis(answer.expires_at), "readable: the instant GitHub wrote").toBe(
-            draw.seconds * 1000,
-          );
+          expect(
+            DateTime.toEpochMillis(answer.expires_at),
+            "readable: the instant GitHub wrote",
+          ).toBe(draw.seconds * 1000);
         }
       }),
     RUNS,

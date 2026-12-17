@@ -6,6 +6,7 @@ import type { NonEmptyReadonlyArray } from "effect/Array";
 import type * as Digest from "effect/crypto/Digest";
 import type * as FileSystem from "effect/FileSystem";
 import type { ChildProcessSpawner } from "effect/process";
+
 import type { Commit, Signature } from "./Commit.ts";
 import * as CommitEdit from "./CommitEdit.ts";
 import type { CommitId } from "./CommitId.ts";
@@ -32,7 +33,10 @@ const calls = (repo: Repository.Repository["Service"]) => {
   >().toEqualTypeOf<{
     readonly readCommit: (
       id: CommitId,
-    ) => Effect.Effect<Commit, Repository.NoSuchCommit | Repository.TooLarge | Repository.UnreadableCommit | Fails>;
+    ) => Effect.Effect<
+      Commit,
+      Repository.NoSuchCommit | Repository.TooLarge | Repository.UnreadableCommit | Fails
+    >;
     readonly readRefs: (
       under: RefName,
     ) => Effect.Effect<ReadonlyArray<Ref>, Repository.TooMany | Repository.RefNotCommit | Fails>;
@@ -116,7 +120,9 @@ const rangesAndDiffs = (
     ReadonlyArray<CommitId>
   >();
   expectTypeOf<ConstructorParameters<typeof Repository.NotUtf8>[0]["path"]>().toEqualTypeOf<Path>();
-  expectTypeOf<ConstructorParameters<typeof Repository.NotAFile>[0]["path"]>().toEqualTypeOf<string>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.NotAFile>[0]["path"]
+  >().toEqualTypeOf<string>();
   // @ts-expect-error The range is a helper `make` writes once for every adapter: an adapter's calls have none.
   const written = raw.rangePatchId;
   // @ts-expect-error The bases of an unclear base are commit ids, not plain text.
@@ -132,7 +138,10 @@ const layers = () => {
   expectTypeOf<ReturnType<typeof ProcessRepository.layer>>().toEqualTypeOf<
     Layer.Layer<
       Repository.Repository,
-      Repository.GitTooOld | Repository.NoRepository | Repository.GitUnavailable | Repository.TimedOut,
+      | Repository.GitTooOld
+      | Repository.NoRepository
+      | Repository.GitUnavailable
+      | Repository.TimedOut,
       ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
     >
   >();
@@ -147,7 +156,10 @@ const layersWithDigest = () => {
   expectTypeOf<ReturnType<typeof ProcessRepository.layer>>().toEqualTypeOf<
     Layer.Layer<
       Repository.Repository,
-      Repository.GitTooOld | Repository.NoRepository | Repository.GitUnavailable | Repository.TimedOut,
+      | Repository.GitTooOld
+      | Repository.NoRepository
+      | Repository.GitUnavailable
+      | Repository.TimedOut,
       ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
     >
   >();
@@ -171,7 +183,11 @@ const writes = (
       readonly message: string;
     }) => Effect.Effect<
       Commit,
-      Repository.NoSuchTree | Repository.NoSuchCommit | Repository.NulInMessage | Repository.TooLargeToWrite | Fails
+      | Repository.NoSuchTree
+      | Repository.NoSuchCommit
+      | Repository.NulInMessage
+      | Repository.TooLargeToWrite
+      | Fails
     >
   >();
   expectTypeOf<Repository.Repository["Service"]["moveRef"]>().toEqualTypeOf<
@@ -179,14 +195,25 @@ const writes = (
       readonly ref: RefName;
       readonly from: Option.Option<CommitId>;
       readonly to: CommitId;
-    }) => Effect.Effect<void, Repository.NoSuchCommit | Repository.RefMoved | Repository.RefInTheWay | Fails>
+    }) => Effect.Effect<
+      void,
+      Repository.NoSuchCommit | Repository.RefMoved | Repository.RefInTheWay | Fails
+    >
   >();
-  expectTypeOf<keyof Parameters<Repository.Repository["Service"]["writeCommit"]>[0]>().toEqualTypeOf<
-    "tree" | "parents" | "author" | "message"
-  >();
-  expectTypeOf<Parameters<Repository.Raw["writeCommit"]>[0]["committer"]>().toEqualTypeOf<Signature>();
-  // @ts-expect-error The committer comes from the settings and the clock, never from the caller.
-  const withCommitter = repo.writeCommit({ tree, parents: [parent], author, message: text, committer: person });
+  expectTypeOf<
+    keyof Parameters<Repository.Repository["Service"]["writeCommit"]>[0]
+  >().toEqualTypeOf<"tree" | "parents" | "author" | "message">();
+  expectTypeOf<
+    Parameters<Repository.Raw["writeCommit"]>[0]["committer"]
+  >().toEqualTypeOf<Signature>();
+  const withCommitter = repo.writeCommit({
+    tree,
+    parents: [parent],
+    author,
+    message: text,
+    // @ts-expect-error The committer comes from the settings and the clock, never from the caller.
+    committer: person,
+  });
   // @ts-expect-error A move names where the ref was read, as an Option: a bare id is no answer.
   const bareFrom = repo.moveRef({ ref, from: parent, to: parent });
 
@@ -195,15 +222,26 @@ const writes = (
 
 // Plant (T5): type `ref` of `RefMoved` as `Schema.String`, so the `@ts-expect-error` is unused and the equality fails.
 const writeErrors = (text: string, ref: RefName, tree: TreeId) => {
-  expectTypeOf<ConstructorParameters<typeof Repository.RefMoved>[0]["ref"]>().toEqualTypeOf<RefName>();
-  expectTypeOf<ConstructorParameters<typeof Repository.RefInTheWay>[0]["other"]>().toEqualTypeOf<RefName>();
-  expectTypeOf<ConstructorParameters<typeof Repository.NoSuchTree>[0]["id"]>().toEqualTypeOf<TreeId>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.RefMoved>[0]["ref"]
+  >().toEqualTypeOf<RefName>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.RefInTheWay>[0]["other"]
+  >().toEqualTypeOf<RefName>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.NoSuchTree>[0]["id"]
+  >().toEqualTypeOf<TreeId>();
   // @ts-expect-error A plain string is not a ref name.
   const movedText = new Repository.RefMoved({ ref: text });
   // @ts-expect-error A plain string is not a tree id.
   const treeText = new Repository.NoSuchTree({ id: text });
 
-  return [movedText, treeText, new Repository.RefMoved({ ref }), new Repository.NoSuchTree({ id: tree })];
+  return [
+    movedText,
+    treeText,
+    new Repository.RefMoved({ ref }),
+    new Repository.NoSuchTree({ id: tree }),
+  ];
 };
 
 // Plant (T5): add `Conflict` to nothing, so the answer's errors differ; make `paths` of `Conflict` a plain array, so the
@@ -223,8 +261,12 @@ const merges = (repo: Repository.Repository["Service"], commit: CommitId, text: 
   expectTypeOf<ConstructorParameters<typeof Repository.Conflict>[0]["paths"]>().toEqualTypeOf<
     readonly [Path, ...Array<Path>]
   >();
-  expectTypeOf<ConstructorParameters<typeof Repository.GitTooOld>[0]["found"]>().toEqualTypeOf<string>();
-  expectTypeOf<ConstructorParameters<typeof Repository.GitTooOld>[0]["needs"]>().toEqualTypeOf<string>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.GitTooOld>[0]["found"]
+  >().toEqualTypeOf<string>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.GitTooOld>[0]["needs"]
+  >().toEqualTypeOf<string>();
   expectTypeOf<Repository.GitUnavailable["reason"]>().toEqualTypeOf<
     Repository.NotStarted | Repository.Exited | Repository.Unreadable | Repository.GitTooOld
   >();
@@ -262,14 +304,16 @@ const mergeCommits = () => {
       Repository.Repository
     >
   >();
-  expectTypeOf<ConstructorParameters<typeof MergeCommit.SeveralMergeBases>[0]["bases"]>().toEqualTypeOf<
-    ReadonlyArray<CommitId>
-  >();
+  expectTypeOf<
+    ConstructorParameters<typeof MergeCommit.SeveralMergeBases>[0]["bases"]
+  >().toEqualTypeOf<ReadonlyArray<CommitId>>();
 };
 
 // Plant (T4): type `ref` of `RefNotCommit` as `Schema.String`: the `@ts-expect-error` is unused and the equality fails.
 const refNotCommit = (text: string, ref: RefName) => {
-  expectTypeOf<ConstructorParameters<typeof Repository.RefNotCommit>[0]["ref"]>().toEqualTypeOf<RefName>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.RefNotCommit>[0]["ref"]
+  >().toEqualTypeOf<RefName>();
   // @ts-expect-error A plain string is not a ref name.
   const fromText = new Repository.RefNotCommit({ ref: text, points: "tag" });
 
@@ -295,16 +339,26 @@ const reads = (raw: Repository.Raw, commit: CommitId, path: Path, text: string) 
       path: Path,
     ) => Effect.Effect<
       Option.Option<string>,
-      Repository.NotUtf8 | Repository.NoSuchCommit | Repository.NotAFile | Repository.FileTooLarge | Fails,
+      | Repository.NotUtf8
+      | Repository.NoSuchCommit
+      | Repository.NotAFile
+      | Repository.FileTooLarge
+      | Fails,
       never
     >
   >();
-  expectTypeOf<Repository.Raw["readFile"]>().toEqualTypeOf<Repository.Repository["Service"]["readFile"]>();
+  expectTypeOf<Repository.Raw["readFile"]>().toEqualTypeOf<
+    Repository.Repository["Service"]["readFile"]
+  >();
   expectTypeOf<ConstructorParameters<typeof Repository.NotAFile>[0]["holds"]>().toEqualTypeOf<
     "folder" | "link" | "submodule"
   >();
-  expectTypeOf<ConstructorParameters<typeof Repository.FileTooLarge>[0]["path"]>().toEqualTypeOf<Path>();
-  expectTypeOf<ConstructorParameters<typeof Repository.FileTooLarge>[0]["most"]>().toEqualTypeOf<number>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.FileTooLarge>[0]["path"]
+  >().toEqualTypeOf<Path>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.FileTooLarge>[0]["most"]
+  >().toEqualTypeOf<number>();
   // @ts-expect-error `readText` is written once in `make`: an adapter has none.
   const written = raw.readText;
   // @ts-expect-error The path is a `Path`, never plain text.
@@ -323,17 +377,29 @@ const edits = (raw: Repository.Raw, commit: CommitId, path: Path, text: string) 
       changes: Repository.Edit,
     ) => Effect.Effect<
       TreeId,
-      Repository.FileTooLarge | Repository.NoSuchCommit | Repository.NotAFile | Repository.PathInTheWay | Fails,
+      | Repository.FileTooLarge
+      | Repository.NoSuchCommit
+      | Repository.NotAFile
+      | Repository.PathInTheWay
+      | Fails,
       never
     >
   >();
-  expectTypeOf<Repository.Raw["editTree"]>().toEqualTypeOf<Repository.Repository["Service"]["editTree"]>();
-  expectTypeOf<ConstructorParameters<typeof Repository.PathInTheWay>[0]["path"]>().toEqualTypeOf<Path>();
-  expectTypeOf<ConstructorParameters<typeof Repository.PathInTheWay>[0]["other"]>().toEqualTypeOf<Path>();
-  // @ts-expect-error The paths of an edit are `Path`s, never plain text.
-  const loose = (repo: Repository.Repository["Service"]) => repo.editTree(commit, new Map([[text, "absent" as const]]));
-  // @ts-expect-error A change is new bytes or "absent", never plain text.
-  const wrong = (repo: Repository.Repository["Service"]) => repo.editTree(commit, new Map([[path, text]]));
+  expectTypeOf<Repository.Raw["editTree"]>().toEqualTypeOf<
+    Repository.Repository["Service"]["editTree"]
+  >();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.PathInTheWay>[0]["path"]
+  >().toEqualTypeOf<Path>();
+  expectTypeOf<
+    ConstructorParameters<typeof Repository.PathInTheWay>[0]["other"]
+  >().toEqualTypeOf<Path>();
+  const loose = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The paths of an edit are `Path`s, never plain text.
+    repo.editTree(commit, new Map([[text, "absent" as const]]));
+  const wrong = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error A change is new bytes or "absent", never plain text.
+    repo.editTree(commit, new Map([[path, text]]));
 
   return [loose, wrong, raw];
 };
@@ -387,7 +453,9 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
       never
     >
   >();
-  expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["reason"]>().toEqualTypeOf<"merge" | "root">();
+  expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["reason"]>().toEqualTypeOf<
+    "merge" | "root"
+  >();
   expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["commits"]>().toEqualTypeOf<
     readonly [CommitId, ...Array<CommitId>]
   >();
@@ -397,8 +465,9 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
   const nobody = new Repository.CannotRebase({ reason: "merge", commits: [] });
   // @ts-expect-error A reason is one of the two words.
   const other = new Repository.CannotRebase({ reason: text, commits: [commit] });
-  // @ts-expect-error The call names the commit the branch is moved onto.
-  const noOnto = (repo: Repository.Repository["Service"]) => repo.rebase({ upstream: commit, commit });
+  const noOnto = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The call names the commit the branch is moved onto.
+    repo.rebase({ upstream: commit, commit });
 
   return [written, nobody, other, noOnto];
 };
@@ -406,11 +475,20 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
 // Plant (T9, ticket 1936 slice 2): make `commits` a plain array, so the empty-list line compiles; add `Conflict` to its errors; answer an array and not an `Option`;
 // answer commits with no `NonEmptyReadonlyArray`; leave `parent` out of an entry; give it a requirement `Scope`; leave `committer` out of the input; make
 // `onto` a string.
-const adapterRebase = (raw: Repository.Raw, onto: CommitId, commit: Commit, parent: CommitId, signature: Signature) => {
+const adapterRebase = (
+  raw: Repository.Raw,
+  onto: CommitId,
+  commit: Commit,
+  parent: CommitId,
+  signature: Signature,
+) => {
   expectTypeOf<Repository.Raw["rebase"]>().toEqualTypeOf<
     (rebase: {
       readonly onto: CommitId;
-      readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit; readonly parent: CommitId }>;
+      readonly commits: NonEmptyReadonlyArray<{
+        readonly commit: Commit;
+        readonly parent: CommitId;
+      }>;
       readonly committer: Signature;
     }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit>>, Fails, never>
   >();
@@ -516,7 +594,10 @@ it("T4 scenario: RefNotCommit names the ref as a RefName, so text that is no ref
 // T6. Plant: export a copy of the check that skips links, and the identity line fails; type `at` as plain text to a boolean, and the type line fails.
 const editCheck = () => {
   expectTypeOf(CommitEdit.check).toEqualTypeOf<
-    (changes: Repository.Edit, at: CommitEdit.At) => Result.Result<void, Repository.NotAFile | Repository.PathInTheWay>
+    (
+      changes: Repository.Edit,
+      at: CommitEdit.At,
+    ) => Result.Result<void, Repository.NotAFile | Repository.PathInTheWay>
   >();
   expectTypeOf<CommitEdit.At>().toEqualTypeOf<(path: string) => CommitEdit.Kind | undefined>();
   expectTypeOf<CommitEdit.Kind>().toEqualTypeOf<"file" | "folder" | "link" | "submodule">();

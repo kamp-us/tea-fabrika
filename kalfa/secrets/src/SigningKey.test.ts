@@ -3,6 +3,7 @@
 // request.
 import { expect, it } from "@effect/vitest";
 import { Context, Effect } from "effect";
+
 import * as Name from "./Name.ts";
 import {
   ACCEPTED_NAME_CLASSES,
@@ -16,7 +17,9 @@ import { MaySign } from "./Sign.test-support.ts";
 import * as Signature from "./Signature.ts";
 import * as SigningKey from "./SigningKey.ts";
 
-class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()("@kalfa/secrets/test/MayRotate") {}
+class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()(
+  "@kalfa/secrets/test/MayRotate",
+) {}
 
 /** A given key declared from a drawn name, an algorithm and a place: the checks that stand where the types stop are stepped over here. */
 const given = (name: string, algorithm: Signature.Algorithm, place: string) =>
@@ -59,7 +62,10 @@ it.effect.prop(
             for (const each of accepted) {
               const key = make(each.text, algorithm, place);
 
-              expect(key.name, `${id} ${algorithm.name} ${place} ${each.id}: the name is the text`).toBe(each.text);
+              expect(
+                key.name,
+                `${id} ${algorithm.name} ${place} ${each.id}: the name is the text`,
+              ).toBe(each.text);
               expect(key.object, `${id} ${algorithm.name} ${place} ${each.id}: the object`).toBe(
                 Name.object(each.text),
               );
@@ -67,8 +73,12 @@ it.effect.prop(
                 key.algorithm,
                 `${id} ${algorithm.name} ${place} ${each.id}: the very algorithm it was given`,
               ).toBe(algorithm);
-              expect(key.place, `${id} ${algorithm.name} ${place} ${each.id}: the place`).toBe(place);
-              expect(key.kind, `${id} ${each.id}: its kind`).toBe(id === "given" ? "given" : "generated");
+              expect(key.place, `${id} ${algorithm.name} ${place} ${each.id}: the place`).toBe(
+                place,
+              );
+              expect(key.kind, `${id} ${each.id}: its kind`).toBe(
+                id === "given" ? "given" : "generated",
+              );
             }
           }
         }
@@ -96,12 +106,20 @@ it.effect.prop(
         }
 
         for (const place of ["disk", "", "STORE", "memory ", "undefined"]) {
-          expect(() => make(name, Signature.ed25519, place), `${id}: the place ${JSON.stringify(place)}`).toThrow(name);
+          expect(
+            () => make(name, Signature.ed25519, place),
+            `${id}: the place ${JSON.stringify(place)}`,
+          ).toThrow(name);
         }
 
         expect(
-          // @ts-expect-error a place of `undefined` is none of the three, and the types refuse it before the guard does
-          () => SigningKey.given(name, { algorithm: Signature.ed25519, sign: MaySign, place: undefined }),
+          () =>
+            // @ts-expect-error a place of `undefined` is none of the three, and the types refuse it before the guard does
+            SigningKey.given(name, {
+              algorithm: Signature.ed25519,
+              sign: MaySign,
+              place: undefined,
+            }),
           "given: no place",
         ).toThrow(name);
       }

@@ -1,6 +1,7 @@
 // T1: the brands. Compile the exact bad expressions, never execute them.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Duration } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import type * as Diff from "./Diff.ts";
 import type * as Ref from "./Ref.ts";
@@ -36,7 +37,13 @@ it("type: a plain string is not a CommitId, a RefName or a BranchName, and a Bra
 });
 
 // Plant: give `BlobId` the brand `@kalfa/git/TreeId`, so the `@ts-expect-error` lines below go unused.
-const treeBrands = (text: string, tree: Tree.TreeId, blob: Tree.BlobId, commit: CommitId.CommitId, path: Tree.Path) => {
+const treeBrands = (
+  text: string,
+  tree: Tree.TreeId,
+  blob: Tree.BlobId,
+  commit: CommitId.CommitId,
+  path: Tree.Path,
+) => {
   // @ts-expect-error A plain string is not a tree id.
   const treeFromText: Tree.TreeId = text;
   // @ts-expect-error A plain string is not a blob id.
@@ -108,7 +115,15 @@ const patchBrands = (
   expectTypeOf<Diff.PatchId>().not.toEqualTypeOf<string>();
   expectTypeOf<Diff.PatchId>().not.toEqualTypeOf<CommitId.CommitId>();
 
-  return [patchFromText, patchFromCommit, patchFromTree, patchFromBlob, commitFromPatch, treeFromPatch, blobFromPatch];
+  return [
+    patchFromText,
+    patchFromCommit,
+    patchFromTree,
+    patchFromBlob,
+    commitFromPatch,
+    treeFromPatch,
+    blobFromPatch,
+  ];
 };
 
 it("type: a plain string, a CommitId, a TreeId and a BlobId are no PatchId, and a PatchId is none of them", () => {
@@ -126,8 +141,11 @@ const killTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Setting
   const decodedLimits: Settings.Settings["limits"] = decodedWithout;
   // @ts-expect-error An encoded value without kill is not limits: an app gives kill, and there is no default.
   const encodedLimits: (typeof Settings.Settings)["Encoded"]["limits"] = encodedWithout;
-  // @ts-expect-error An encoded kill that is undefined is not text.
-  const undefinedKill: (typeof Settings.Settings)["Encoded"]["limits"] = { ...encoded.limits, kill: undefined };
+  const undefinedKill: (typeof Settings.Settings)["Encoded"]["limits"] = {
+    ...encoded.limits,
+    // @ts-expect-error An encoded kill that is undefined is not text.
+    kill: undefined,
+  };
   expectTypeOf<Settings.Settings["limits"]["kill"]>().toEqualTypeOf<string>();
   expectTypeOf<(typeof Settings.Settings)["Encoded"]["limits"]["kill"]>().toEqualTypeOf<string>();
   expectTypeOf<typeof Settings.killWait>().returns.toEqualTypeOf<Duration.Duration>();
@@ -143,15 +161,21 @@ it("T5 type: limits.kill is required text in the decoded and the encoded setting
 // Plant: declare `remote` as `Schema.optionalKey(DurationText)`, so the first `@ts-expect-error` below goes unused; give it
 // `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as
 // `Schema.DurationFromString`, so the decoded type is no `string`.
-const remoteTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
+const remoteTypes = (
+  decoded: Settings.Settings,
+  encoded: (typeof Settings.Settings)["Encoded"],
+) => {
   const { remote: _decodedRemote, ...decodedWithout } = decoded.limits;
   const { remote: _encodedRemote, ...encodedWithout } = encoded.limits;
   // @ts-expect-error A decoded value without remote is not limits: remote is required.
   const decodedLimits: Settings.Settings["limits"] = decodedWithout;
   // @ts-expect-error An encoded value without remote is not limits: an app gives remote, and there is no default.
   const encodedLimits: (typeof Settings.Settings)["Encoded"]["limits"] = encodedWithout;
-  // @ts-expect-error An encoded remote that is undefined is not text.
-  const undefinedRemote: (typeof Settings.Settings)["Encoded"]["limits"] = { ...encoded.limits, remote: undefined };
+  const undefinedRemote: (typeof Settings.Settings)["Encoded"]["limits"] = {
+    ...encoded.limits,
+    // @ts-expect-error An encoded remote that is undefined is not text.
+    remote: undefined,
+  };
   expectTypeOf<Settings.Settings["limits"]["remote"]>().toEqualTypeOf<string>();
   expectTypeOf<(typeof Settings.Settings)["Encoded"]["limits"]["remote"]>().toEqualTypeOf<string>();
   expectTypeOf<typeof Settings.remoteLimit>().returns.toEqualTypeOf<Duration.Duration>();
@@ -173,8 +197,11 @@ const staleTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settin
   const decodedLimits: Settings.Settings["limits"] = decodedWithout;
   // @ts-expect-error An encoded value without stale is not limits: an app gives stale, and there is no default.
   const encodedLimits: (typeof Settings.Settings)["Encoded"]["limits"] = encodedWithout;
-  // @ts-expect-error An encoded stale that is undefined is not text.
-  const undefinedStale: (typeof Settings.Settings)["Encoded"]["limits"] = { ...encoded.limits, stale: undefined };
+  const undefinedStale: (typeof Settings.Settings)["Encoded"]["limits"] = {
+    ...encoded.limits,
+    // @ts-expect-error An encoded stale that is undefined is not text.
+    stale: undefined,
+  };
   expectTypeOf<Settings.Settings["limits"]["stale"]>().toEqualTypeOf<string>();
   expectTypeOf<(typeof Settings.Settings)["Encoded"]["limits"]["stale"]>().toEqualTypeOf<string>();
   expectTypeOf<typeof Settings.staleAge>().returns.toEqualTypeOf<Duration.Duration>();

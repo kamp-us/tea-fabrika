@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { IdReused, RemoteLedger } from "@kalfa/ledger";
 import { Effect, type Layer } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as SecretsLedger from "./LedgerSlots.ts";
 import type * as Name from "./Name.ts";
@@ -22,7 +23,9 @@ const ledgerTypes = (use: Secrets.Use, sign: ReturnType<Secrets.Use["sign"]>) =>
   expectTypeOf(SecretsLedger.keeping).toEqualTypeOf<
     Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | SecretsLedger.Keeping>
   >();
-  expectTypeOf<SecretsLedger.Keeping["Service"]["connect"]>().toEqualTypeOf<Effect.Effect<void, never, RemoteLedger>>();
+  expectTypeOf<SecretsLedger.Keeping["Service"]["connect"]>().toEqualTypeOf<
+    Effect.Effect<void, never, RemoteLedger>
+  >();
 
   // A fetch and a sign may be refused by the ledger; the public keys are only read, so they are not.
   expectTypeOf<Effect.Error<ReturnType<typeof use.fetch>>>().toEqualTypeOf<
@@ -31,7 +34,9 @@ const ledgerTypes = (use: Secrets.Use, sign: ReturnType<Secrets.Use["sign"]>) =>
   expectTypeOf<Effect.Error<typeof sign>>().toEqualTypeOf<
     Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
   >();
-  expectTypeOf<Effect.Error<ReturnType<typeof use.publicKeys>>>().toEqualTypeOf<Errors.SecretsUnavailable>();
+  expectTypeOf<
+    Effect.Error<ReturnType<typeof use.publicKeys>>
+  >().toEqualTypeOf<Errors.SecretsUnavailable>();
   expectTypeOf<Effect.Error<ReturnType<typeof use.publicKey>>>().toEqualTypeOf<
     Errors.SecretMissing | Errors.SecretsUnavailable
   >();
@@ -49,11 +54,15 @@ const ledgerTypes = (use: Secrets.Use, sign: ReturnType<Secrets.Use["sign"]>) =>
 
   // @ts-expect-error a broken row is no refusal: it is a reason of SecretsUnavailable
   const wrongReason = sign.pipe(Effect.catchReason("SecretsRefused", "BadRow", () => Effect.void));
-  // @ts-expect-error a refusal is no reason of SecretsUnavailable
-  const wrongParent = sign.pipe(Effect.catchReason("SecretsUnavailable", "TooBig", () => Effect.void));
+  const wrongParent = sign.pipe(
+    // @ts-expect-error a refusal is no reason of SecretsUnavailable
+    Effect.catchReason("SecretsUnavailable", "TooBig", () => Effect.void),
+  );
 
   // The reasons are the Ledger's own classes, and the core's own failures beside them.
-  expectTypeOf<Errors.SecretsRefused["reason"]["_tag"]>().toEqualTypeOf<"AdmissionRefused" | "TooBig" | "IdReused">();
+  expectTypeOf<Errors.SecretsRefused["reason"]["_tag"]>().toEqualTypeOf<
+    "AdmissionRefused" | "TooBig" | "IdReused"
+  >();
   expectTypeOf<Errors.SecretsUnavailable["reason"]["_tag"]>().toEqualTypeOf<
     "StoreFailed" | "RecordFailed" | "Unreachable" | "StorageFailed" | "BadRow"
   >();

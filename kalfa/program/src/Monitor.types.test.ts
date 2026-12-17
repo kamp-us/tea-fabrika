@@ -5,9 +5,13 @@
 // so a refusal that stops being a compile error fails `tsc` as an unused directive. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+
 import { Process, Program } from "./index.ts";
 
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 type Ref = typeof Process.Ref.Type;
 
@@ -57,32 +61,47 @@ const downTypes = () => {
 
       if (message._tag === "down" && "pid" in message) {
         expectTypeOf(message.pid).toEqualTypeOf<typeof Process.Pid.Type>();
-        expectTypeOf(message.reason._tag).toEqualTypeOf<"normal" | "shutdown" | "killed" | "defect">();
+        expectTypeOf(message.reason._tag).toEqualTypeOf<
+          "normal" | "shutdown" | "killed" | "defect"
+        >();
       }
 
       yield* Effect.void;
     }),
   );
 
-  const ended: Down = { _tag: "down", ref, process: name, pid: caller.pid, reason: { _tag: "killed" } };
+  const ended: Down = {
+    _tag: "down",
+    ref,
+    process: name,
+    pid: caller.pid,
+    reason: { _tag: "killed" },
+  };
   const noproc: Down = { _tag: "down", ref, process: name, reason: { _tag: "noproc" } };
 
-  // @ts-expect-error a takeover keeps the pid, so no down message carries `taken_over`
-  const takenOver: Down = { _tag: "down", ref, process: name, pid: caller.pid, reason: { _tag: "taken_over" } };
+  const takenOver: Down = {
+    _tag: "down",
+    ref,
+    process: name,
+    pid: caller.pid,
+    // @ts-expect-error a takeover keeps the pid, so no down message carries `taken_over`
+    reason: { _tag: "taken_over" },
+  };
   // @ts-expect-error a down message for a pid that ended has its pid
   const noPid: Down = { _tag: "down", ref, process: name, reason: { _tag: "killed" } };
 
   // A `noproc` down message has no pid: its keys are the ref, the process and the reason.
-  expectTypeOf<keyof Extract<Down, { readonly reason: { readonly _tag: "noproc" } }>>().toEqualTypeOf<
-    "_tag" | "ref" | "process" | "reason"
-  >();
+  expectTypeOf<
+    keyof Extract<Down, { readonly reason: { readonly _tag: "noproc" } }>
+  >().toEqualTypeOf<"_tag" | "ref" | "process" | "reason">();
 
   return [lander, ended, noproc, takenOver, noPid];
 };
 
 // M10. Plant: type the in-step monitor's error as `unknown`, and the guard's error line is red.
 const guardTypes = () => {
-  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Effect.fail(new Refused()), call);
   const guarded = guard(Process.monitor(name));
 
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<Refused>();

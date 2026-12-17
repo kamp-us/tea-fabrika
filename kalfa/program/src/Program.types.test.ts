@@ -6,6 +6,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Console, Effect, Layer, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
+
 import { Journal, Program, State } from "./index.ts";
 
 const Lookup = Schema.TaggedStruct("lookup", { user: Schema.String });
@@ -19,7 +20,10 @@ const SeenText = State.make("seen", { schema: Schema.String, defaultValue: () =>
 const SeenOne = State.make("seen", { schema: Schema.Literal(1), defaultValue: () => 1 as const });
 
 /** A state whose value is a union of literals. */
-const Phase = State.make("phase", { schema: Schema.Literals(["a", "b"]), defaultValue: () => "a" as const });
+const Phase = State.make("phase", {
+  schema: Schema.Literals(["a", "b"]),
+  defaultValue: () => "a" as const,
+});
 
 /** A client that answers nothing: no law here sends a request. */
 const silent = Layer.succeed(
@@ -49,7 +53,9 @@ const counter = Program.make("counter").pipe(
 const journalTypes = () => {
   const stream = Stream.make(Lookup.make({ user: "octocat" })).pipe(github());
   const drained = stream.pipe(Stream.runDrain);
-  const provided = drained.pipe(Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(silent))));
+  const provided = drained.pipe(
+    Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(silent))),
+  );
 
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<HttpClient.HttpClient | Journal>();
   expectTypeOf<Stream.Error<typeof stream>>().toEqualTypeOf<never>();
@@ -69,7 +75,9 @@ const stateTypes = () => {
   const stream = Stream.make(1).pipe(counter());
   const provided = stream.pipe(Stream.runDrain, Effect.provide(Journal.layerMemory));
 
-  expectTypeOf<Effect.Services<typeof step>>().toEqualTypeOf<State.State<"seen", number> | State.Write>();
+  expectTypeOf<Effect.Services<typeof step>>().toEqualTypeOf<
+    State.State<"seen", number> | State.Write
+  >();
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<Journal>();
   expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<never>();
 };
@@ -170,9 +178,12 @@ const outputTypes = () => {
   const shown = Program.make("p").pipe(Program.outputs(Schema.Finite, reading));
 
   const both = Program.make("p").pipe(
-    Program.outputs(Schema.Struct({ seen: Schema.Finite, phase: Schema.Literals(["a", "b"]) }), function* () {
-      return { seen: yield* Seen, phase: yield* Phase };
-    }),
+    Program.outputs(
+      Schema.Struct({ seen: Schema.Finite, phase: Schema.Literals(["a", "b"]) }),
+      function* () {
+        return { seen: yield* Seen, phase: yield* Phase };
+      },
+    ),
   );
 
   expectTypeOf(Stream.empty.pipe(shown())).toEqualTypeOf<Stream.Stream<number, never, Journal>>();
@@ -236,8 +247,9 @@ const argsTypes = () => {
   // @ts-expect-error a program with args called with another type
   const wrong = () => withArgs({ token: 1 });
 
-  // @ts-expect-error `args` in the step of a program with no args
-  const destructured = () => Program.make("n").pipe(Program.inputs(Schema.Finite, (_n, { args: _a }) => Effect.void));
+  const destructured = () =>
+    // @ts-expect-error `args` in the step of a program with no args
+    Program.make("n").pipe(Program.inputs(Schema.Finite, (_n, { args: _a }) => Effect.void));
 
   return [given, missing, wrong, destructured];
 };
@@ -259,10 +271,16 @@ const nothing = function* () {
 // T7. Plant: drop the invariant markers, and the second-inputs and second-outputs lines compile.
 const onceTypes = () => {
   expectTypeOf(
-    Program.make("p").pipe(Program.inputs(Schema.Finite, nothing), Program.outputs(Schema.Finite, reading)),
+    Program.make("p").pipe(
+      Program.inputs(Schema.Finite, nothing),
+      Program.outputs(Schema.Finite, reading),
+    ),
   ).not.toBeNever();
   expectTypeOf(
-    Program.make("p").pipe(Program.outputs(Schema.Finite, reading), Program.inputs(Schema.Finite, nothing)),
+    Program.make("p").pipe(
+      Program.outputs(Schema.Finite, reading),
+      Program.inputs(Schema.Finite, nothing),
+    ),
   ).not.toBeNever();
 
   // @ts-expect-error a second inputs
@@ -295,7 +313,9 @@ const asEffect = Program.make("p").pipe(
 
 /** The error type parameter of a program: what its steps can fail with. */
 type StepError<P> =
-  P extends Program.Program<infer _Name, infer _Args, infer _In, infer _Out, infer E, infer _R> ? E : "no program";
+  P extends Program.Program<infer _Name, infer _Args, infer _In, infer _Out, infer E, infer _R>
+    ? E
+    : "no program";
 
 // T8. Plant: keep only the generator overload, and the Effect line fails. The stream no longer carries a step's error, so the two programs' own error
 // parameters are compared.
@@ -304,7 +324,9 @@ const formTypes = () => {
   const fromEffect = Stream.make(1).pipe(asEffect());
 
   expectTypeOf<StepError<typeof asEffect>>().toEqualTypeOf<StepError<typeof asGenerator>>();
-  expectTypeOf<Stream.Services<typeof fromEffect>>().toEqualTypeOf<Stream.Services<typeof fromGenerator>>();
+  expectTypeOf<Stream.Services<typeof fromEffect>>().toEqualTypeOf<
+    Stream.Services<typeof fromGenerator>
+  >();
   expectTypeOf<StepError<typeof asEffect>>().toEqualTypeOf<"no">();
 };
 
@@ -346,7 +368,14 @@ const openedTypes = () => {
 // ---- T11: a program's step errors are covariant
 
 /** A program of `asGenerator`'s shape whose steps may fail with `E`. */
-type SeenProgram<E> = Program.Program<"p", never, number, never, E, State.State<"seen", number> | State.Write>;
+type SeenProgram<E> = Program.Program<
+  "p",
+  never,
+  number,
+  never,
+  E,
+  State.State<"seen", number> | State.Write
+>;
 
 // T11. Plant: delete the `error` slot of the program's marker, and the refusal compiles; make it `Types.Invariant<E>`, and the wider line is red.
 const errorTypes = () => {
@@ -360,7 +389,15 @@ const errorTypes = () => {
 
 // The positive lines run once when the file loads, so vitest by path runs them for real; each refusal is a thunk, kept and never called, since its line
 // is the compile error.
-const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes(), errorTypes()];
+const refusals = [
+  journalTypes(),
+  clashTypes(),
+  outputTypes(),
+  argsTypes(),
+  onceTypes(),
+  openedTypes(),
+  errorTypes(),
+];
 
 stateTypes();
 

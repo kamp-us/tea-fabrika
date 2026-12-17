@@ -5,6 +5,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
 import { Schema } from "effect";
+
 import { State } from "./index.ts";
 
 /** A service a schema may need. */
@@ -20,7 +21,10 @@ type Encodes = Schema.Codec<number, number, never, Needs>;
 // T6. Plant: accept a plain `string` name, and the string line compiles; drop `never` from the schema's decoding services, and the service line compiles.
 const stateTypes = () => {
   const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
-  const Mode = State.make("mode", { schema: Schema.Literals(["idle", "busy"]), defaultValue: () => "idle" as const });
+  const Mode = State.make("mode", {
+    schema: Schema.Literals(["idle", "busy"]),
+    defaultValue: () => "idle" as const,
+  });
 
   // A declaration is its own requirement: a read is an Effect with no error that needs it, and a write needs it and `Write`.
   expectTypeOf(Seen).toEqualTypeOf<State.State<"seen", number>>();
@@ -46,14 +50,18 @@ const stateTypes = () => {
   expectTypeOf<State.State<"seen", number>>().toExtend<State.Any>();
 
   // A name is one literal word: not a plain text, not a text pattern and not a union.
-  // @ts-expect-error a name typed as a plain text
-  const plain = (name: string) => State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
-  // @ts-expect-error a name typed as a text pattern with a literal start
-  const startsWith = (name: `x${string}`) => State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
-  // @ts-expect-error a name typed as every uppercase text
-  const uppercase = (name: Uppercase<string>) => State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
-  // @ts-expect-error a name typed as a union of two words
-  const union = (name: "left" | "right") => State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
+  const plain = (name: string) =>
+    // @ts-expect-error a name typed as a plain text
+    State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
+  const startsWith = (name: `x${string}`) =>
+    // @ts-expect-error a name typed as a text pattern with a literal start
+    State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
+  const uppercase = (name: Uppercase<string>) =>
+    // @ts-expect-error a name typed as every uppercase text
+    State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
+  const union = (name: "left" | "right") =>
+    // @ts-expect-error a name typed as a union of two words
+    State.make(name, { schema: Schema.Finite, defaultValue: () => 0 });
 
   const options = { schema: Schema.Finite, defaultValue: () => 0 };
   // @ts-expect-error a plain text as an explicit type argument

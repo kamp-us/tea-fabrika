@@ -4,6 +4,7 @@
 // model is made up: the package names no app's words.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import type { Denied, PermissionsUnavailable, Proof } from "./index.ts";
 import { Model, Permission, Relation, RelationshipStore } from "./index.ts";
 
@@ -20,7 +21,10 @@ const library = Model.make("library")
       read: (r) => r.union("edit"),
     },
   })
-  .type("shelf", { relations: { keeper: Relation.one(["reader"]) }, permissions: { hold: (r) => r.union("keeper") } });
+  .type("shelf", {
+    relations: { keeper: Relation.one(["reader"]) },
+    permissions: { hold: (r) => r.union("keeper") },
+  });
 
 class MayEdit extends Permission<MayEdit>()("t2092/types/MayEdit", {
   model: library,
@@ -127,8 +131,9 @@ const guardTypes = () => {
   // @ts-expect-error another class's proof is not provided for this one
   const otherProof = (proof: Proof<MayRead>) => step.pipe(MayEdit.provide(proof));
 
-  // @ts-expect-error a permission is made in a class of its own: Permission<Self>()
-  const orphan = () => Permission()("t2092/types/Orphan", { model: library, on: "book", permission: "edit" });
+  const orphan = () =>
+    // @ts-expect-error a permission is made in a class of its own: Permission<Self>()
+    Permission()("t2092/types/Orphan", { model: library, on: "book", permission: "edit" });
 
   return [unguarded, otherProof, orphan];
 };

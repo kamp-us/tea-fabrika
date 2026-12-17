@@ -4,9 +4,18 @@
 // so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Array as Arr, Effect, Layer, Option, Result, Stream } from "effect";
+
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
-import type { BadEntry, EmptyTypes, Failure, IdReused, Refusal, RevisionConflict, TooBig } from "./Errors.ts";
+import type {
+  BadEntry,
+  EmptyTypes,
+  Failure,
+  IdReused,
+  Refusal,
+  RevisionConflict,
+  TooBig,
+} from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
 import type * as LedgerTest from "./LedgerTest.test-support.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
@@ -28,9 +37,13 @@ const callTypes = (
   flag: boolean,
 ) => {
   // An append answers a `Placed`, or a refusal or a failure.
-  expectTypeOf(ledger.append(stream, id, entry)).toEqualTypeOf<Effect.Effect<Placed, Refusal | Failure>>();
+  expectTypeOf(ledger.append(stream, id, entry)).toEqualTypeOf<
+    Effect.Effect<Placed, Refusal | Failure>
+  >();
   // A read gives entries and fails as a failure, or as the one error of its own, an empty list of types: a refusal is an answer to an append.
-  expectTypeOf(ledger.read(stream, after)).toEqualTypeOf<Stream.Stream<Entry, EmptyTypes | Failure>>();
+  expectTypeOf(ledger.read(stream, after)).toEqualTypeOf<
+    Stream.Stream<Entry, EmptyTypes | Failure>
+  >();
 
   // There is no append without an id, and the id is an `EntryId`, never plain text.
   // @ts-expect-error an append names its id
@@ -45,9 +58,15 @@ const callTypes = (
   const noStream = ledger.read(after);
 
   // A transaction answers what its step returns, or fails as a refusal or a failure: for a step that answers a number, nothing, a union and never.
-  expectTypeOf(ledger.transaction(() => 1)).toEqualTypeOf<Effect.Effect<number, Refusal | Failure>>();
-  expectTypeOf(ledger.transaction(() => {})).toEqualTypeOf<Effect.Effect<void, Refusal | Failure>>();
-  expectTypeOf(ledger.transaction(() => (flag ? "a" : 2))).toEqualTypeOf<Effect.Effect<"a" | 2, Refusal | Failure>>();
+  expectTypeOf(ledger.transaction(() => 1)).toEqualTypeOf<
+    Effect.Effect<number, Refusal | Failure>
+  >();
+  expectTypeOf(ledger.transaction(() => {})).toEqualTypeOf<
+    Effect.Effect<void, Refusal | Failure>
+  >();
+  expectTypeOf(ledger.transaction(() => (flag ? "a" : 2))).toEqualTypeOf<
+    Effect.Effect<"a" | 2, Refusal | Failure>
+  >();
   expectTypeOf(
     ledger.transaction(() => {
       throw new Error("a step that gives up");
@@ -71,9 +90,13 @@ const callTypes = (
   const noPrefix = ledger.streams();
 
   // The service has exactly the six calls.
-  expectTypeOf<keyof Service>().toEqualTypeOf<"append" | "read" | "wait" | "follow" | "streams" | "transaction">();
+  expectTypeOf<keyof Service>().toEqualTypeOf<
+    "append" | "read" | "wait" | "follow" | "streams" | "transaction"
+  >();
   expectTypeOf<Parameters<Service["transaction"]>["length"]>().toEqualTypeOf<1>();
-  expectTypeOf<Parameters<Service["transaction"]>[0]>().parameters.toEqualTypeOf<[tx: Ledger.Transaction]>();
+  expectTypeOf<Parameters<Service["transaction"]>[0]>().parameters.toEqualTypeOf<
+    [tx: Ledger.Transaction]
+  >();
   expectTypeOf<Parameters<Service["append"]>>().toEqualTypeOf<
     [stream: string, id: EntryId, entry: NewEntry, options?: Ledger.AppendOptions | undefined]
   >();
@@ -142,9 +165,21 @@ const optionTypes = (
   const undefinedTypes = ledger.read(stream, after, { types: undefined });
 
   expectTypeOf<Ledger.AppendOptions>().toEqualTypeOf<{ readonly expectedRevision?: Revision }>();
-  expectTypeOf<Ledger.ReadOptions>().toEqualTypeOf<{ readonly types?: Arr.NonEmptyReadonlyArray<string> }>();
+  expectTypeOf<Ledger.ReadOptions>().toEqualTypeOf<{
+    readonly types?: Arr.NonEmptyReadonlyArray<string>;
+  }>();
 
-  return [ok, plainNumber, undefinedRevision, maybeRevision, otherName, reads, emptyTypes, mayBeEmpty, undefinedTypes];
+  return [
+    ok,
+    plainNumber,
+    undefinedRevision,
+    maybeRevision,
+    otherName,
+    reads,
+    emptyTypes,
+    mayBeEmpty,
+    undefinedTypes,
+  ];
 };
 
 it("D2 type: expectedRevision is a Revision left out when there is no check, and types a non-empty list left out when there is no filter, written every way they can be", () => {
@@ -171,10 +206,15 @@ const handleTypes = (
   expectTypeOf(tx.read(stream, after)).toEqualTypeOf<Ledger.Page>();
   expectTypeOf(tx.get(stream, id)).toEqualTypeOf<Option.Option<Entry>>();
   expectTypeOf(tx.head(stream)).toEqualTypeOf<Ledger.Head>();
-  expectTypeOf(tx.append(stream, id, entry)).toEqualTypeOf<Result.Result<Placed, BadEntry | TooBig | IdReused>>();
+  expectTypeOf(tx.append(stream, id, entry)).toEqualTypeOf<
+    Result.Result<Placed, BadEntry | TooBig | IdReused>
+  >();
 
   // A head is a revision and a position, and nothing else.
-  expectTypeOf<Ledger.Head>().toEqualTypeOf<{ readonly revision: Revision; readonly position: Position }>();
+  expectTypeOf<Ledger.Head>().toEqualTypeOf<{
+    readonly revision: Revision;
+    readonly position: Position;
+  }>();
 
   // `append` takes three parameters: a step has no expected revision to give, since nothing else appends while it runs.
   expectTypeOf<Parameters<Ledger.Transaction["append"]>>().toEqualTypeOf<
@@ -183,7 +223,9 @@ const handleTypes = (
   expectTypeOf<Parameters<Ledger.Transaction["read"]>>().toEqualTypeOf<
     [stream: string, after: Revision, options?: Ledger.StepReadOptions | undefined]
   >();
-  expectTypeOf<Parameters<Ledger.Transaction["get"]>>().toEqualTypeOf<[stream: string, id: EntryId]>();
+  expectTypeOf<Parameters<Ledger.Transaction["get"]>>().toEqualTypeOf<
+    [stream: string, id: EntryId]
+  >();
   expectTypeOf<Parameters<Ledger.Transaction["head"]>>().toEqualTypeOf<[stream: string]>();
 
   // A plain-text id and a plain number to read after are no call.
@@ -195,16 +237,23 @@ const handleTypes = (
   const numberAfter = tx.read(stream, count);
 
   // A step is a plain function: one that answers a Promise is no step, and the types say so.
-  // @ts-expect-error a step that answers a Promise is no step: the types refuse it, and the memory ledger refuses it again when it runs
   // @effect-diagnostics-next-line promiseInEffectSuccess:off -- the call is the mistake this line holds
-  const asyncStep: Effect.Effect<unknown, Refusal | Failure> = ledger.transaction(() => Promise.resolve(count));
+  const asyncStep: Effect.Effect<unknown, Refusal | Failure> = ledger.transaction(() =>
+    // @ts-expect-error a step that answers a Promise is no step: the types refuse it, and the memory ledger refuses it again when it runs
+    Promise.resolve(count),
+  );
 
   return [textId, textAppend, numberAfter, asyncStep];
 };
 
 // T13, a step's read answers one page (ticket 2900). Plant: type `next` as `Option<Position>` (the page line fails, and a position is a next); put `limit` on
 // `ReadOptions` (the plain read's options line fails).
-const pageTypes = (tx: Ledger.Transaction, stream: string, after: Revision, at: Option.Option<Position>) => {
+const pageTypes = (
+  tx: Ledger.Transaction,
+  stream: string,
+  after: Revision,
+  at: Option.Option<Position>,
+) => {
   // A page is the entries it gives and the revision to read after next: no more, and a revision, never a position.
   expectTypeOf<Ledger.Page>().toEqualTypeOf<{
     readonly entries: ReadonlyArray<Entry>;
@@ -283,7 +332,9 @@ const remoteTypes = (
     Effect.Effect<Placed, Refusal | Failure>
   >();
   expectTypeOf<RevisionConflict>().toExtend<Refusal>();
-  expectTypeOf(remote.read(stream, head)).toEqualTypeOf<Stream.Stream<Entry, EmptyTypes | Failure>>();
+  expectTypeOf(remote.read(stream, head)).toEqualTypeOf<
+    Stream.Stream<Entry, EmptyTypes | Failure>
+  >();
 
   // @ts-expect-error a RemoteLedger has no transaction
   const noTransaction = remote.transaction(() => 1);
@@ -291,7 +342,9 @@ const remoteTypes = (
   // The Ledger is a RemoteLedger, and the memory ledger gives both.
   expectTypeOf<Service>().toExtend<Remote>();
   // A call, not the function's type: the layer is generic in its list of admissions (2085), and a call with none needs nothing.
-  expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<Layer.Layer<Ledger.Ledger | Ledger.RemoteLedger>>();
+  expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<
+    Layer.Layer<Ledger.Ledger | Ledger.RemoteLedger>
+  >();
 
   // A provider that gives only the Ledger is no Subject, and a Subject is a RemoteSubject.
   // @ts-expect-error a Subject gives the RemoteLedger too

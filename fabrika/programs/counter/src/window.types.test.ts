@@ -13,6 +13,7 @@ import { defineWindow, type WindowProps } from "@kampus/libfabrika";
 import { Record as Rec, Array as Arr, String as Str, Exit, Predicate, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import { counter, counterKeys, counterMachine, counterModel } from "./program.ts";
 import type { CounterWindow } from "./window.tsx";
 import { counterWindow } from "./window.tsx";
@@ -62,8 +63,11 @@ describe("P14 S1.4: the counter's window accepts its own data and emits only its
     defineWindow(counter, { ...counterWindow, data: Schema.Struct({ count: Schema.String }) });
     // @ts-expect-error a decoder for unknown data does not check the program's view
     defineWindow(counter, { ...counterWindow, data: Schema.Unknown });
-    // @ts-expect-error a View that takes other props is not this program's window
-    defineWindow(counter, { ...counterWindow, View: (props: { readonly name: string }) => props.name });
+    defineWindow(counter, {
+      ...counterWindow,
+      // @ts-expect-error a View that takes other props is not this program's window
+      View: (props: { readonly name: string }) => props.name,
+    });
     // @ts-expect-error a key row for an input the counter does not have
     defineWindow(counter, { ...counterWindow, keys: { ...counterKeys, "counter.double": ["d"] } });
   });
@@ -74,7 +78,14 @@ describe("P14 S1.4: the counter's window accepts its own data and emits only its
     const decode = Schema.decodeUnknownExit(counterWindow.data);
 
     const wrong = fc.oneof(
-      fc.record({ count: fc.oneof(fc.string(), fc.double({ noInteger: true }), fc.boolean(), fc.constant(null)) }),
+      fc.record({
+        count: fc.oneof(
+          fc.string(),
+          fc.double({ noInteger: true }),
+          fc.boolean(),
+          fc.constant(null),
+        ),
+      }),
       fc.record({ total: fc.integer() }),
       fc.anything().filter((u) => !Predicate.isObjectOrArray(u) || !("count" in u)),
     );
@@ -82,7 +93,9 @@ describe("P14 S1.4: the counter's window accepts its own data and emits only its
     fc.assert(
       fc.property(fc.integer(), wrong, (count, other) => {
         const selected = counter.view.select({ count });
-        expect(decode(selected), "the program's own selected data is accepted").toEqual(Exit.succeed(selected));
+        expect(decode(selected), "the program's own selected data is accepted").toEqual(
+          Exit.succeed(selected),
+        );
         expect(Exit.isFailure(decode(other)), "data the model refuses is refused").toBe(true);
       }),
       { seed: 119120, numRuns: 100 },
@@ -93,17 +106,17 @@ describe("P14 S1.4: the counter's window accepts its own data and emits only its
     expect(counterWindow.keys).toBe(counterKeys);
     fc.assert(
       fc.property(fc.constantFrom(...Rec.keys(counter.inputs)), (input) => {
-        const row: ReadonlyArray<string> | undefined = (counterKeys as Readonly<Record<string, ReadonlyArray<string>>>)[
-          `counter.${input}`
-        ];
+        const row: ReadonlyArray<string> | undefined = (
+          counterKeys as Readonly<Record<string, ReadonlyArray<string>>>
+        )[`counter.${input}`];
 
         expect(row?.length, `counter.${input} has a default row`).toBeGreaterThan(0);
         expect(Arr.every(row!, (key) => Predicate.isString(key) && key.length > 0)).toBe(true);
       }),
       { seed: 119120, numRuns: 100 },
     );
-    expect(Arr.map(Rec.keys(counterKeys), (command) => Str.slice("counter.".length)(command)).sort()).toEqual(
-      Rec.keys(counter.inputs).sort(),
-    );
+    expect(
+      Arr.map(Rec.keys(counterKeys), (command) => Str.slice("counter.".length)(command)).sort(),
+    ).toEqual(Rec.keys(counter.inputs).sort());
   });
 });

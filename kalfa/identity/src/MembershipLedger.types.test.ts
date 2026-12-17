@@ -4,15 +4,20 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { EntryId, LedgerAdmission, RemoteLedger } from "@kalfa/ledger";
 import { Effect, type Layer, type Result } from "effect";
+
 import * as MembershipLedger from "./MembershipLedger.ts";
 import type { MembershipLog } from "./MembershipLog.ts";
 import type { Signed } from "./Signed.ts";
 
 // LG13. Plant: `layer` asks for `Ledger` (no stub could give it); `admit` answers an `Effect`.
 const ledgerTypes = (admit: LedgerAdmission.Admit) => {
-  expectTypeOf(MembershipLedger.layer).toEqualTypeOf<Layer.Layer<MembershipLog, never, RemoteLedger>>();
+  expectTypeOf(MembershipLedger.layer).toEqualTypeOf<
+    Layer.Layer<MembershipLog, never, RemoteLedger>
+  >();
   expectTypeOf(MembershipLedger.admission).toEqualTypeOf<Layer.Layer<MembershipLedger.Admission>>();
-  expectTypeOf<MembershipLedger.Admission["Service"]>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
+  expectTypeOf<
+    MembershipLedger.Admission["Service"]
+  >().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
   expectTypeOf<ReturnType<MembershipLedger.Admission["Service"]["admit"]>>().toEqualTypeOf<
     Result.Result<void, string>
   >();
@@ -22,8 +27,10 @@ const ledgerTypes = (admit: LedgerAdmission.Admit) => {
   expectTypeOf(MembershipLedger.entryId).toEqualTypeOf<(signed: Signed) => EntryId>();
   expectTypeOf<typeof MembershipLedger.STREAM>().toEqualTypeOf<"identity/membership">();
 
-  // @ts-expect-error an admission that answers an Effect is no admission
-  const wrong: MembershipLedger.Admission["Service"] = { admit: (entry, tx) => Effect.succeed(admit(entry, tx)) };
+  const wrong: MembershipLedger.Admission["Service"] = {
+    // @ts-expect-error an admission that answers an Effect is no admission
+    admit: (entry, tx) => Effect.succeed(admit(entry, tx)),
+  };
 
   return wrong;
 };

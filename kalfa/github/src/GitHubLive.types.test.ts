@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { type Brand, type Layer, Redacted, Schema } from "effect";
 import type { HttpClient } from "effect/http";
+
 import * as GitHub from "./GitHub.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import * as GitHubSettings from "./Settings.ts";
@@ -29,7 +30,11 @@ const liveTypes = () => {
 
   // An App or installation login is checked when the Layer is built, so its Layer fails when the check does.
   const app = new GitHub.Login.App({ appId: 1, key: Redacted.make("k") });
-  const installation = new GitHub.Login.Installation({ appId: 1, key: Redacted.make("k"), installationId: 2 });
+  const installation = new GitHub.Login.Installation({
+    appId: 1,
+    key: Redacted.make("k"),
+    installationId: 2,
+  });
 
   expectTypeOf(GitHubLive.layer({ login: app, settings })).toEqualTypeOf<
     Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>
@@ -56,20 +61,33 @@ const liveTypes = () => {
 
   // @ts-expect-error a plain text is no key: the key is held as a Redacted
   const plainKey = new GitHub.Login.App({ appId: 1, key: "k" });
-  // @ts-expect-error nor is it for an installation
-  const plainInstallationKey = new GitHub.Login.Installation({ appId: 1, key: "k", installationId: 2 });
+  const plainInstallationKey = new GitHub.Login.Installation({
+    appId: 1,
+    // @ts-expect-error nor is it for an installation
+    key: "k",
+    installationId: 2,
+  });
 
   expectTypeOf([plainKey, plainInstallationKey]).toBeArray();
 
   // A setting's value is a text that passed the check, so a plain text does not reach the Layer.
-  // @ts-expect-error a plain text is no address the setting checked
-  const plainAddress = GitHubLive.layer({ login, settings: { ...settings, apiUrl: "https://api.github.com" } });
-  // @ts-expect-error nor is a plain text a length of time
-  const plainLength = GitHubLive.layer({ login, settings: { ...settings, pollInterval: "30 seconds" } });
+  const plainAddress = GitHubLive.layer({
+    login,
+    // @ts-expect-error a plain text is no address the setting checked
+    settings: { ...settings, apiUrl: "https://api.github.com" },
+  });
+  const plainLength = GitHubLive.layer({
+    login,
+    // @ts-expect-error nor is a plain text a length of time
+    settings: { ...settings, pollInterval: "30 seconds" },
+  });
   // @ts-expect-error nor is a plain number a limit the setting checked
   const plainLimit = GitHubLive.layer({ login, settings: { ...settings, redirects: 20 } });
-  // @ts-expect-error nor is a plain text a longest wait the setting checked
-  const plainWait = GitHubLive.layer({ login, settings: { ...settings, longestWait: "15 minutes" } });
+  const plainWait = GitHubLive.layer({
+    login,
+    // @ts-expect-error nor is a plain text a longest wait the setting checked
+    settings: { ...settings, longestWait: "15 minutes" },
+  });
 
   // A token is held as a `Redacted`, so a plain text is no login.
   // @ts-expect-error a plain text is no Redacted
@@ -89,7 +107,9 @@ const liveTypes = () => {
 
 // T28 (ticket 2770): api-url's value keeps its brand when its check becomes one pattern. Plant: drop the brand, and the line fails.
 const addressType = () => {
-  expectTypeOf<typeof GitHubSettings.ApiUrl.Type>().toEqualTypeOf<string & Brand.Brand<"@kalfa/github/ApiUrl">>();
+  expectTypeOf<typeof GitHubSettings.ApiUrl.Type>().toEqualTypeOf<
+    string & Brand.Brand<"@kalfa/github/ApiUrl">
+  >();
 };
 
 it("T28 type: GitHubSettings.ApiUrl's value is a text branded @kalfa/github/ApiUrl", () => {

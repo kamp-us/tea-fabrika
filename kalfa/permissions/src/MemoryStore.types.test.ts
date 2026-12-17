@@ -3,13 +3,18 @@
 // it, and the `it` only names the helper. Every refusal is one line, so the directive sits on the line the compiler blames.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Layer } from "effect";
+
 import { Model, Relation, type RelationshipStore } from "./index.ts";
 import { layer } from "./MemoryStore.ts";
 
 const library = Model.make("library")
   .type("reader", {})
-  .type("book", { relations: { editor: Relation.many(["reader"]), author: Relation.one(["reader"]) } })
-  .type("shelf", { relations: { keeper: Relation.one(["reader"]), holds: Relation.many(["book"]) } });
+  .type("book", {
+    relations: { editor: Relation.many(["reader"]), author: Relation.one(["reader"]) },
+  })
+  .type("shelf", {
+    relations: { keeper: Relation.one(["reader"]), holds: Relation.many(["book"]) },
+  });
 
 // S3. Plant: type the seed as `ReadonlyArray<{ subject: string; relation: string; object: string }>`: the bad-relation lines compile, red.
 const seedTypes = (relation: string) => {
@@ -21,16 +26,20 @@ const seedTypes = (relation: string) => {
 
   expectTypeOf(made).toEqualTypeOf<Layer.Layer<RelationshipStore>>();
 
-  // @ts-expect-error a relation the object's type does not declare
-  const noRelation = () => layer(library, [{ subject: "reader:ann", relation: "nothing", object: "book:dune" }]);
-  // @ts-expect-error a relation of another type than the object's
-  const otherType = () => layer(library, [{ subject: "reader:ann", relation: "keeper", object: "book:dune" }]);
-  // @ts-expect-error a subject of a type the relation does not list
-  const noSubject = () => layer(library, [{ subject: "book:dune", relation: "editor", object: "book:dune" }]);
+  const noRelation = () =>
+    // @ts-expect-error a relation the object's type does not declare
+    layer(library, [{ subject: "reader:ann", relation: "nothing", object: "book:dune" }]);
+  const otherType = () =>
+    // @ts-expect-error a relation of another type than the object's
+    layer(library, [{ subject: "reader:ann", relation: "keeper", object: "book:dune" }]);
+  const noSubject = () =>
+    // @ts-expect-error a subject of a type the relation does not list
+    layer(library, [{ subject: "book:dune", relation: "editor", object: "book:dune" }]);
   // @ts-expect-error a relation typed as a plain string
   const plain = () => layer(library, [{ subject: "reader:ann", relation, object: "book:dune" }]);
-  // @ts-expect-error a plain text is no reference
-  const noReference = () => layer(library, [{ subject: "ann", relation: "editor", object: "book:dune" }]);
+  const noReference = () =>
+    // @ts-expect-error a plain text is no reference
+    layer(library, [{ subject: "ann", relation: "editor", object: "book:dune" }]);
 
   return [noRelation, otherType, noSubject, plain, noReference];
 };

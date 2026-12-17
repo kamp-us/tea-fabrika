@@ -13,6 +13,7 @@
 // - Every `view.whole` and `view.patch` the brain sends a client for `checklist:1` carries `pid`, the
 //   process it is about, beside the update its Process published, which reaches the client unchanged.
 import { DatabaseSync } from "node:sqlite";
+
 import { applyCell } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { checklist, checklistMachine, checklistView } from "@kampus/checklist";
@@ -58,6 +59,7 @@ import {
 import * as fc from "fast-check";
 import { programs as built } from "virtual:fabrika-built";
 import { assert, describe, expect, expectTypeOf, it, vi } from "vitest";
+
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
@@ -74,13 +76,24 @@ const Tag = Schema.TaggedUnion({
 
 // Each built-in program's hash is the SHA-256 of its source, as `BuiltProgram` requires.
 const CODE = {
-  counter: { hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698", source: "counter" },
-  checklist: { hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211", source: "checklist" },
-  tezgah: { hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41", source: "tezgah" },
+  counter: {
+    hash: "efe899c74558f20b08bbc19bf0228c0c25bddb7871d80bd34ac8b33c030b3698",
+    source: "counter",
+  },
+  checklist: {
+    hash: "6da624dba5235ba1f3901c904a78ea41debbfb0d8a488aeba7063dba508d9211",
+    source: "checklist",
+  },
+  tezgah: {
+    hash: "a789b5dbd2d82dbed50bc81e9689731dfbb2e3a068c8373ee22182129a7ceb41",
+    source: "tezgah",
+  },
 };
 
 // SAFETY: the table starts with no program, and the code below writes only `{ hash, source }` rows into it.
-const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
+const table = vi.hoisted(() => ({
+  programs: {} as Record<string, { hash: string; source: string }>,
+}));
 
 vi.mock("./table.ts", () => table);
 
@@ -118,8 +131,10 @@ it("pinned: L20 windowMachineFor checks the registration's decoder and tile pres
 
   // @ts-expect-error a decoder for unknown does not check the program's view
   windowMachineFor<typeof checklist>({ decode: () => Schema.decodeUnknownSync(Schema.Unknown) });
-  // @ts-expect-error another program's view does not match this registration
-  windowMachineFor<typeof checklist>({ decode: () => Schema.decodeUnknownSync(Schema.Struct({ count: Schema.Int })) });
+  windowMachineFor<typeof checklist>({
+    // @ts-expect-error another program's view does not match this registration
+    decode: () => Schema.decodeUnknownSync(Schema.Struct({ count: Schema.Int })),
+  });
 
   const wrongPress = Cmd.make("press", {
     input: Schema.Struct({ m: Schema.TaggedStruct("unrelated", {}) }),
@@ -184,18 +199,21 @@ const callByName = (service: object, method: string, args: ReadonlyArray<unknown
 
 const projectObject = (ctx: DurableObjectState, env: Env) => {
   const runtime = projectRuntime(ctx, env);
-  const run = <A, E>(use: (p: ProjectCalls) => Effect.Effect<A, E>) => runtime.runPromise(ProjectService.use(use));
+  const run = <A, E>(use: (p: ProjectCalls) => Effect.Effect<A, E>) =>
+    runtime.runPromise(ProjectService.use(use));
 
   return { runtime, run, exit: () => runtime.runPromiseExit(ProjectService) };
 };
 
 const processObject = (ctx: DurableObjectState, env: Env) => {
   const runtime = processRuntime(ctx, env, built);
-  const run = <A, E>(use: (p: ProcessCalls) => Effect.Effect<A, E>) => runtime.runPromise(ProcessService.use(use));
+  const run = <A, E>(use: (p: ProcessCalls) => Effect.Effect<A, E>) =>
+    runtime.runPromise(ProcessService.use(use));
 
   return {
     runtime,
-    configure: (descriptor: Descriptor) => Effect.runPromise(configureProcess(ctx, descriptor, runtime)),
+    configure: (descriptor: Descriptor) =>
+      Effect.runPromise(configureProcess(ctx, descriptor, runtime)),
     descriptor: () => Effect.runPromise(processDescriptor(ctx)),
     call: (method: string, args: ReadonlyArray<unknown>) =>
       // SAFETY: each method the law calls on the Process is one of its RPC methods, and each returns an Effect.
@@ -207,9 +225,12 @@ const proof = () => ({ cases: 0, moves: 0, started: 0, completed: 0, canceled: 0
 
 type Proof = ReturnType<typeof proof>;
 
-class AlarmFailure extends Schema.TaggedError<AlarmFailure, { readonly brand: unique symbol }>()("AlarmFailure", {
-  cause: Schema.Defect(),
-}) {}
+class AlarmFailure extends Schema.TaggedError<AlarmFailure, { readonly brand: unique symbol }>()(
+  "AlarmFailure",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** The wall clock in milliseconds, read where the platform alarm and the proof counts need it. */
 const nowMillis = () => DateTime.toEpochMillis(DateTime.nowUnsafe());
@@ -281,13 +302,18 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
       // Finished records stay until read, so a failure before settled starts cannot disappear.
       const settled = Effect.gen(function* () {
         while (true) {
-          const due = Arr.filter(Arr.fromIterable(alarms), (work) => work.at <= nowMillis() || running.has(work));
+          const due = Arr.filter(
+            Arr.fromIterable(alarms),
+            (work) => work.at <= nowMillis() || running.has(work),
+          );
 
           if (due.length === 0) {
             return;
           }
 
-          yield* Effect.forEach(due, (work) => Deferred.await(work.done), { concurrency: "unbounded" });
+          yield* Effect.forEach(due, (work) => Deferred.await(work.done), {
+            concurrency: "unbounded",
+          });
 
           for (const work of due) {
             alarms.delete(work);
@@ -348,9 +374,9 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
         },
         PROCESS: {
           getByName: (name: string) => {
-            const [, storageKey] = Schema.decodeUnknownSync(Schema.Tuple([Schema.String, Schema.String]))(
-              JSON.parse(name),
-            );
+            const [, storageKey] = Schema.decodeUnknownSync(
+              Schema.Tuple([Schema.String, Schema.String]),
+            )(JSON.parse(name));
 
             const made = (): Entry => {
               const processDb = new DatabaseSync(":memory:");
@@ -410,7 +436,12 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
                 exports: loopbacks,
               } as unknown as DurableObjectState;
 
-              entry = { db: processDb, ctx: processCtx, scheduled: undefined, object: processObject(processCtx, env) };
+              entry = {
+                db: processDb,
+                ctx: processCtx,
+                scheduled: undefined,
+                object: processObject(processCtx, env),
+              };
               processes.set(storageKey, entry);
 
               return entry;
@@ -478,7 +509,8 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
         key,
         env,
         configured,
-        startsPending: () => db.prepare("SELECT process FROM dev_descriptors WHERE pending>0").all().length,
+        startsPending: () =>
+          db.prepare("SELECT process FROM dev_descriptors WHERE pending>0").all().length,
         heard,
         published,
         settled,
@@ -536,7 +568,9 @@ const placings = (w: World) =>
     BOOT,
     (name) =>
       call(w, (p) => p.read(`processes/${name}`, 0, "audit")).pipe(
-        Effect.map((entries) => Arr.map(Arr.filter(entries, Schema.is(Started)), (e) => e.body.process)),
+        Effect.map((entries) =>
+          Arr.map(Arr.filter(entries, Schema.is(Started)), (e) => e.body.process),
+        ),
       ),
     { concurrency: 1 },
   );
@@ -578,14 +612,22 @@ describe("L21: the boot list", () => {
     const seen = { reopen: 0, exit: 0, input: 0 };
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.record({ move: fc.nat(), pick: fc.nat(), reason: fcExitReason }), { minLength: 1, maxLength: 6 }),
+        fc.array(fc.record({ move: fc.nat(), pick: fc.nat(), reason: fcExitReason }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
         (moves) =>
           Effect.runPromise(
             Effect.scoped(
               Effect.gen(function* () {
                 const w = yield* world();
-                expect(Exit.isSuccess(yield* Effect.promise(() => w.project.exit())), "the boot failed").toBe(true);
-                yield* Effect.promise(() => vi.waitFor(() => expect(w.startsPending()).toBe(0), { timeout: 2_000 }));
+                expect(
+                  Exit.isSuccess(yield* Effect.promise(() => w.project.exit())),
+                  "the boot failed",
+                ).toBe(true);
+                yield* Effect.promise(() =>
+                  vi.waitFor(() => expect(w.startsPending()).toBe(0), { timeout: 2_000 }),
+                );
                 expect(
                   Arr.map(w.configured, (d) => d.name),
                   "the boot list started once each, in order",
@@ -597,7 +639,10 @@ describe("L21: the boot list", () => {
 
                 for (const m of moves) {
                   const pids = [...live];
-                  const options = ["reopen", ...(pids.length > 0 ? (["exit", "input"] as const) : [])] as const;
+                  const options = [
+                    "reopen",
+                    ...(pids.length > 0 ? (["exit", "input"] as const) : []),
+                  ] as const;
                   const move = options[m.move % options.length]!;
                   const pid = pids[m.pick % Math.max(1, pids.length)];
 
@@ -625,7 +670,9 @@ describe("L21: the boot list", () => {
                       p.route(client, "process.send", {
                         pid: to,
                         letter: `letter_${seen.input}_${m.pick}`,
-                        m: isChecklist ? { ...Tag.cases.add.make({}), name: `item ${m.pick}` } : Tag.cases.inc.make({}),
+                        m: isChecklist
+                          ? { ...Tag.cases.add.make({}), name: `item ${m.pick}` }
+                          : Tag.cases.inc.make({}),
                         sentAt: SENT,
                         seen: 0,
                       }),
@@ -667,72 +714,78 @@ describe("L13: notices name their process", () => {
     const counts = proof();
     const started = nowMillis();
     await fc.assert(
-      fc.asyncProperty(fc.uniqueArray(fc.stringMatching(/^[a-z]{1,12}$/), { minLength: 2, maxLength: 5 }), (names) =>
-        Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const w = yield* world({ proof: counts });
-              expect(Exit.isSuccess(yield* Effect.promise(() => w.project.exit()))).toBe(true);
+      fc.asyncProperty(
+        fc.uniqueArray(fc.stringMatching(/^[a-z]{1,12}$/), { minLength: 2, maxLength: 5 }),
+        (names) =>
+          Effect.runPromise(
+            Effect.scoped(
+              Effect.gen(function* () {
+                const w = yield* world({ proof: counts });
+                expect(Exit.isSuccess(yield* Effect.promise(() => w.project.exit()))).toBe(true);
 
-              const [, [pid]] = yield* Schema.decodeUnknownEffect(
-                Schema.Tuple([
-                  Schema.Array(Schema.String),
-                  Schema.NonEmptyArray(Schema.String),
-                  Schema.Array(Schema.String),
-                ]),
-              )(yield* placings(w));
+                const [, [pid]] = yield* Schema.decodeUnknownEffect(
+                  Schema.Tuple([
+                    Schema.Array(Schema.String),
+                    Schema.NonEmptyArray(Schema.String),
+                    Schema.Array(Schema.String),
+                  ]),
+                )(yield* placings(w));
 
-              const client = yield* admit(w);
-              yield* call(w, (p) => p.route(client, "view.open", { pid }));
-              let model = checklistMachine.init(null, {})[0];
+                const client = yield* admit(w);
+                yield* call(w, (p) => p.route(client, "view.open", { pid }));
+                let model = checklistMachine.init(null, {})[0];
 
-              for (const [n] of names.entries()) {
-                counts.moves++;
+                for (const [n] of names.entries()) {
+                  counts.moves++;
 
-                const name = Arr.filter(
-                  names,
-                  (candidate) => !Arr.some(model.items, (item) => item.name === candidate),
-                )[0]!;
+                  const name = Arr.filter(
+                    names,
+                    (candidate) => !Arr.some(model.items, (item) => item.name === candidate),
+                  )[0]!;
 
-                const msg = { ...Tag.cases.add.make({}), name };
+                  const msg = { ...Tag.cases.add.make({}), name };
 
-                const answer = yield* call(w, (p) =>
-                  p.route(client, "process.send", {
-                    pid,
-                    letter: `progress_${n}`,
-                    m: msg,
-                    sentAt: SENT,
-                    seen: 0,
-                  }),
-                );
+                  const answer = yield* call(w, (p) =>
+                    p.route(client, "process.send", {
+                      pid,
+                      letter: `progress_${n}`,
+                      m: msg,
+                      sentAt: SENT,
+                      seen: 0,
+                    }),
+                  );
 
-                expect(answer, `send ${n + 1} reaches the same live process`).toMatchObject({
-                  result: { _tag: "accepted" },
-                });
-                model = applyCell(checklistMachine, model, msg)[0];
-                // Plant: finish the alarm record before a Deferred-held Process call.
-                yield* w.settled;
-                const late = yield* admit(w);
-                const opened = yield* call(w, (p) => p.route(late, "view.open", { pid }));
+                  expect(answer, `send ${n + 1} reaches the same live process`).toMatchObject({
+                    result: { _tag: "accepted" },
+                  });
+                  model = applyCell(checklistMachine, model, msg)[0];
+                  // Plant: finish the alarm record before a Deferred-held Process call.
+                  yield* w.settled;
+                  const late = yield* admit(w);
+                  const opened = yield* call(w, (p) => p.route(late, "view.open", { pid }));
 
-                const { result } = yield* Schema.decodeUnknownEffect(
-                  Schema.Struct({ result: Schema.Struct({ rev: Schema.Int, view: checklistView }) }),
-                )(opened);
+                  const { result } = yield* Schema.decodeUnknownEffect(
+                    Schema.Struct({
+                      result: Schema.Struct({ rev: Schema.Int, view: checklistView }),
+                    }),
+                  )(opened);
 
-                // Ticket 866 saves wake 0 and delivers timer {at: 0}. That is a requested wake,
-                // not today's time: an item added just now must not already be a day old.
-                expect(
-                  Option.getOrUndefined(Arr.findFirst(result.view.items, (item) => item.name === name))?.state,
-                  "a fresh item's immediate wake leaves it open, never late",
-                ).toBe("open");
-                expect(
-                  Arr.map(result.view.items, (item) => item.name),
-                  "a late subscriber gets the current view",
-                ).toEqual(Arr.map(model.items, (item) => item.name));
-              }
-            }),
+                  // Ticket 866 saves wake 0 and delivers timer {at: 0}. That is a requested wake,
+                  // not today's time: an item added just now must not already be a day old.
+                  expect(
+                    Option.getOrUndefined(
+                      Arr.findFirst(result.view.items, (item) => item.name === name),
+                    )?.state,
+                    "a fresh item's immediate wake leaves it open, never late",
+                  ).toBe("open");
+                  expect(
+                    Arr.map(result.view.items, (item) => item.name),
+                    "a late subscriber gets the current view",
+                  ).toEqual(Arr.map(model.items, (item) => item.name));
+                }
+              }),
+            ),
           ),
-        ),
       ),
       {
         seed: SEED,
@@ -751,10 +804,17 @@ describe("L13: notices name their process", () => {
     const seen = { whole: 0, patch: 0, arrays: 0, refused: 0 };
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.record({ move: fc.nat(), pick: fc.nat(), name: fc.constantFrom("milk", "bread", "eggs", "tea") }), {
-          minLength: 1,
-          maxLength: 12,
-        }),
+        fc.array(
+          fc.record({
+            move: fc.nat(),
+            pick: fc.nat(),
+            name: fc.constantFrom("milk", "bread", "eggs", "tea"),
+          }),
+          {
+            minLength: 1,
+            maxLength: 12,
+          },
+        ),
         (moves) =>
           Effect.runPromise(
             Effect.scoped(
@@ -789,7 +849,13 @@ describe("L13: notices name their process", () => {
                       ? []
                       : [
                           { ...Tag.cases.add.make({}), name: held },
-                          { ...(items.get(held) === true ? Tag.cases.uncheck : Tag.cases.check).make({}), name: held },
+                          {
+                            ...(items.get(held) === true
+                              ? Tag.cases.uncheck
+                              : Tag.cases.check
+                            ).make({}),
+                            name: held,
+                          },
                           { ...Tag.cases.remove.make({}), name: held },
                         ]),
                   ];
@@ -842,10 +908,14 @@ describe("L13: notices name their process", () => {
 
                 for (const [i, { update }] of views.entries()) {
                   expect(update.pid, "a notice names its process").toBe(pid);
-                  expect(update, "the update its Process published reached the client unchanged").toEqual(theirs[i]);
+                  expect(
+                    update,
+                    "the update its Process published reached the client unchanged",
+                  ).toEqual(theirs[i]);
                   seen[update.type]++;
                   seen.arrays +=
-                    update.type === "patch" && Arr.some(update.patch, (op) => Str.startsWith("/items/")(op.path))
+                    update.type === "patch" &&
+                    Arr.some(update.patch, (op) => Str.startsWith("/items/")(op.path))
                       ? 1
                       : 0;
                 }

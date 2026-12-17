@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { Console, Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
+
 import { Program, State } from "./index.ts";
 import { type Stepped, step } from "./ProgramTest.test-support.ts";
 
@@ -69,8 +70,9 @@ const stepTypes = () => {
 
   // @ts-expect-error a message that is not the program's input
   const wrongMessage = () => step(github, { user: "octocat" });
-  // @ts-expect-error a value that is not its state's type
-  const wrongValue = () => step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, "x"]] });
+  const wrongValue = () =>
+    // @ts-expect-error a value that is not its state's type
+    step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, "x"]] });
   // @ts-expect-error a value of another state's type, beside a right one
   const crossed = () => step(github, octocat, { states: crossedPairs });
   // @ts-expect-error a program with args, run with none

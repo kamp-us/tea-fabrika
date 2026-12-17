@@ -3,6 +3,7 @@
 // thunk the helper never calls, with its `@ts-expect-error` above it, so a refusal that stops being a compile error fails `tsc` as an unused directive.
 // Every refusal is one line, so the directive sits on the line the compiler blames. The model is made up: the package names no app's words.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import { Model, Relation } from "./index.ts";
 
 // What a rule's body is handed is public: the model's own name for it.
@@ -32,7 +33,9 @@ const library = () =>
 const modelTypes = (start: ReturnType<typeof library>) => {
   // The protocol-shaped model compiles with no annotation, and each step it takes is a model that takes the next one.
   const shelved = start
-    .type("shelf", { relations: { holds: Relation.many(["book"]), keeper: Relation.one(["reader"]) } })
+    .type("shelf", {
+      relations: { holds: Relation.many(["book"]), keeper: Relation.one(["reader"]) },
+    })
     .type("folder", { relations: { parent: Relation.one(["folder", "shelf"]) } })
     .type("room", { permissions: { enter: (r) => r.union("enter") } })
     .type("hall", { relations: { door: Relation.one(["room"]) } })
@@ -60,37 +63,48 @@ const modelTypes = (start: ReturnType<typeof library>) => {
 
   // A relation made before the type that takes it is checked against that type when it is taken.
   const loose = Relation.one(["reader"], { change: "edit" });
-  const taken = shelved.type("memo", { relations: { writer: loose }, permissions: { edit: (r) => r.union("writer") } });
+  const taken = shelved.type("memo", {
+    relations: { writer: loose },
+    permissions: { edit: (r) => r.union("writer") },
+  });
 
   expectTypeOf(taken.name).toEqualTypeOf<string>();
 
   // An undeclared type, relation or permission in a subject list, a union or a `change` is no model.
   // @ts-expect-error a subject type that is declared nowhere
   const nobody = () => start.type("note", { relations: { writer: Relation.one(["nobody"]) } });
-  // @ts-expect-error one undeclared subject type among declared ones
-  const mixed = () => start.type("note", { relations: { writer: Relation.many(["reader", "nobody"]) } });
+  const mixed = () =>
+    // @ts-expect-error one undeclared subject type among declared ones
+    start.type("note", { relations: { writer: Relation.many(["reader", "nobody"]) } });
   // @ts-expect-error a union that names no relation or permission of its type
   const missing = () => start.type("note", { permissions: { edit: (r) => r.union("nothing") } });
-  // @ts-expect-error a `change` that is no permission of its type
-  const wrongChange = () => start.type("note", { relations: { w: Relation.one(["reader"], { change: "nope" }) } });
-  // @ts-expect-error a `change` that is a permission of another type, not of this one
-  const otherChange = () => start.type("note", { relations: { w: Relation.one(["reader"], { change: "retitle" }) } });
-  // @ts-expect-error a `change` that names a relation of the type, and a relation is no permission
-  const relationChange = () => start.type("note", { relations: { w: Relation.one(["reader"], { change: "w" }) } });
-  // @ts-expect-error a relation made on its own with a `change` the type does not have
-  const looseChange = () => start.type("note", { relations: { w: Relation.one(["reader"], { change: "zzz" }) } });
+  const wrongChange = () =>
+    // @ts-expect-error a `change` that is no permission of its type
+    start.type("note", { relations: { w: Relation.one(["reader"], { change: "nope" }) } });
+  const otherChange = () =>
+    // @ts-expect-error a `change` that is a permission of another type, not of this one
+    start.type("note", { relations: { w: Relation.one(["reader"], { change: "retitle" }) } });
+  const relationChange = () =>
+    // @ts-expect-error a `change` that names a relation of the type, and a relation is no permission
+    start.type("note", { relations: { w: Relation.one(["reader"], { change: "w" }) } });
+  const looseChange = () =>
+    // @ts-expect-error a relation made on its own with a `change` the type does not have
+    start.type("note", { relations: { w: Relation.one(["reader"], { change: "zzz" }) } });
   // @ts-expect-error a relation made on its own with a subject type that is declared nowhere
   const looseSubject = () => start.type("note", { relations: { w: Relation.one(["nobody"]) } });
 
   // A subject list names types only, so a subject set is no subject yet.
-  // @ts-expect-error the `type#relation` spelling in a subject list
-  const subjectSet = () => start.type("note", { relations: { writer: Relation.one(["book#editor"]) } });
-  // @ts-expect-error the `type#relation` spelling next to a declared type
-  const mixedSet = () => start.type("note", { relations: { writer: Relation.many(["reader", "reader#editor"]) } });
+  const subjectSet = () =>
+    // @ts-expect-error the `type#relation` spelling in a subject list
+    start.type("note", { relations: { writer: Relation.one(["book#editor"]) } });
+  const mixedSet = () =>
+    // @ts-expect-error the `type#relation` spelling next to a declared type
+    start.type("note", { relations: { writer: Relation.many(["reader", "reader#editor"]) } });
   // @ts-expect-error an empty subject list
   const emptyList = () => start.type("note", { relations: { writer: Relation.one([]) } });
-  // @ts-expect-error explicit type arguments do not let an undeclared subject type through
-  const explicit = () => start.type("note", { relations: { w: Relation.one<"nobody">(["nobody"]) } });
+  const explicit = () =>
+    // @ts-expect-error explicit type arguments do not let an undeclared subject type through
+    start.type("note", { relations: { w: Relation.one<"nobody">(["nobody"]) } });
 
   // A name is a literal word: not a plain text, not a union, not a repeat, not empty and not one that holds `#`, `:` or a space.
   // @ts-expect-error a name typed as a plain text
@@ -133,8 +147,9 @@ const modelTypes = (start: ReturnType<typeof library>) => {
 
   // A permission is no relation of its own type.
   const reader = Relation.one(["reader"]);
-  // @ts-expect-error a permission that shares the name of a relation
-  const shared = () => start.type("x", { relations: { w: reader }, permissions: { w: (r) => r.union("w") } });
+  const shared = () =>
+    // @ts-expect-error a permission that shares the name of a relation
+    start.type("x", { relations: { w: reader }, permissions: { w: (r) => r.union("w") } });
 
   return [
     nobody,

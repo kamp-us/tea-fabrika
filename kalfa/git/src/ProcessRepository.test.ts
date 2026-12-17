@@ -20,6 +20,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import { commitIdArb, wordArb } from "./History.test-support.ts";
 import { joined } from "./internal/bytes.ts";
@@ -67,8 +68,10 @@ it.effect.prop(
       const run = (reply: Reply) =>
         open(script(known, 200, (call) => (call.verb === "merge-base" ? reply : { code: 0 })));
 
-      const ancestor = (reply: Reply) => Effect.flatMap(run(reply), ({ repo }) => repo.isAncestor(first, second));
-      const bases = (reply: Reply) => Effect.flatMap(run(reply), ({ repo }) => repo.mergeBases(first, second));
+      const ancestor = (reply: Reply) =>
+        Effect.flatMap(run(reply), ({ repo }) => repo.isAncestor(first, second));
+      const bases = (reply: Reply) =>
+        Effect.flatMap(run(reply), ({ repo }) => repo.mergeBases(first, second));
 
       expect(yield* ancestor({ code: 0 }), "exit 0 is true").toBe(true);
       expect(yield* ancestor({ code: 1 }), "exit 1 is false").toBe(false);
@@ -102,7 +105,12 @@ it.effect.prop(
         { code: 1 },
         "exit 1 with output is no answer",
       );
-      unavailable(yield* failure(ancestor("cannot start")), Repository.NotStarted, {}, "a spawn that fails");
+      unavailable(
+        yield* failure(ancestor("cannot start")),
+        Repository.NotStarted,
+        {},
+        "a spawn that fails",
+      );
       unavailable(
         yield* failure(
           bases({
@@ -133,7 +141,9 @@ it.effect(
         Effect.scoped(
           Effect.gen(function* () {
             const { repo } = yield* open(
-              script(known, 200, (call) => (call.verb === "merge-base" ? "cannot start" : { code: 0 })),
+              script(known, 200, (call) =>
+                call.verb === "merge-base" ? "cannot start" : { code: 0 },
+              ),
             );
 
             return yield* Effect.exit(repo.isAncestor(first!, second!));
@@ -150,18 +160,23 @@ it.effect(
 
       const ended = Predicate.isTagged(status, "Ended") ? status.exit : undefined;
 
-      expect(ended !== undefined && Exit.isFailure(ended), "the span ended with a failure").toBe(true);
+      expect(ended !== undefined && Exit.isFailure(ended), "the span ended with a failure").toBe(
+        true,
+      );
 
       // What `OtlpTracer` exports for the failure: the printer reads the cause chain into the stack.
       const stacks =
         ended !== undefined && Exit.isFailure(ended)
-          ? Cause.prettyErrors(ended.cause, { includeCauseInStack: true }).map((error) => error.stack ?? "")
+          ? Cause.prettyErrors(ended.cause, { includeCauseInStack: true }).map(
+              (error) => error.stack ?? "",
+            )
           : [];
 
       const reason = Exit.isFailure(answer) ? Cause.findErrorOption(answer.cause) : Option.none();
 
       const native = Option.flatMap(reason, (error) =>
-        Predicate.isTagged(error, "GitUnavailable") && Predicate.isTagged(error.reason, "NotStarted")
+        Predicate.isTagged(error, "GitUnavailable") &&
+        Predicate.isTagged(error.reason, "NotStarted")
           ? Option.some(error.reason.cause)
           : Option.none(),
       );
@@ -203,13 +218,16 @@ it.effect.prop(
         );
 
         const context = yield* Layer.build(
-          ProcessRepository.layer({ path: PATH, settings: settings({ time: `${seconds} seconds` }) }).pipe(
-            Layer.provide(Layer.mergeAll(stand.layer, NO_DISK)),
-          ),
+          ProcessRepository.layer({
+            path: PATH,
+            settings: settings({ time: `${seconds} seconds` }),
+          }).pipe(Layer.provide(Layer.mergeAll(stand.layer, NO_DISK))),
         );
 
         return { repo: Context.get(context, Repository.Repository), stand };
-      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))));
+      }).pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))),
+      );
 
       mode.hang = true;
       const first = commitIdFrom(known[0] ?? a);
@@ -224,7 +242,11 @@ it.effect.prop(
       const oldCommit = objectBytes({
         tree: treeIdFrom(id(30)),
         parents: [commitIdFrom(id(3))],
-        author: new Commit.Signature({ name: "ada", email: "ada@example.test", at: { seconds: 0, offset: "+0000" } }),
+        author: new Commit.Signature({
+          name: "ada",
+          email: "ada@example.test",
+          at: { seconds: 0, offset: "+0000" },
+        }),
         committer: new Commit.Signature({
           name: "ada",
           email: "ada@example.test",
@@ -259,26 +281,34 @@ it.effect.prop(
         );
 
         const context = yield* Layer.build(
-          ProcessRepository.layer({ path: PATH, settings: settings({ time: `${seconds} seconds` }) }).pipe(
-            Layer.provide(Layer.mergeAll(stand.layer, NO_DISK)),
-          ),
+          ProcessRepository.layer({
+            path: PATH,
+            settings: settings({ time: `${seconds} seconds` }),
+          }).pipe(Layer.provide(Layer.mergeAll(stand.layer, NO_DISK))),
         );
 
         return { repo: Context.get(context, Repository.Repository), stand };
-      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))));
+      }).pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))),
+      );
 
-      const calls: ReadonlyArray<readonly [string, Effect.Effect<unknown, unknown>, typeof stand]> = [
-        ["readCommit", repo.readCommit(first), stand],
-        ["readRefs", repo.readRefs(refName), stand],
-        ["walk", repo.walk({ include: [first], exclude: [] }), stand],
-        ["mergeBases", repo.mergeBases(first, second), stand],
-        ["isAncestor", repo.isAncestor(first, second), stand],
+      const calls: ReadonlyArray<readonly [string, Effect.Effect<unknown, unknown>, typeof stand]> =
         [
-          "rebase",
-          rebasing.repo.rebase({ upstream: commitIdFrom(id(1)), commit: commitIdFrom(own), onto: commitIdFrom(id(2)) }),
-          rebasing.stand,
-        ],
-      ];
+          ["readCommit", repo.readCommit(first), stand],
+          ["readRefs", repo.readRefs(refName), stand],
+          ["walk", repo.walk({ include: [first], exclude: [] }), stand],
+          ["mergeBases", repo.mergeBases(first, second), stand],
+          ["isAncestor", repo.isAncestor(first, second), stand],
+          [
+            "rebase",
+            rebasing.repo.rebase({
+              upstream: commitIdFrom(id(1)),
+              commit: commitIdFrom(own),
+              onto: commitIdFrom(id(2)),
+            }),
+            rebasing.stand,
+          ],
+        ];
 
       for (const [name, call, stand] of calls) {
         const before = yield* stand.ended;
@@ -286,7 +316,10 @@ it.effect.prop(
         yield* Effect.yieldNow;
         yield* TestClock.adjust(Duration.millis(1));
         yield* TestClock.adjust(limit);
-        expect(fiber.pollUnsafe(), `${name}: the call has ended once the clock passed the limit`).toBeDefined();
+        expect(
+          fiber.pollUnsafe(),
+          `${name}: the call has ended once the clock passed the limit`,
+        ).toBeDefined();
         const error = yield* Effect.flip(Fiber.join(fiber)).pipe(Effect.orDie);
         expect(isTimedOut(error), `${name}: fails with TimedOut`).toBe(true);
 
@@ -307,11 +340,16 @@ const killWaitsArb = Arbitrary.all({
   minutes: int(1, 60),
 });
 
-const KILL_CLASSES = ["under five seconds, in millis", "over five seconds, in seconds", "in minutes"];
+const KILL_CLASSES = [
+  "under five seconds, in millis",
+  "over five seconds, in seconds",
+  "in minutes",
+];
 
 const CALL_CLASSES = ["readCommit", "readRefs", "walk", "mergeBases", "isAncestor", "diff"];
 
-const isBatchCheck = (call: Call): boolean => call.verb === "cat-file" && call.rest.includes("--batch-check");
+const isBatchCheck = (call: Call): boolean =>
+  call.verb === "cat-file" && call.rest.includes("--batch-check");
 
 // Plant: (a) put `Duration.seconds(5)` back in the spawn, so every command carries five seconds and the kill comes late; (a)
 // `Duration.max(wait, 5 s)`; (b) `Duration.min(wait, 5 s)`, so the kill comes early; (c) read the number of the text as seconds
@@ -344,14 +382,19 @@ it.effect.prop(
 
         // Once the layer is open every command hangs and ignores the first signal, but the size check, which `script` answers.
         const stand = yield* standIn((call) =>
-          mode.hang && !isBatchCheck(call) ? "hang, ignores the first signal" : script(known, 200)(call),
+          mode.hang && !isBatchCheck(call)
+            ? "hang, ignores the first signal"
+            : script(known, 200)(call),
         );
 
         const context = yield* Layer.build(
-          ProcessRepository.layer({ path: PATH, settings: settings({ time: `${seconds} seconds`, kill: text }) }).pipe(
-            Layer.provide(Layer.mergeAll(stand.layer, NO_DISK)),
-          ),
-        ).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))));
+          ProcessRepository.layer({
+            path: PATH,
+            settings: settings({ time: `${seconds} seconds`, kill: text }),
+          }).pipe(Layer.provide(Layer.mergeAll(stand.layer, NO_DISK))),
+        ).pipe(
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))),
+        );
 
         const repo = Context.get(context, Repository.Repository);
         mode.hang = true;
@@ -395,23 +438,35 @@ it.effect.prop(
             fiber.pollUnsafe(),
             `${name}, ${kind}: the call has not ended before the wait is over`,
           ).toBeUndefined();
-          expect(yield* stand.ended, `${name}, ${kind}: no child is killed before the wait is over`).toBe(before);
+          expect(
+            yield* stand.ended,
+            `${name}, ${kind}: no child is killed before the wait is over`,
+          ).toBe(before);
 
           yield* TestClock.adjust(Duration.millis(2));
-          expect(fiber.pollUnsafe(), `${name}, ${kind}: the call has ended once the wait is over`).toBeDefined();
+          expect(
+            fiber.pollUnsafe(),
+            `${name}, ${kind}: the call has ended once the wait is over`,
+          ).toBeDefined();
           const error = yield* Effect.flip(Fiber.join(fiber)).pipe(Effect.orDie);
           expect(isTimedOut(error), `${name}, ${kind}: fails with TimedOut`).toBe(true);
 
           if (isTimedOut(error)) {
-            expect(Duration.equals(error.after, limit), `${name}, ${kind}: names the limit`).toBe(true);
+            expect(Duration.equals(error.after, limit), `${name}, ${kind}: names the limit`).toBe(
+              true,
+            );
           }
 
-          expect((yield* stand.ended) > before, `${name}, ${kind}: the child was killed`).toBe(true);
+          expect((yield* stand.ended) > before, `${name}, ${kind}: the child was killed`).toBe(
+            true,
+          );
         }
       }
 
       expect(reachedKills, "every kill wait class is reached").toEqual(KILL_CLASSES);
-      expect(reachedCalls, "every call that hangs is reached").toEqual(kills.flatMap(() => CALL_CLASSES));
+      expect(reachedCalls, "every call that hangs is reached").toEqual(
+        kills.flatMap(() => CALL_CLASSES),
+      );
     }),
   { arbitrary: { runs: 50, seed: 119120 } },
 );
@@ -428,8 +483,11 @@ it.effect(
 
       // Built by hand and never decoded: the type refuses both, and the layer must too.
       const withTen = Object.fromEntries([...others, ["kill", "ten"]]);
-      // @ts-expect-error limits with no kill key is not `Settings`.
-      const noKill: Settings.Settings = { limits: Object.fromEntries(others), committer: good.committer };
+      const noKill: Settings.Settings = {
+        // @ts-expect-error limits with no kill key is not `Settings`.
+        limits: Object.fromEntries(others),
+        committer: good.committer,
+      };
       // @ts-expect-error limits built from a record are not `Settings`, whatever their kill holds.
       const tenKill: Settings.Settings = { limits: withTen, committer: good.committer };
 
@@ -445,13 +503,21 @@ it.effect(
           ProcessRepository.layer({ path: PATH, settings: bad }).pipe(
             Layer.provide(Layer.mergeAll(stand.layer, NO_DISK)),
           ),
-        ).pipe(Effect.exit, Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))));
+        ).pipe(
+          Effect.exit,
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/bin" } }))),
+        );
 
         expect(Exit.isFailure(exit), `${label}: building the layer fails`).toBe(true);
 
         if (Exit.isFailure(exit)) {
-          expect(Cause.hasDies(exit.cause), `${label}: it dies, since the settings are no error to handle`).toBe(true);
-          expect(Cause.pretty(exit.cause), `${label}: the error names limits.kill`).toMatch(/limits\W+kill/);
+          expect(
+            Cause.hasDies(exit.cause),
+            `${label}: it dies, since the settings are no error to handle`,
+          ).toBe(true);
+          expect(Cause.pretty(exit.cause), `${label}: the error names limits.kill`).toMatch(
+            /limits\W+kill/,
+          );
         }
 
         expect(yield* stand.calls, `${label}: no command ran`).toEqual([]);
@@ -478,21 +544,34 @@ it.effect.prop(
       for (const [ma, mi, pa] of cases) {
         for (const label of LABELS) {
           const text = versionText(label, ma, mi, pa);
-          const layer = open((call) => (call.verb === "version" ? { code: 0, stdout: text } : script([], 1)(call)));
+          const layer = open((call) =>
+            call.verb === "version" ? { code: 0, stdout: text } : script([], 1)(call),
+          );
 
           const result = yield* Effect.result(layer);
           const found = `${label} ${ma}.${mi}.${pa}`;
-          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.38 or newer`).toBe(isNewEnough(ma, mi));
+          expect(Result.isSuccess(result), `${found} opens exactly when it is 2.38 or newer`).toBe(
+            isNewEnough(ma, mi),
+          );
 
           if (Result.isFailure(result)) {
-            expectFailure(result.failure, Repository.GitTooOld, { needs: "2.38" }, `${found} is too old`);
-            expect(JSON.stringify(result.failure), `${found}: names what it found`).toContain(`${ma}.${mi}.${pa}`);
+            expectFailure(
+              result.failure,
+              Repository.GitTooOld,
+              { needs: "2.38" },
+              `${found} is too old`,
+            );
+            expect(JSON.stringify(result.failure), `${found}: names what it found`).toContain(
+              `${ma}.${mi}.${pa}`,
+            );
           }
         }
       }
 
       const none = yield* failure(
-        open((call) => (call.verb === "version" ? { code: 0, stdout: `${junk}\n` } : script([], 1)(call))),
+        open((call) =>
+          call.verb === "version" ? { code: 0, stdout: `${junk}\n` } : script([], 1)(call),
+        ),
       );
 
       expectFailure(none, Repository.GitUnavailable, {}, "text with no version");
@@ -512,15 +591,23 @@ const PINNED = {
   LC_ALL: "C",
 };
 
-const upper = Arbitrary.array(Arbitrary.schema(Schema.Literals([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"])), {
-  minLength: 1,
-  maxLength: 8,
-}).pipe(Arbitrary.map((letters) => letters.join("")));
+const upper = Arbitrary.array(
+  Arbitrary.schema(Schema.Literals([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"])),
+  {
+    minLength: 1,
+    maxLength: 8,
+  },
+).pipe(Arbitrary.map((letters) => letters.join("")));
 
 // Plant: `extendEnv: true`; drop `--no-replace-objects`; drop `merge.renames=true` from the start of the commands.
 it.effect.prop(
   "P5 git's environment: every command has the same arguments' start with the three merge pins, extendEnv false, and only PATH and the pinned set",
-  { a: commitIdArb, path: wordArb, names: Arbitrary.array(upper, { minLength: 1, maxLength: 5 }), value: wordArb },
+  {
+    a: commitIdArb,
+    path: wordArb,
+    names: Arbitrary.array(upper, { minLength: 1, maxLength: 5 }),
+    value: wordArb,
+  },
   ({ a, path, names, value }) =>
     Effect.gen(function* () {
       const inherited: Record<string, string> = {
@@ -559,10 +646,18 @@ it.effect.prop(
       ).toContain("merge-tree");
 
       for (const call of seen) {
-        expect(call.args.slice(0, 2), `${call.verb}: the start`).toEqual(["--no-replace-objects", `--git-dir=${PATH}`]);
-        expect(startConfigs(call.args), `${call.verb}: the merge pins`).toEqual(expect.arrayContaining(MERGE_PINS));
+        expect(call.args.slice(0, 2), `${call.verb}: the start`).toEqual([
+          "--no-replace-objects",
+          `--git-dir=${PATH}`,
+        ]);
+        expect(startConfigs(call.args), `${call.verb}: the merge pins`).toEqual(
+          expect.arrayContaining(MERGE_PINS),
+        );
         expect(call.extendEnv, `${call.verb}: nothing inherited`).toBe(false);
-        expect(call.env, `${call.verb}: PATH and the pinned set only`).toEqual({ PATH: inherited["PATH"], ...PINNED });
+        expect(call.env, `${call.verb}: PATH and the pinned set only`).toEqual({
+          PATH: inherited["PATH"],
+          ...PINNED,
+        });
       }
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
@@ -575,8 +670,12 @@ it.effect.prop(
   ({ a, commits, bytes }) =>
     Effect.gen(function* () {
       const first = commitIdFrom(a);
-      const ids = Array.from({ length: commits + 1 }, (_, i) => `${i.toString(16).padStart(40, "c")}`);
-      const read = (call: Call): boolean => call.verb === "cat-file" && !call.rest.includes("--batch-check");
+      const ids = Array.from(
+        { length: commits + 1 },
+        (_, i) => `${i.toString(16).padStart(40, "c")}`,
+      );
+      const read = (call: Call): boolean =>
+        call.verb === "cat-file" && !call.rest.includes("--batch-check");
 
       const big = yield* open(script([a], bytes + 1), { bytes });
       expectFailure(
@@ -589,7 +688,9 @@ it.effect.prop(
 
       const long = yield* open(
         script([a], 200, (call) =>
-          call.verb === "rev-list" ? { code: 0, stdout: ids.map((id) => `${id}\n`).join("") } : { code: 0 },
+          call.verb === "rev-list"
+            ? { code: 0, stdout: ids.map((id) => `${id}\n`).join("") }
+            : { code: 0 },
         ),
         { commits },
       );
@@ -616,7 +717,12 @@ it.effect.prop(
 // drop `--name-only` or `-z` from it.
 it.effect.prop(
   "P7 git's arguments: each call asks git for exactly its plumbing command, with its ids and counts in order",
-  { a: commitIdArb, commits: int(1, 40), refs: int(1, 40), withExclude: Arbitrary.schema(Schema.Boolean) },
+  {
+    a: commitIdArb,
+    commits: int(1, 40),
+    refs: int(1, 40),
+    withExclude: Arbitrary.schema(Schema.Boolean),
+  },
   ({ a, commits, refs, withExclude }) =>
     Effect.gen(function* () {
       const ids = [1, 2, 3, 4].map((n) => `${n}${a.slice(1)}`);
@@ -633,7 +739,11 @@ it.effect.prop(
       const SHALLOW = ["rev-parse", "--is-shallow-repository"];
 
       const cases: ReadonlyArray<
-        readonly [string, (repo: Repository.Repository["Service"]) => Effect.Effect<unknown, unknown>, string[][]]
+        readonly [
+          string,
+          (repo: Repository.Repository["Service"]) => Effect.Effect<unknown, unknown>,
+          string[][],
+        ]
       > = [
         ["readCommit", (repo) => repo.readCommit(one), [CHECK, ["cat-file", "--batch"]]],
         [
@@ -729,7 +839,9 @@ it.effect.prop(
 
         for (const [way, stderr] of ways) {
           const { repo } = yield* open(
-            script([a, b], 200, (call) => (call.verb === "merge-base" ? { code, stderr } : { code: 0 })),
+            script([a, b], 200, (call) =>
+              call.verb === "merge-base" ? { code, stderr } : { code: 0 },
+            ),
             { bytes },
           );
 
