@@ -18,9 +18,9 @@ const workspaceFile = join(root, "..", "..", "pnpm-workspace.yaml");
 
 const read = (file: string): string => readFileSync(file, "utf8");
 
-/** The version the workspace's catalog holds for a package of Octokit's, as written there. */
+/** The version the workspace's catalog holds for a package of Octokit's, as written there, in either quote. */
 const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined =>
-  new RegExp(`^\\s*'@octokit\\/${name}':\\s*(\\S+)\\s*$`, "m").exec(read(workspaceFile))?.[1];
+  new RegExp(`^\\s*(['"])@octokit\\/${name}\\1:\\s*(\\S+)\\s*$`, "m").exec(read(workspaceFile))?.[2];
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 

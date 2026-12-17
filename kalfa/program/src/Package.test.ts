@@ -223,7 +223,7 @@ const workspace = () => {
 /** The one value a key of the default catalog gives, as the workspace file writes it. */
 const catalogValue = (name: string): string | undefined =>
   (workspace().get("catalog") ?? []).flatMap((line) => {
-    const found = /^\s+'?([^':\s]+)'?:\s*(\S+)/.exec(line);
+    const found = /^\s+['"]?([^'":\s]+)['"]?:\s*(\S+)/.exec(line);
 
     return found?.[1] === name && found[2] !== undefined ? [found[2]] : [];
   })[0];
@@ -236,7 +236,7 @@ it("P3 scenario: program ships on no patch of the engine: the workspace file's p
   const tea = part("@dem", "lik/tea");
   const version = catalogValue(tea);
   const keys = (workspace().get("patchedDependencies") ?? []).flatMap((line) => {
-    const key = /^\s+'?([^':\s]+)'?:/.exec(line)?.[1];
+    const key = /^\s+['"]?([^'":\s]+)['"]?:/.exec(line)?.[1];
 
     return key === undefined ? [] : [key];
   });
