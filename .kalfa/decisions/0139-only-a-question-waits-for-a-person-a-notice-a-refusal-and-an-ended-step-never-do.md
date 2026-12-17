@@ -54,7 +54,7 @@ Four lines the prototype printed. Only the first needs a person, and after this 
 - The lines on this in 0131, 0132, 0133, 0134 and 0135 now use these words and point here. The three posted answers
   keep the word hole as written.
 - Still a proposal: an edge that sends to a gone step shows a notice, and the event is kept.
-- [0161](0161-a-script-must-leave-a-way-to-answer-each-question.md) settles when the checker refuses a script
+- [0164](0164-a-script-must-leave-a-way-to-answer-each-question.md) settles when the checker refuses a script
   over a missing answer to `-> ?`.
 - Not decided here: how each of the four looks on the screen. That is [How is fabsh drawn on the
   screen?](https://github.com/kamp-us/tea-fabrika/issues/3570).

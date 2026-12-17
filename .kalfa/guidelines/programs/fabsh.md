@@ -243,7 +243,7 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   the bang. In `@t7: done -> @after.check`, the event comes from the one `done!` in `land.fab`.
 - Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
   `@t7 fix` ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
-- [Each question must have a way to answer it](../../decisions/0161-a-script-must-leave-a-way-to-answer-each-question.md).
+- [Each question must have a way to answer it](../../decisions/0164-a-script-must-leave-a-way-to-answer-each-question.md).
   Before a script starts, the checker follows the inputs through every script it calls. For each `-> ?`, including
   `then -> ?`, the outer script must accept at least one input that answers that question. Sending the same fields
   to an unrelated step does not count. The flow checks permission and the exact open question when the answer arrives.
