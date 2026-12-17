@@ -22,13 +22,15 @@ and [completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1
 ```text
 the room land-7 on ada's screen, from the terminal try (some rows left out; the run is made up)
 01:10  ada      >  land --ticket 7 --builder @forge --reviewer @scout as t7
-01:58  t7       ·  ci: passed  +7 earlier
+01:44  t7       ·  ci: failed footer.spec.ts:41, back to builder
+01:52  t7       ·  ci: running, try 2
+01:58  t7       ·  ci: passed
 01:58  noor     #  @scout is the footer fix in c11?
 01:59  scout    #  @noor yes, c11 line 41. reviewing it now
-02:14  t7       ·  reviewer: done, 2 notes  +1 earlier
+02:14  t7       ·  reviewer: done, 2 notes
 02:14  t7       ?  ada or noor: fix the 2 notes, or land as is?
 02:15  noor     >  land --ticket 8 as t8
-02:20  t8       ·  builder: running  +1 earlier
+02:20  t8       ·  builder: running
 02:31  t8       ?  ada: budget is at $20. raise it, or stop?
 03:13  ada      >  log t7
 03:13  to you   ·  a name carries @. did you mean: log @t7
@@ -61,41 +63,45 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
   and not fabrika's own pane, read the try's rows as text. Every "VoiceOver run" on this page is that one run. Needs a
   run in fabrika's own pane, which is drawn another way.
 
-## S2: plain lines are the floor, and only the newest row may change
+## S2: plain lines are the floor, and a printed row never changes
 
-- **Means:** Nothing above the bottom rows ever changes; the bottom rows are the waiting questions and the prompt. So
-  any terminal, any log and any ssh session can hold fabsh. Live mode is the default: the newest row of the log may
-  change while it is still the newest, so a flow's steps fold into one row. Once another row prints under it, it is
-  frozen. For the first run, look-back is the full-screen view of the same room, and the history above the bottom rows
-  is untouched after it. In the try, PgUp opens it, the arrows move, Enter opens a fold in place and `q` goes back.
+- **Means:** A row of the log prints once and never changes. Only the bottom rows change: the waiting questions and the
+  prompt. So any terminal, any log and any ssh session can hold fabsh. In the first run every step of a flow prints as
+  its own row, and nothing is folded. A fold that hides earlier steps also hides a failed one, so a fold may come back
+  later only in a form that never hides a failure. For the first run, look-back is the full-screen view of the same
+  room, and the history above the bottom rows is untouched after it. In the try, PgUp opens it, the arrows move and `q`
+  goes back.
 - **Why:** Ink's Static part "permanently renders its output above everything else", for things "that don't change
   after they're rendered"; tmux enters copy mode "to copy text or view the history"
   ([terminals with blocks](https://github.com/kamp-us/tea-fabrika/blob/f6e744d33b7d0d18b8f36497d5afd9abfaa13013/.kalfa/research/terminal-blocks-and-libghostty.md)).
-- **Example:** t7's builder and CI steps fold into `01:58 t7 · ci: passed +7 earlier` while that row is the newest.
-  Noor's line at 01:58 freezes it, so t7's next step starts a new row at 02:14. The case that broke an earlier try: it
-  repainted a flow's row wherever it stood, and a row stamped 02:14 sat above a row stamped 01:58.
+- **Example:** t7 prints ten rows before its first question, among them
+  `01:44 t7 · ci: failed footer.spec.ts:41, back to builder`, and none changes after it prints. When t7 and t8 work at
+  the same time, their steps print in turns, in time order, each with its name. The case that broke the older form: the
+  steps folded into `01:58 t7 · ci: passed +7 earlier`, and the failure at 01:44 was on no printed row. With two flows
+  in turns the fold also came apart: 19 steps still took 14 rows, some with `+1 earlier` and some without. An earlier
+  try repainted a flow's row wherever it stood, and a row stamped 02:14 sat above a row stamped 01:58.
 - **Linear:** No Linear answer: Linear's views are web pages that may redraw any part. We differ because a printed
   terminal row cannot be redrawn.
-- **Elm or OTP:** the room is an append-only list of events, as Elm's messages are, and the live row is the view of
-  the newest one. We leave Elm where a printed row is output the model no longer owns.
-- **WCAG:** 2.2.2 Pause, Stop, Hide: one row of the log moves at a time, and look-back holds still. In the VoiceOver
-  run, arriving rows were spoken only as the part of the screen that changed, often cut in the middle of a word, such
-  as "aise only you may waiting 5m". Needs a run in fabrika's own pane.
+- **Elm or OTP:** the room is an append-only list of events, as Elm's messages are, and each printed row is one of them.
+  We leave Elm where a printed row is output the model no longer owns.
+- **WCAG:** 2.2.2 Pause, Stop, Hide: no row of the log moves after it prints, and look-back holds still. In the
+  VoiceOver run, arriving rows were spoken only as the part of the screen that changed, often cut in the middle of a
+  word, such as "aise only you may waiting 5m". Needs a run in fabrika's own pane.
 
 ## S3: view source
 
 - **Means:** What fabsh shows is text a person could have typed or can copy, and a flow shows its steps. A typed line
-  shows as it was typed. `log @t7` prints the flow's steps again, below, and leaves the folded row above as it was.
+  shows as it was typed. `log @t7` prints the flow's rows again, together, below, and changes nothing above.
 - **Why:** Oberon's authors: "One simply doesn't type commands! They are usually visible somewhere already."
   ([what each generation of text screens invented](https://github.com/kamp-us/tea-fabrika/blob/4405092b8da08e5615108134a886e3974f63ed6f/.kalfa/research/text-screen-primitives.md)).
 - **Example:** the room shows ada's `land --ticket 7 --builder @forge --reviewer @scout as t7` as she typed it, so
-  anyone can copy it and run it again. `log @t7` prints the steps folded behind `+7 earlier`, among them
-  `builder: done, pushed c10` and CI's first failure. The case that breaks it: the try's `log` picks rows by how loud
-  they were, so after ada's answer it left out the answer and the merge.
+  anyone can copy it and run it again. When t7's steps sit between other rows, `log @t7` prints them together, among
+  them `builder: done, pushed c10` and CI's first failure. The case that breaks it: the try's `log` picks rows by how
+  loud they were, so after ada's answer it left out the answer and the merge.
 - **Linear:** No Linear answer: in Linear an act is a click, so there is no typed line to show again.
 - **Elm or OTP:** Elm's debugger lists every message a program got, in order; `log` is that list for one flow.
 - **WCAG:** 1.3.1 Info and Relationships: the sign and the name are text, not drawing. Needs a run in fabrika's own
-  pane: how a folded row and its count are heard.
+  pane.
 
 ## S4: quiet when fine
 
@@ -103,8 +109,8 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
   once. A run number shows only on a line that was run again, never on every line.
 - **Why:** Apple: "Avoid sending multiple notifications for the same thing"
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
-- **Example:** ada sends `@t7 fix`. Her line shows, and nothing says it was taken. Then t7 speaks:
-  `03:21 t7 · ci: passed +3 earlier` and `03:23 t7 · merger: merged c12 as 4f2a91c`. The repeat: noor asks
+- **Example:** ada sends `@t7 fix`. Her line shows, and nothing says it was taken. Then t7 speaks, a row for each step,
+  from `03:15 t7 · builder: running, fix 2` to `03:23 t7 · merger: merged c12 as 4f2a91c`. The repeat: noor asks
   `@scout how is t9?` at 02:41 and again at 03:06. Both rows print with no count. A count across the whole room would
   also tell a reader that a line hidden from them exists.
 - **Linear:** an issue's fields are its state, and its activity is the log.
@@ -114,10 +120,10 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 
 ## S5: a line is as loud as it concerns you
 
-- **Means:** Every line has a loudness, worked out for each reader: a hum (a flow's step, which folds), a say (talk and
-  typed lines), a tell (told to you alone, with `to you` where a name would stand) and a call (a question that waits
-  on you). The room keeps every line for everyone allowed to see it; only how loud a line is differs by reader.
-  Nothing is rewritten for anyone.
+- **Means:** Every line has a loudness, worked out for each reader: a hum (a flow's step, printed quiet), a say (talk
+  and typed lines), a tell (told to you alone, with `to you` where a name would stand) and a call (a question that waits
+  on you). The room keeps every line for everyone allowed to see it; only how loud a line is differs by reader. Nothing
+  is rewritten for anyone.
 - **Why:** WeeChat: "Four levels are possible in messages displayed in buffers, from lower to higher:"
   ([how text rooms stay calm](https://github.com/kamp-us/tea-fabrika/blob/61e19a9fd7a27a1ca6f70c51783da3690b582b9a/.kalfa/research/text-rooms.md)).
 - **Example:** `02:31 t8 ? ada: budget is at $20. raise it, or stop?` is a call on ada's screen, with its row above
@@ -139,7 +145,7 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 - **Why:** ARIA's `status` role is "advisory information for the user but is not important enough to justify an
   alert"
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
-- **Example:** `02:14 t7 ? ada or noor: fix the 2 notes, or land as is?` waits; `01:58 t7 · ci: passed +7 earlier`
+- **Example:** `02:14 t7 ? ada or noor: fix the 2 notes, or land as is?` waits; `01:58 t7 · ci: passed`
   does not. Noor's talk row `@scout is the footer fix in c11?` ends in a question mark and waits on no one: its sign is
   `#`. The case that broke the rule: an earlier run printed `@t7: done -> ?` and `@builder: ended -> ?`, a success and
   a gone step in the same shape as a question
@@ -274,16 +280,16 @@ on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, th
 - **Means:** fabsh's colors are design tokens, in the same layers as every other part's: a raw step, a semantic token
   that a theme sets, and fabsh's own tokens that point at semantic ones. A result word uses the state tokens: done,
   running, stuck. A quiet look is a theme, not a switch of fabsh's. A color that must leave again, such as a state that
-  changes or your turn, sits only where it can be repainted: the newest row, the rows above the prompt and look-back. A
-  color that stays true, such as who or a result at that moment, may stay in the history. Color never carries a
-  meaning alone.
+  changes or your turn, sits only where it can be repainted. In the first run that is the rows above the prompt and
+  look-back, since a printed row of the log never changes (S2). A color that stays true, such as who or a result at that
+  moment, may stay in the history. Color never carries a meaning alone.
 - **Why:** NO_COLOR: "It should be up to the user whether color is used, not the software author."
   ([color in terminal tools](https://github.com/kamp-us/tea-fabrika/blob/b2d06168fafd90b8942d313c12f27d2a559070d5/.kalfa/research/color-in-terminal-tools.md)).
-- **Example:** `02:20 t8 · builder: running +1 earlier` wears the running color on its sign while it is the newest
-  row. When the next row prints, it is drawn once more without that sign color and then frozen. The case that breaks
-  it: in the try's full color looks the word `running` itself keeps its color in the frozen row, so the row can read as
-  live long after t8 moved on. `passed` in `01:58 t7 · ci: passed +7 earlier` keeps its color too, and that one stays
-  true of its moment.
+- **Example:** `01:44 t7 · ci: failed footer.spec.ts:41, back to builder` keeps the stuck color on `failed`, and
+  `01:58 t7 · ci: passed` keeps the done color on `passed`: each stays true of its moment. The blue of your turn sits on
+  the top waiting question above the prompt, where it can leave again. The case that breaks it: the try prints
+  `02:20 t8 · builder: running` with the running color on the word, and the row never changes, so it can read as live
+  long after t8 moved on.
 - **Linear:** No Linear answer for a terminal. Linear's views are web pages that repaint any part.
 - **Elm or OTP:** the view reads tokens, as an Elm view reads its model; a theme swap is a new value, not new code.
 - **WCAG:** 1.4.1 Use of Color, 1.4.3 Contrast (Minimum): a color drawn as text has to reach 4.5:1, and the dark
