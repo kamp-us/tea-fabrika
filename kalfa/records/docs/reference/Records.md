@@ -1,8 +1,7 @@
 # Records
 
 `import { Records } from "@kalfa/records/Records"`. Also public: `@kalfa/records/RecordKind` (the kind),
-`@kalfa/records/Search` (wordings and hits), `@kalfa/records/History` (git's view, for a search), and
-`@kalfa/records/Finding` (the one union of the checks' findings).
+`@kalfa/records/Search` (wordings and hits) and `@kalfa/records/History` (git's view, for a search).
 
 ## The service
 
@@ -19,15 +18,16 @@ ignored. Its count is the sum over the wordings of their occurrences, none overl
 wording come first, then count, high first, then path. Only a record that hits has its summary read. The service never
 asks git: the caller hands in the remotes.
 
-A `RecordKind` has a `name`, a `path`, a `prompt` and a `summary`: an `Option` of the frontmatter value that is each
-record's summary.
+A `RecordKind` has a `name`, its `files`, a `prompt` and a `summary`: an `Option` of the frontmatter value that is each
+record's summary. `files` is `{ _tag: "folder", path }`, the kind's folder, or `{ _tag: "globs", globs }`.
 
-A **record** is every `.md` file under its kind's folder, at any depth and dot names too, but the folder's own
-`README.md`. Its summary is the frontmatter value its kind names when that value is text that is not blank, or, when the
+A folder kind's **records** are every `.md` file under its folder, at any depth and dot names too, but the folder's own
+`README.md`. A globs kind's records are the files its globs name, from the repo's root, dot names too. For both, a file
+inside `.git` or in a place the root `.gitignore` ignores is no record; a private kind's folder is read whole. Its summary is the frontmatter value its kind names when that value is text that is not blank, or, when the
 kind names none, the text of the body's first level-one heading. Anything else gives no summary, never an error.
 
-A folder that is not there lists nothing. A folder inside it that cannot be listed, or a record that cannot be read, stops
-`list` with a defect: the list is never shorter than the folder.
+A folder that is not there lists nothing, and neither does a glob that matches nothing. A folder in the walk that cannot
+be listed, or a record that cannot be read, stops `list` with a defect: the list is never shorter than what is there.
 
 Files are read through Effect's `FileSystem`, never git.
 

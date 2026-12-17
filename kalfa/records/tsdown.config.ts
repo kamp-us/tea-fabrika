@@ -8,9 +8,8 @@ import pkg from "./package.json" with { type: "json" };
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
 
 export default defineConfig({
-  // The package's public face, the same seven names as `exports`; `devExports` writes both export maps from it.
+  // The package's public face, the same six names as `exports`; `devExports` writes both export maps from it.
   entry: [
-    "src/Finding.ts",
     "src/History.ts",
     "src/RecordKind.ts",
     "src/Records.ts",

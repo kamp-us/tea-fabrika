@@ -3,7 +3,7 @@
 The `kalfa` command, and the shape a package exports so `kalfa` can run it. This package is the one place that knows
 what a subcommand is. A package that gives one imports `@kalfa/cli/Subcommand` and nothing else of this package.
 
-A **subcommand** is one package's command under `kalfa`, such as `kalfa records check`. Its first word is its **root
+A **subcommand** is one package's command under `kalfa`, such as `kalfa records search`. Its first word is its **root
 name**, such as `records`. Each package that has one exports a `subcommand` from its `./cli` entry.
 
 ## Install

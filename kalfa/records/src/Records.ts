@@ -1,13 +1,14 @@
 /**
  * The Records service: the repo's record kinds, each kind's records with their summaries, and the records a search's
- * wordings are found in, read from each kind's folder on disk.
+ * wordings are found in, read from disk.
  *
  * **Details**
  *
  * The kinds come from Records' settings, `records.kinds` in the repo's `.kalfa/kalfa.toml` and, for a search only, the
- * private kinds of `records.repos` in the user file, read once when the layer starts. A kind's records are read through
- * `FileSystem`, never git, so a file the repo ignores is listed too: a search is handed the repo's remotes, it does not
- * ask git for them. Each call runs in its own span, `records.kinds`, `records.list` or `records.search`, and no file
+ * private kinds of `records.repos` in the user file, read once when the layer starts. A repo kind's records are found by
+ * one walk from the repo root that skips `.git` and what the root `.gitignore` ignores, read through `FileSystem`, never
+ * git: a search is handed the repo's remotes, it does not ask git for them. A private kind's records are found by a walk
+ * of its own folder under home, with no ignore file. Each call runs in its own span, `records.kinds`, `records.list` or `records.search`, and no file
  * text, prompt, summary or wording goes in a span.
  */
 import { SettingGroup } from "@kalfa/config";
@@ -21,10 +22,12 @@ import {
   Option,
   Order,
   Path,
+  PathFilter,
+  IgnoreFile,
   Schema,
 } from "effect";
 
-import { RecordKind, Summary } from "./RecordKind.ts";
+import { type Files, RecordKind, Summary } from "./RecordKind.ts";
 import * as Search from "./Search.ts";
 import * as Settings from "./Settings.ts";
 
@@ -73,20 +76,29 @@ export interface Searching {
  */
 export interface Searched {
   readonly kind: RecordKind;
-  /** The kind's folder on disk, an absolute path. */
+  /** The kind's folder on disk, an absolute path: the repo root for a globs kind. */
   readonly folder: string;
-  /** Whether the folder is there and is a folder. */
+  /** Whether the folder is there and is a folder: always, for a globs kind. */
   readonly there: boolean;
   readonly hits: ReadonlyArray<Search.Hit>;
 }
 
-// How many records are read at once, as the old checks' tracked reads do.
+/** One record a search found: the file to read, and its path as a hit shows it. */
+interface Found {
+  readonly file: string;
+  readonly shown: string;
+}
+
+// How many records are read at once.
 const READS = 16;
 
 const byPath = Order.mapInput(Order.String, (record: Record) => record.path);
 
-/** A record's text, or none when its file went away after the folder was walked. Any other fault is a defect. */
-const readRecord = (fs: FileSystem.FileSystem, file: string) =>
+/**
+ * A file's text, or none when it is not there: a record that went away after the walk, or a repo with no `.gitignore`.
+ * Any other fault is a defect.
+ */
+const readIfThere = (fs: FileSystem.FileSystem, file: string) =>
   fs.readFileString(file).pipe(
     Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
@@ -119,6 +131,26 @@ const clash = (origin: SettingGroup.Origins<typeof Settings.all>["records.repos"
       : {}),
   });
 
+/**
+ * What a walk from the repo root skips: `.git`, a folder or a worktree's `.git` file, and what the root `.gitignore`
+ * ignores, when there is one. Only the root's file is read.
+ */
+const ignored = (text: Option.Option<string>): PathFilter.PathFilter =>
+  PathFilter.concat(
+    PathFilter.make([PathFilter.exclude(".git")]),
+    Option.match(text, {
+      onNone: () => PathFilter.empty,
+      // @effect-diagnostics-next-line experimentalApiUsage:off -- Effect's own gitignore reader, at the lockfile's version; laws L3 and L4 of ticket 3668 hold what it skips
+      onSome: (rules) => IgnoreFile.gitignore(rules),
+    }),
+  );
+
+/** Which files a kind from the settings names: its folder, or its globs, the one of the two it writes. */
+const filesOf = (kind: Settings.KindSetting): Files =>
+  kind.files === undefined
+    ? { _tag: "folder", path: Settings.KindPath.make(kind.path) }
+    : { _tag: "globs", globs: kind.files };
+
 /** Whether a folder is there and is a folder. */
 const isFolder = (fs: FileSystem.FileSystem, folder: string) =>
   fs.stat(folder).pipe(
@@ -142,11 +174,24 @@ const make = (repo: string) =>
       (kind) =>
         new RecordKind({
           name: kind.name,
-          path: Settings.KindPath.make(kind.path),
+          files: filesOf(kind),
           prompt: kind.prompt,
           summary: Option.fromUndefinedOr(kind.summary),
         }),
     );
+
+    /**
+     * A repo kind's records, as paths from the root: one walk from the root, which skips what `ignored` names. A folder
+     * that is not there, or is a file, holds no record: the walk gives none.
+     */
+    const walkRepo = (kind: RecordKind) =>
+      Effect.gen(function* () {
+        const text = yield* readIfThere(fs, path.join(repo, ".gitignore"));
+
+        return yield* walk
+          .glob(PathFilter.restrict(kind.select, ignored(text)), { root: repo })
+          .pipe(Effect.orDie);
+      });
 
     /** The private kinds of every entry whose remote names one of `remotes`, in the user file's order. */
     const privateKinds = (remotes: ReadonlyArray<string>) =>
@@ -157,43 +202,73 @@ const make = (repo: string) =>
             (kind) =>
               new RecordKind({
                 name: kind.name,
-                path: Settings.HomePath.make(kind.path),
+                files: { _tag: "folder", path: Settings.HomePath.make(kind.path) },
                 prompt: kind.prompt,
                 summary: Option.fromUndefinedOr(kind.summary),
               }),
           ),
         );
 
-    /** A kind's folder on disk: from the repo root, or under `HOME` for a private kind. None with no home. */
-    const folderOf = (kind: RecordKind): Option.Option<string> =>
-      kind.path.startsWith("~/")
-        ? Option.map(home, (folder) => path.join(folder, kind.path.slice(2)))
-        : Option.some(path.join(repo, kind.path));
+    /**
+     * Where a searched kind's records are: its folder, whether it is there, and each record. A repo kind's records come
+     * from the one walk from the root and show their root paths; a globs kind's folder is the root, always there. A
+     * private kind's come from a walk of its folder under `HOME` and show the folder as written before them. None for a
+     * private kind with no home.
+     */
+    const searchedFiles = Effect.fnUntraced(function* (kind: RecordKind) {
+      const { files } = kind;
+
+      if (files._tag === "folder" && files.path.startsWith("~/")) {
+        if (Option.isNone(home)) {
+          return Option.none();
+        }
+
+        const folder = path.join(home.value, files.path.slice(2));
+        const there = yield* isFolder(fs, folder);
+        const found = there
+          ? yield* walk.glob(RecordKind.folderRecords, { root: folder }).pipe(Effect.orDie)
+          : [];
+
+        return Option.some({
+          folder,
+          there,
+          found: found.map((each): Found => ({
+            file: path.join(folder, each),
+            shown: `${files.path}${each}`,
+          })),
+        });
+      }
+
+      const folder = files._tag === "folder" ? path.join(repo, files.path) : repo;
+      const there = files._tag === "globs" || (yield* isFolder(fs, folder));
+      const found = there ? yield* walkRepo(kind) : [];
+
+      return Option.some({
+        folder,
+        there,
+        found: found.map((each): Found => ({ file: path.join(repo, each), shown: each })),
+      });
+    });
 
     /** One kind's hits: every record whose path, a line break and text hold a wording. */
     const searchKind = Effect.fnUntraced(function* (kind: RecordKind, wordings: Search.Folded) {
-      const at = folderOf(kind);
+      const at = yield* searchedFiles(kind);
 
       if (Option.isNone(at)) {
         return { kind, folder: "", there: false, hits: [] } satisfies Searched;
       }
 
-      const folder = at.value;
-      const there = yield* isFolder(fs, folder);
-      const found = there
-        ? yield* walk.glob(RecordKind.files, { root: folder }).pipe(Effect.orDie)
-        : [];
+      const { folder, there, found } = at.value;
 
       const hits = yield* Effect.forEach(
         found,
-        Effect.fnUntraced(function* (relative: string) {
-          const text = yield* readRecord(fs, path.join(folder, relative));
+        Effect.fnUntraced(function* ({ file, shown }: Found) {
+          const text = yield* readIfThere(fs, file);
 
           if (Option.isNone(text)) {
             return Option.none();
           }
 
-          const shown = `${kind.path}${relative}`;
           const count = Search.count(`${shown}\n${text.value}`, wordings);
 
           if (count === 0) {
@@ -242,15 +317,12 @@ const make = (repo: string) =>
         return yield* new UnknownKind({ kind: name });
       }
 
-      // A folder that is not there, or is a file, holds no record: the walk gives none.
-      const found = yield* walk
-        .glob(RecordKind.files, { root: path.join(repo, kind.path) })
-        .pipe(Effect.orDie);
+      const found = yield* walkRepo(kind);
 
       const records = yield* Effect.forEach(
         found,
         Effect.fnUntraced(function* (relative: string) {
-          const text = yield* readRecord(fs, path.join(repo, kind.path, relative));
+          const text = yield* readIfThere(fs, path.join(repo, relative));
 
           if (Option.isNone(text)) {
             return Option.none();
@@ -258,7 +330,7 @@ const make = (repo: string) =>
 
           const summary = yield* kind.summarize(text.value);
 
-          return Option.some(new Record({ path: `${kind.path}${relative}`, summary }));
+          return Option.some(new Record({ path: relative, summary }));
         }),
         { concurrency: READS },
       );

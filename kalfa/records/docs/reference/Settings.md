@@ -8,8 +8,12 @@ The kinds are one setting, in the `[records]` table of the repo's `.kalfa/kalfa.
 each folder down to `here`, the folder the program ran in (the repo's root when left out). Only those files set it: a
 variable, a flag or the user's file stops the start.
 
-Seen from a folder, the kinds are the root's, then each nearer file's, in file order. No two share a name, and none is a
-folder inside another, whichever files name them.
+Seen from a folder, the kinds are the root's, then each nearer file's, in file order. No two share a name, and no folder
+kind's folder is inside another's, whichever files name them.
+
+A kind names its records one of two ways, exactly one: `path`, a folder of its own whose `.md` files are its records,
+or `files`, a list of globs whose files are its records, wherever they sit. A block with both keys, or neither, stops the
+start.
 
 ```text
 [records]
@@ -19,16 +23,23 @@ name = "runbooks"
 path = ".kalfa/runbooks/"
 summary = "summary"
 prompt = "One file per operation done by hand."
+
+[[records.kinds]]
+name = "glossary"
+files = ["**/GLOSSARY.md", "!fixtures/**"]
+prompt = "Each context's words, beside the code they name."
 ```
 
 | Key       | Meaning                                                                       |
 | --------- | ----------------------------------------------------------------------------- |
-| `name`    | A lowercase word with single hyphens, never `check`, `list` or `search`.      |
+| `name`    | A lowercase word with single hyphens, never `list` or `search`.               |
 | `path`    | The kind's folder, from the folder that holds the file. Ends in `/`, no `./`. |
+| `files`   | Globs, from the folder that holds the file; `!` first leaves files out.       |
 | `summary` | Optional. The frontmatter value that is each record's summary.                |
 | `prompt`  | The kind's rules in plain words.                                              |
 
-A key the kind does not name stops the start, at its line.
+A key the kind does not name stops the start, at its line. So does a glob that is empty, `!` alone, starts with `/`,
+holds a `\`, or has an empty, `.` or `..` part. A glob's wildcards match names that start with `.` too.
 
 ## `records.repos`
 

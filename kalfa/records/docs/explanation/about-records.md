@@ -5,8 +5,9 @@ for. A decision, a runbook and a note are different kinds, and each has its own 
 
 ## A record, a kind and a prompt
 
-A **record** is one Markdown file, such as one decision or one runbook. A **record kind** is a folder of them with a
-name and a **prompt**, the kind's rules in plain words. The prompt is the one place that says what goes in a record of
+A **record** is one Markdown file, such as one decision or one runbook. A **record kind** is a set of them with a
+name and a **prompt**, the kind's rules in plain words: a folder of its own, or the files a few globs name, so records
+that belong beside the code they describe, such as each context's `GLOSSARY.md`, can stay there. The prompt is the one place that says what goes in a record of
 that kind and how to write one, so an agent that is about to write a record reads the prompt and not a style guide it has
 to find.
 
@@ -20,14 +21,9 @@ Which kinds a repo keeps is its own choice, so the list is a setting in `.kalfa/
 kind by writing a table, and the same `kalfa records` reads it.
 
 Kinds join as you go down. The root's file names the kinds every folder sees, and a folder's own file adds its kinds, so a
-package can keep notes that move with it. Two kinds never share a name, and none sits inside another's folder, so a record
-belongs to one kind and a path says which.
-
-## Why the checks live here too
-
-The checks (the map's length and the runbooks' shape) read the same files the kinds name, and report through the same
-Diagnostics, so one command answers both "what do we have" and "is it in shape". They are not settings: the map's 200
-lines come from Claude Code's memory guide, and a runbook's headings are what an on-call person needs in a hurry.
+package can keep notes that move with it. Two kinds never share a name, and no folder kind sits inside another's folder, so a
+record in a folder belongs to one kind and a path says which. A file git ignores is never a record: a walk from the root
+skips what the root `.gitignore` names, as ripgrep and lychee do.
 
 ## What it costs
 

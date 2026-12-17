@@ -21,11 +21,12 @@ Most repos have a single [bounded context](https://martinfowler.com/bliki/Bounde
 └── src/
 ```
 
-If a `.kalfa/glossary/GLOSSARY-MAP.md` exists at the root, the repo has multiple contexts. The map points to where each one lives:
+A repo with multiple contexts keeps each context's `GLOSSARY.md` beside the code it names. Find them with `kalfa records`:
+the kind whose prompt names glossaries lists every `GLOSSARY.md`, and a glossary map among its records says how the
+contexts relate.
 
 ```
 /
-├── .kalfa/glossary/GLOSSARY-MAP.md
 ├── docs/
 │   └── adr/                          ← system-wide decisions
 ├── src/

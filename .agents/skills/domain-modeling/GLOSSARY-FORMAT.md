@@ -34,16 +34,11 @@ _Avoid_: Client, buyer, account
 
 **Single context (most repos):** One `GLOSSARY.md` at the repo root.
 
-**Multiple contexts:** A `.kalfa/glossary/GLOSSARY-MAP.md` at the repo root lists the contexts, where they live, and how they relate to each other:
+**Multiple contexts:** each context keeps its own `GLOSSARY.md` beside its code, and a glossary map says how they
+relate to each other:
 
 ```md
 # Glossary Map
-
-## Contexts
-
-- [Ordering](./src/ordering/GLOSSARY.md): receives and tracks customer orders
-- [Billing](./src/billing/GLOSSARY.md): generates invoices and processes payments
-- [Fulfillment](./src/fulfillment/GLOSSARY.md): manages warehouse picking and shipping
 
 ## Relationships
 
@@ -54,7 +49,8 @@ _Avoid_: Client, buyer, account
 
 The skill infers which structure applies:
 
-- If `.kalfa/glossary/GLOSSARY-MAP.md` exists, read it to find contexts
+- If `kalfa records` lists a kind whose prompt names glossaries, `kalfa records <that kind>` lists every context's
+  `GLOSSARY.md` and the map
 - If only a root `GLOSSARY.md` exists, single context
 - If neither exists, create a root `GLOSSARY.md` lazily when the first term is resolved
 

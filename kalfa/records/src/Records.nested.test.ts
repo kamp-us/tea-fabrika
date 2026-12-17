@@ -2,13 +2,15 @@
 // program ran in (`here`) reads each nested `.kalfa/kalfa.toml` from the repo's root down to it, every kind's folder
 // counted from its own file's folder. The repo is held in memory (Records.files.test-support.ts) and the draws are in
 // Records.nested.test-support.ts. Each law reads Records through its public layer, and the oracle is written from the draw.
-// Written before the code. R5, the command's side, is in cli.nested.test.ts.
+// Written before the code. R5, the command's side, is in cli.nested.test.ts. Ticket 3668's L5, at the end, adds a nested
+// globs kind.
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
 import { expect } from "vitest";
 
-import { blockLines } from "./Records.files.test-support.ts";
+import { blockLines, blocks, SETTINGS as ROOT_SETTINGS } from "./Records.files.test-support.ts";
+import { distinctPaths, globsKind, nestedDraw } from "./Records.globs.test-support.ts";
 import {
   expectedKinds,
   fileAt,
@@ -169,6 +171,37 @@ it.effect.prop(
       expect(pathOf(error)).toBe(at);
       expect(lineOf(error)).toBe(blockLines(disk.files[at] ?? "", 0).first);
       expect(error?.message).toContain(DIFFERENT_FOLDERS);
+    }),
+  check,
+);
+
+// Plant (ticket 3668): prefix the folder before the `!`, so `!a/NOTE.md` becomes `pkg/!a/NOTE.md` and leaves nothing out.
+it.effect.prop(
+  "L5 property (ticket 3668): a globs kind from a nested `.kalfa/kalfa.toml` counts its globs, `!` ones too, from that file's folder: it lists the package's matching files, and no same-named file outside the package or in the folder its `!` glob names",
+  { drawn: nestedDraw },
+  ({ drawn: { pkg, drop, files } }) =>
+    Effect.gen(function* () {
+      const paths = distinctPaths(
+        files.map(({ inside, dropped, folders }) =>
+          [...(inside ? [pkg] : []), ...(dropped ? [drop] : folders), "NOTE.md"].join("/"),
+        ),
+      );
+      const disk: Record<string, string> = {
+        [ROOT_SETTINGS]: blocks([{ name: "decisions", path: "decisions/", prompt: "Decisions." }]),
+        [`${pkg}/${ROOT_SETTINGS}`]: blocks([
+          globsKind("local", ["**/NOTE.md", `!${drop}/NOTE.md`]),
+        ]),
+      };
+
+      for (const path of paths) {
+        disk[path] = "# A note\n";
+      }
+
+      const expected = paths
+        .filter((path) => path.startsWith(`${pkg}/`) && path !== `${pkg}/${drop}/NOTE.md`)
+        .toSorted(byCodeUnits);
+
+      expect(yield* listFrom({ files: disk }, `${ROOT}/${pkg}`, "local")).toEqual(expected);
     }),
   check,
 );

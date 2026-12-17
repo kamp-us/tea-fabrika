@@ -92,11 +92,8 @@ exactly that).
 
 ## Holds it
 
-- Lint, partly: `fabrika/no-effect-run-outside-edge` blocks `Effect.run*` in `fabrika/` product code,
-  but is off for tests (`.oxlintrc.json:375`). Turning it on for tests, after counting its false
-  alarms, would hold the first rule. `fabrika/prefer-schema-arbitrary` blocks hand-built
-  fast-check data in every folder at zero, and advises only where a folder's warn line says so
-  ([where a rule still advises](../../oxlint-plugins/README.md#where-a-rule-still-advises)).
+- No lint holds either rule today. The custom Effect rules that once blocked `Effect.run*` and
+  hand-built fast-check data were deleted, and `.oxlintrc.json` names neither.
 - vitest's own rules (`no-standalone-expect`, `valid-expect`, `expect-expect`) do not know
   `it.effect` and fire about 10 in 10 times falsely (lint audit, 2026-11-09), so they stay off.
 - Waiting on events, not durations: judgment only.

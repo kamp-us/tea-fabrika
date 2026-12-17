@@ -44,6 +44,7 @@ import {
   USER_SETTINGS,
   WORDS,
 } from "./Records.files.test-support.ts";
+import { globsKind, wordingDraw } from "./Records.globs.test-support.ts";
 
 const check = (fast: number, full: number) => ({
   arbitrary: { seed: 3667, runs: runsFor({ fast, full }) },
@@ -794,6 +795,48 @@ it.effect.prop(
       expect(deletedGroup(printed)?.lines ?? []).toEqual(
         deletions.map((each) => [each.path, each.commit, `git show ${each.commit}^:${each.path}`]),
       );
+    }),
+  check(25, 100),
+);
+
+// Plant (ticket 3668): search only folder kinds, so a globs kind reads no file.
+it.effect.prop(
+  "L7 property (ticket 3668): a wording found only in a file a globs kind keeps, two to four folders deep, is one hit in that kind's group, with its path from the root; the same file under a folder the root `.gitignore` names is no hit, and neither is a folder kind's record under such a folder",
+  { drawn: wordingDraw, ignoredCopy: pick([false, true]) },
+  ({ drawn: { folders, ignored, stem }, ignoredCopy }) =>
+    Effect.gen(function* () {
+      const wording = `zq${stem}x`;
+      const kept = `${folders.join("/")}/GLOSSARY.md`;
+      const hidden = `${ignored}/${kept}`;
+      const disk = {
+        files: {
+          [SETTINGS]: blocks([
+            // A folder no drawn folder can be, so the kept file is never one of this kind's records too.
+            { name: "notes", path: "folder-kind/", prompt: "Notes." },
+            globsKind("glossary", ["**/GLOSSARY.md"]),
+          ]),
+          "folder-kind/a.md": "# A note\n",
+          ".gitignore": `${ignored}\n`,
+          ...(ignoredCopy
+            ? {
+                [hidden]: `# Hidden\n\n${wording}\n`,
+                // A folder kind's record under an ignored folder is no hit either.
+                [`folder-kind/${ignored}/b.md`]: `# Hidden note\n\n${wording}\n`,
+              }
+            : {}),
+          [kept]: `# Words\n\n${wording}\n`,
+        },
+      };
+      const { exit, printed } = yield* run(
+        ["search", wording, "--search.deleted", "false"],
+        disk,
+        standIn({}).layer,
+      );
+
+      expect(Exit.isSuccess(exit), String(exit)).toBe(true);
+      expect(
+        groups(printed).map(({ heading, lines }) => [heading, lines.map((line) => line[0])]),
+      ).toEqual([["[glossary]", [kept]]]);
     }),
   check(25, 100),
 );

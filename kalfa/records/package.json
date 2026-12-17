@@ -1,7 +1,7 @@
 {
   "name": "@kalfa/records",
   "version": "0.1.1",
-  "description": "The repo's records: the Records service lists each record kind and its records with their summaries and finds the records a wording is in, `kalfa records` prints those lists and searches, and the checks on the map of instruction files and the runbooks.",
+  "description": "The repo's records: the Records service lists each record kind and its records with their summaries and finds the records a wording is in, and `kalfa records` prints those lists and searches.",
   "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/records#readme",
   "license": "MIT",
   "repository": {
@@ -19,7 +19,6 @@
   "type": "module",
   "exports": {
     "./cli": "./src/cli.ts",
-    "./Finding": "./src/Finding.ts",
     "./History": "./src/History.ts",
     "./RecordKind": "./src/RecordKind.ts",
     "./Records": "./src/Records.ts",
@@ -30,7 +29,6 @@
   "publishConfig": {
     "exports": {
       "./cli": "./dist/cli.js",
-      "./Finding": "./dist/Finding.js",
       "./History": "./dist/History.js",
       "./RecordKind": "./dist/RecordKind.js",
       "./Records": "./dist/Records.js",
@@ -51,11 +49,7 @@
     "@kalfa/config": "workspace:^",
     "@kalfa/diagnostics": "workspace:^",
     "@kalfa/markdown": "workspace:^",
-    "mdast-util-from-markdown": "catalog:",
-    "mdast-util-gfm": "catalog:",
-    "mdast-util-to-string": "catalog:",
-    "micromark-extension-gfm": "catalog:",
-    "yaml": "catalog:"
+    "mdast-util-to-string": "catalog:"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",

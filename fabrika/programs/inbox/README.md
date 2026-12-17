@@ -36,4 +36,4 @@ Asks, messages, replies, the top bar glance and the phone view stay in later tie
 [`src/program.laws.test.ts`](./src/program.laws.test.ts) checks I1, one row per fact; I3, no input
 names; and I4, the view schema. [`src/RunnerTest.ts`](./src/RunnerTest.ts) checks I2 at the real
 runner. The app runs that suite over SQLite in
-[`inbox-runner.laws.test.ts`](../../apps/fabrika/src/inbox-runner.laws.test.ts).
+[`inbox-runner.laws.integration.test.ts`](../../apps/fabrika/src/inbox-runner.laws.integration.test.ts).

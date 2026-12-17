@@ -9,8 +9,8 @@ prompt = "The ADR format in the `domain-modeling` skill. Before you change a cho
 
 [[records.kinds]]
 name = "glossary"
-path = ".kalfa/glossary/"
-prompt = "GLOSSARY-MAP.md is the map of bounded contexts. Each context's words live in its own GLOSSARY.md, in the glossary format in the `domain-modeling` skill: only words a caller of that context sees. A context's GLOSSARY.md is written when its words are decided. A term goes in with an _Avoid_ line, in the pull request that coins or renames it."
+files = ["**/GLOSSARY.md", ".kalfa/glossary/GLOSSARY-MAP.md"]
+prompt = "Each bounded context's words live in its own GLOSSARY.md, beside the code it names, in the glossary format in the `domain-modeling` skill: only words a caller of that context sees. `.kalfa/glossary/GLOSSARY-MAP.md` says how the contexts relate. A context's GLOSSARY.md is written when its words are decided. A term goes in with an _Avoid_ line, in the pull request that coins or renames it."
 
 [[records.kinds]]
 name = "guidelines"
