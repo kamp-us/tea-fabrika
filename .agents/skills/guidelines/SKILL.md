@@ -14,14 +14,14 @@ then into a build in the app. It ends with:
 - one guideline page, whose status line says **Proposed DATE.** and, on the owner's yes,
   **Approved DATE.**;
 - one docs-only pull request, and a walk in chat that ends in a yes or a no;
-- on a yes, the build plan the same day, as a quest. A study that is a ticket on a map that only
-  plans ends at the approved page.
+- on a yes, the build plan the same day, as a spec on the tracker. A study that is a ticket on a
+  map that only plans ends at the approved page.
 
 The steps run in order. A brief that asks for a bolder result puts that ambition into the principles
 and the designs; it never skips a step or brings a design before its principles.
 
 `pnpm kalfa records` says where each record kind lives and what goes in it, and `pnpm kalfa records <kind>`
-lists that kind's records. A study writes a `research`, a `guidelines` and a `quests` record, and its
+lists that kind's records. A study writes a `research` and a `guidelines` record, and a spec on the tracker; its
 settled check reads the `decisions`, `glossary` and `guidelines` records.
 
 Read [the rules for changing the product](../../../.kalfa/guidelines/practice/changing-the-product.md) whole before step 4.
@@ -216,17 +216,19 @@ cuts its build work once every ticket is answered, from all the answers together
 earlier is drawn on answers that are still open. Put what the build must close in the ticket's
 resolution, and leave the plan to the map.
 
-- The same day as the merge, write the build plan with the plan skill. It is saved as a `quests`
-  record, and it names the prototype branch.
-- The plan picks which principles get codified, from each one's kind. A codified principle goes
-  into the ticket's spec as user stories until it is built, then lives as a test whose name reads
-  like the principle, so a reader finds it by the page's own words.
-- Bring it to the owner as one yes or no: approve the plan? On a yes, file the build as a tracker
-  ticket with `from` set to the page's pull request. The laws-and-build agent starts as soon as a slot is
-  free, then one review, as for every pull request.
+- The same day as the merge, write the build as a spec on the tracker: read
+  [to-spec](../to-spec/SKILL.md) and follow it, with the ruling as requirements, naming the prototype
+  branch and the page's pull request. The study writes no plan record.
+- The spec picks which principles get codified, from each one's kind. A codified principle goes
+  into the spec as user stories until it is built, then lives as a test whose name reads like the
+  principle, so a reader finds it by the page's own words.
+- Bring it to the owner as one yes or no: approve the spec? On a yes, cut it into build tickets: read
+  [to-tickets](../to-tickets/SKILL.md) and follow it, each ticket with `from` set to the page's pull
+  request. Each build ticket takes the lead skill's steps, so its plan is a comment on that ticket,
+  then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
-**Done when** the quest is saved and the owner answered it, or the study's map holds the plan.
+**Done when** the spec is filed and the owner answered it, or the study's map holds the plan.
 
 ## Changing an approved page
 

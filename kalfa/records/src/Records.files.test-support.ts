@@ -248,14 +248,13 @@ const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> 
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => Arr.getUnsafe(choices, index)));
 
-/** This repo's eight kind names, so a law runs on the names we use, with random settings around them. */
+/** This repo's seven kind names, so a law runs on the names we use, with random settings around them. */
 const REPO_KINDS = [
   "decisions",
   "glossary",
   "guidelines",
   "patterns",
   "runbooks",
-  "quests",
   "research",
   "retro",
 ] as const;

@@ -217,7 +217,7 @@ tools.
 
 **next/:** no pipe runs. Decisions say how it will work: programs meet by saved mail, a pipe is shell syntax over it
 (`.kalfa/decisions/0020-programs-meet-by-mail.md:3`); the reader gets the writer's whole current value, newest wins
-(`.kalfa/decisions/0021-pipe-carries-whole-value.md:3`). The approved plan `.kalfa/quests/pipe-PLAN.md:1-17` adds a
+(`.kalfa/decisions/0021-pipe-carries-whole-value.md:3`). The approved plan [`pipe-PLAN.md:1-17`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/pipe-PLAN.md#L1-L17) adds a
 `pipe` Cmd in the library with no shell, and says its tracker and ticket "in next/ are made up". No `piped`/`pipe_ok`
 code exists under `next/` (searched). The pipe PR 1458 closed unmerged (`.kalfa/research/fabrika-family-direction.md:154`).
 

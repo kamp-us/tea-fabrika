@@ -28,7 +28,7 @@ stream name `inbox/<process name>`. The Ledger keeps the entry. A runner that sl
 it. No kernel sits between the gateway and the process. The gateway hands every frame to the Ledger, not to a program.
 
 Names I made up for the example: process `fabsh:1`, press id `7b0e…` (a UUID). Nothing on record names Ada's pane
-process. The plan `.kalfa/quests/fabsh-v1-PLAN.md:229` shows the input as `{type: "submitted", line: "counter"}`,
+process. The plan [`fabsh-v1-PLAN.md:235`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/fabsh-v1-PLAN.md#L235) shows the input as `{type: "submitted", line: "counter"}`,
 an old plan with old names.
 
 ## The trip there
@@ -362,6 +362,6 @@ Two objects could sleep. Both are built for it.
   id (a random `pid` and a journal key `<name>#<uuid>` exist, `runner.ts:524-525`). The other eight I took from the
   comment.
 - **`fabsh`'s process name and the `submitted` shape.** The name is mine. The shape is from the old plan at
-  `.kalfa/quests/fabsh-v1-PLAN.md:229` and from the task's wording, not from code.
+  [`fabsh-v1-PLAN.md:235`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/fabsh-v1-PLAN.md#L235) and from the task's wording, not from code.
 - **Keystrokes.** Mid-line keys and local echo (decision 0036) are another path, not saved. I did not trace it.
 - **Copies.** `.claude/worktrees/*` hold stale copies of the repo. I did not use them. `frozen/` was ignored.

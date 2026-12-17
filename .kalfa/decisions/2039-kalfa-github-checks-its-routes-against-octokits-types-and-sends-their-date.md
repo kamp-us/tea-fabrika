@@ -7,7 +7,7 @@ of https://github.com/kamp-us/tea-fabrika/issues/1753, whose default for the set
 because the types and the date must describe the same API: the compile-time checks say what GitHub answers, and GitHub
 answers in the date the request names. The package records no date, but the plan found that 29.0.1 was built from
 GitHub's undated description, which equals the `2022-11-28` file once the notes about `2026-03-10` are removed
-(`.kalfa/quests/kalfa-github-operation-PLAN.md`, "Doubts, at the top"). The owner answered yes to sending
+([the plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/kalfa-github-operation-PLAN.md), "Doubts, at the top"). The owner answered yes to sending
 `2022-11-28` at the plan's signing on 2026-11-22 (the plan's last section).
 
 ## Considered Options
