@@ -1,13 +1,13 @@
 // L8, X1 (tickets 2667 and 3660): only Grant.ts asks for an access grant, joins the GitHub grant adapter, logs in as the
 // App, declares a secret or starts Secrets, and only Grant.ts, Ask.ts and worker.ts reach the Worker's env. The lock is
-// the one override left in the root .oxlintrc.json: it is a rule on files, and code-graph holds only package edges.
-// The law copies the root config, and each file it extends, into a temp tree, writes one more module with a drawn name
+// one oxlint override, in this package's own .oxlintrc.json: it is a rule on files, and code-graph holds only package
+// edges. The law copies every tracked oxlint config, and each file they extend, into a temp tree, writes one more module with a drawn name
 // and a drawn banned import, and runs oxlint there with no flags, as `pnpm lint:oxlint` does. A test file with the same
 // import passes, and so does a module outside fabrikalfa/app/src.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -34,7 +34,7 @@ const banned = [
 
 const Extends = Schema.Struct({ extends: Schema.optionalKey(Schema.Array(Schema.String)) });
 
-/** The root config's `extends` list; its whole-line comments are taken out, as oxlint reads JSON with comments. */
+/** A config's `extends` list; its whole-line comments are taken out, as oxlint reads JSON with comments. */
 const extendsOf = (file: string) =>
   Schema.decodeUnknownSync(Extends)(
     JSON.parse(
@@ -45,11 +45,38 @@ const extendsOf = (file: string) =>
     ),
   ).extends ?? [];
 
-/** A temp tree with the root config and what it extends, at their paths from the root. */
+/** Every tracked oxlint config, and each file one extends, by its path from the root. */
+const configs = (): ReadonlyArray<string> => {
+  const found = new Set<string>();
+  const add = (file: string): void => {
+    if (found.has(file)) {
+      return;
+    }
+
+    found.add(file);
+
+    for (const entry of extendsOf(join(root, file))) {
+      add(relative(root, join(root, dirname(file), entry)));
+    }
+  };
+
+  for (const file of execFileSync("git", ["ls-files", "--", "*.oxlintrc.json"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((line) => line !== "")) {
+    add(file);
+  }
+
+  return [...found];
+};
+
+/** A temp tree with every oxlint config and what each extends, at their paths from the root. */
 const tree = () => {
   const home = mkdtempSync(join(tmpdir(), "x1-lock-"));
 
-  for (const file of [".oxlintrc.json", ...extendsOf(join(root, ".oxlintrc.json"))]) {
+  for (const file of configs()) {
     mkdirSync(dirname(join(home, file)), { recursive: true });
     cpSync(join(root, file), join(home, file));
   }
@@ -88,7 +115,7 @@ describe("L8: the X1 lock", () => {
               found: [`fabrikalfa/app/src/${name}.ts eslint(no-restricted-imports)`],
             });
 
-            rmSync(join(home, "fabrikalfa"), { recursive: true });
+            rmSync(join(home, "fabrikalfa/app/src"), { recursive: true });
             write(home, `fabrikalfa/app/src/${name}.test.ts`, text);
             write(home, `kalfa/other/src/${name}.ts`, text);
             expect(lint(home), text).toEqual({ status: 0, found: [] });

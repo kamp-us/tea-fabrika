@@ -2,7 +2,7 @@
 // Compiler's category maps to, and flags nothing in the clean and silent ones. The 22 files are fixed: each is one
 // Compiler category, and no generator of React programs maps to expected categories.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "@effect/vitest";
@@ -53,5 +53,19 @@ describe("L3: the React config", () => {
         .map(([file, [code, line]]) => `${file} ${code} ${line}`)
         .sort(),
     );
+  });
+
+  // Two of the five rules fire on no planted view, so the vector above cannot see them go (review of #3713).
+  it("format: adds the react plugin and turns on the five Compiler rules as errors, and nothing else", () => {
+    expect(JSON.parse(readFileSync(react, "utf8"))).toEqual({
+      plugins: ["react"],
+      rules: {
+        "react/todo": "error",
+        "react/invariant": "error",
+        "react/hooks": "error",
+        "react/rule-suppression": "error",
+        "react/unsupported-syntax": "error",
+      },
+    });
   });
 });
