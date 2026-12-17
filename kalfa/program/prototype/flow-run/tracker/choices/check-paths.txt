@@ -1,0 +1,19 @@
+land old checker accepted / follow each question: accepted
+  @reviewer: changes -> @builder.fix max 2 then -> ? via fix
+settle old checker accepted / follow each question: accepted
+  t7 / @reviewer: changes -> @builder.fix max 2 then -> ? via fix
+Three layers, renamed input old checker accepted / follow each question: accepted
+  work / t7 / @reviewer: changes -> @builder.fix max 2 then -> ? via repair
+Remove repair, keep jot old checker accepted / follow each question: rejected
+  work / t7 / @reviewer: changes -> @builder.fix max 2 then -> ? via NO PUBLIC INPUT
+Same text field, wrong step old checker accepted / follow each question: rejected
+  work / t7 / @reviewer: changes -> @builder.fix max 2 then -> ? via NO PUBLIC INPUT
+Remove the middle input old checker accepted / follow each question: rejected
+  t7 / @reviewer: changes -> @builder.fix max 2 then -> ? via NO PUBLIC INPUT
+Two cameras old checker accepted / follow each question: accepted
+  @sky: pair -> ? via pick
+Unrelated input in place of a pick old checker accepted / follow each question: rejected
+  @sky: pair -> ? via NO PUBLIC INPUT
+repair -> log.write open questions left 1
+repair -> work.fix -> t7.fix -> builder.fix open questions left 0
+Simulated reviews, known answer targets, manual forwarding. This cannot check live access or who will reply.

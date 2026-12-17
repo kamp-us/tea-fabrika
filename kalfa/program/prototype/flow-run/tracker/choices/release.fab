@@ -1,0 +1,17 @@
+// Draft. Keep the work history alongside a ticket.
+from . use settle
+from /packs/desk use journal
+
+args --ticket settle.ticket
+     --builder settle.builder
+     --reviewer settle.reviewer
+inputs repair work.fix
+inputs jot log.write
+outputs decision
+
+settle --ticket $ticket --builder $builder --reviewer $reviewer as work
+journal --ticket $ticket as log
+
+@work: done    -> done!
+@work: stopped -> stopped!
+@log: failed   -> stopped!

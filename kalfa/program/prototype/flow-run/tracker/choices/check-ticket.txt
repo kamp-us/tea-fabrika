@@ -1,0 +1,16 @@
+GitHub view { assignee: null, bot: 'Assigned to @forge' }
+Blindly copying the field back would assign null
+Two reads of an unchanged empty field forge forge
+A real change to the field Needs a checked edit
+Ticket 7 shows only q57
+Ticket 8 shows only q58
+Ticket 9 shows only q59
+Budget remains in fabsh
+Merge with screenshot missing Reopen and explain issue open reopens 1 explanations 1
+Same wake after observing current state No reopen issue open reopens 1 explanations 1
+Bot's own update No reopen issue open reopens 1 explanations 1
+An old wake after the screenshot was accepted No reopen issue closed reopens 1 explanations 1
+not_planned Separate decision issue closed reopens 1 explanations 1
+duplicate Separate decision issue closed reopens 1 explanations 1
+No reason Separate decision issue closed reopens 1 explanations 1
+Assumes fresh reads and immediate successful writes. No proof of ordering, retry after partial failure or live permissions.
