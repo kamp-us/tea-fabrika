@@ -25,5 +25,5 @@ and a smaller runner would be thrown away on that day.
 - What that runner must do when the link drops or the Mac restarts is open in [What must the runner on a Mac do when
   the link drops, the Mac restarts or a name is taken?](https://github.com/kamp-us/tea-fabrika/issues/3683).
 
-The full answer is on [Where does the first run happen, now that the system is one install and Fabrika is a
-pack?](https://github.com/kamp-us/tea-fabrika/issues/3685).
+The full answer is in [Where does the first run happen, now that the system is one install and Fabrika is a
+pack?](https://github.com/kamp-us/tea-fabrika/issues/3685#issuecomment-7825064958)
