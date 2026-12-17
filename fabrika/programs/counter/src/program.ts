@@ -48,3 +48,4 @@ export const counterKeys = {
   Record<`counter.${keyof typeof counter.inputs}`, ReadonlyArray<string>>
 >;
 // t3662 time 1
+// t3662 time 2
