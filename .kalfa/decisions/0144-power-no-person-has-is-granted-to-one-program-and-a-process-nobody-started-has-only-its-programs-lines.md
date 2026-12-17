@@ -37,7 +37,8 @@ gone (0140), and the whole app would put the bot's power within reach of a bug i
 - This names the asker that [How does a fabrikalfa program push a commit as the GitHub
   bot?](https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737) left open, and replaces its planned
   line.
-- Not decided: whether a comment on the code host from a person's own linked account counts as that person sending.
+- [0157](0157-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md) answers the linked account question
+  for a reply to a flow's question on a ticket.
 - Checked on the makers' own pages: Linux's execve(2) page says that when the set-user-ID bit is set on the program
   file, the effective user ID of the calling process is changed to that of the owner of the program file. Left out,
   because no page read says them in these words: `passwd` as the usual example, and that a service usually runs under
