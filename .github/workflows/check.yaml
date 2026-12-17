@@ -120,10 +120,10 @@ jobs:
   # (kalfa/turbo-cache; its README is the token's runbook). Turbo hashes a task the same whether it runs alone or with
   # every other, and `--only` would change it, so a test job's tasks replay for an agent box's `turbo run test` and no
   # step passes arguments after `--` (turbo hashes them too). Vitest reads its workers from VITEST_MAX_WORKERS, and each
-  # package's test run writes its JSON report (the shared base config), which fast-times.ts tables and turbo caches with
-  # the task. The ids reach the shell only through env, and split.ts refused any outside `<package>#<task>` first. A job
-  # with no tasks (a run that reaches no test) runs nothing. fail-fast is off, so one red job still lets the others
-  # report their own failures and times.
+  # package's test run writes its JSON report (the shared base config), which turbo caches with the task. The ids reach
+  # the shell only through env, and split.ts refused any outside `<package>#<task>` first. A job with no tasks (a run
+  # that reaches no test) runs nothing. fail-fast is off, so one red job still lets the others report their own
+  # failures.
   tests:
     needs: [plan]
     name: tests ${{ matrix.job }}
@@ -165,24 +165,10 @@ jobs:
         run: |-
           # shellcheck disable=SC2086 # TASKS holds ids split.ts checked, split into words on purpose.
           if [ "$FORCED" = true ]; then
-            TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run $TASKS --force --summarize --concurrency="$CONCURRENCY"
+            TURBO_SCM_BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)" pnpm exec turbo run $TASKS --force --concurrency="$CONCURRENCY"
           else
-            pnpm exec turbo run $TASKS --summarize --concurrency="$CONCURRENCY"
+            pnpm exec turbo run $TASKS --concurrency="$CONCURRENCY"
           fi
-      - name: fast times
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        # The tables take seconds; a stuck one gives up the table, never the job.
-        timeout-minutes: 2
-        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files '**/.turbo/**/test-report.json'
-      - name: upload the fast times
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fast-times-tests-${{ matrix.job }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fast-times
-          if-no-files-found: warn
-          retention-days: 90 # a quarter's tables, to compare runs over time
 
   # Every package's types and the root's own checks, beside the tests: they need the same install and take about two
   # minutes, so one job holds them.
@@ -208,7 +194,7 @@ jobs:
       - name: typecheck
         # As the test step's: the affected run's 30 minutes, rounded up.
         timeout-minutes: 30
-        run: pnpm exec turbo run typecheck --affected --summarize
+        run: pnpm exec turbo run typecheck --affected
       # The root's own checks (records, skills, workflows, layers and the rest). Which passes run is the root
       # `package.json`'s: `lint-pr` on a pull request, `lint-queue` in the merge queue and on main. `lint:dead` and its
       # ledger run after merge, in scheduled.yaml's `dead-exports` job: any code change reruns it whole, so it stays off
@@ -233,21 +219,7 @@ jobs:
         # The whole-repo measure took up to 60 minutes, rounded up (M1's first measure), under the job's 90.
         timeout-minutes: 60
         run: |-
-          pnpm exec turbo run typecheck --force --summarize
-      - name: fast times
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        # The tables take seconds; a stuck one gives up the table, never the job.
-        timeout-minutes: 2
-        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times"
-      - name: upload the fast times
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fast-times-checks-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fast-times
-          if-no-files-found: warn
-          retention-days: 90 # a quarter's tables, to compare runs over time
+          pnpm exec turbo run typecheck --force
 
   # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
   # Their own config files are .github/actionlint.yaml and .github/zizmor.yml. Any finding fails the job.
