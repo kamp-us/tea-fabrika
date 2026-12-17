@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test": "vitest run --exclude '**/*.visual.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

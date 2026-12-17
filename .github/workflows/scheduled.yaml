@@ -11,7 +11,7 @@ name: scheduled
 #
 #   what      legs   how
 #   gate      1      first; says start=true or start=false (gate.mjs)
-#   tests     3      `test` (every package's plain tests and the root check), `integration`, `visual`; turbo runs
+#   tests     3      `test` (every package's plain tests), `integration`, `visual`; turbo runs
 #                    each package's own script
 #   report    1      after the others, on any result but the gate's `false`; fails unless the run is green
 on:
@@ -96,11 +96,11 @@ jobs:
         name: resolve CI config
         run: node .github/ci/config.mjs .github/ci/config.json
 
-  # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests
-  # and the root's whole-repo check, `integration` every package's `test:integration`, `visual` every package's
-  # `test:visual` after chromium. Turbo runs each package's own script, nothing narrowed, at full depth. Today's
-  # version (`frozen/`) is its own workspace and is not installed here, as in check.yaml. Each package writes its own Vitest report, which the
-  # report job reads to name the failing tests.
+  # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests,
+  # `integration` every package's `test:integration`, `visual` every package's `test:visual` after chromium. Turbo runs
+  # each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
+  # not installed here, as in check.yaml. Each package writes its own Vitest report, which the report job reads to name
+  # the failing tests.
   tests:
     needs: [gate, config]
     if: needs.gate.outputs.start == 'true'
@@ -112,7 +112,7 @@ jobs:
       matrix:
         shard: [test, integration, visual]
     env:
-      # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (depth.repo.test.ts).
+      # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (the shared Vitest base).
       FABRIKA_TEST_DEPTH: full
       KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
@@ -143,14 +143,13 @@ jobs:
       - name: turbo
         timeout-minutes: ${{ fromJSON(needs.config.outputs.scheduled_run_timeout_minutes) }}
         env:
-          TASKS: ${{ matrix.shard == 'test' && 'test check' || format('test:{0}', matrix.shard) }}
+          TASKS: ${{ matrix.shard == 'test' && 'test' || format('test:{0}', matrix.shard) }}
           CONCURRENCY: ${{ steps.config.outputs.turbo_test_concurrency }}
           # Vitest reads it over a `--maxWorkers` flag, so the visual leg gets none: its scripts pin one worker each.
           # Vitest takes an empty value as unset.
           VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && steps.config.outputs.turbo_test_max_workers || '' }}
         run: |-
-          # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
-          pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY"
+          pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
       # Each package's Vitest report, for the report job to name each failing test. After a red step too.
       - name: results
         if: ${{ !cancelled() }}

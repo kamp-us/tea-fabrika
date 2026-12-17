@@ -31,6 +31,5 @@ the root; each needs no key and no network:
 pnpm install --frozen-lockfile
 pnpm format      # formats and applies safe fixes, in place
 pnpm lint        # changes nothing; a warning fails it too
-pnpm check       # the whole-repo tests
 pnpm exec turbo run test typecheck --affected
 ```
