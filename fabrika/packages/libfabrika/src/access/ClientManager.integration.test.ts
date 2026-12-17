@@ -96,7 +96,7 @@ const FOUNDER = {
 const FOUNDED: MemberEvent = { _tag: "founded", id: P, name: NAME, keys: ["pA"], window: "wA" };
 
 // Every ledger is a fresh node:sqlite file in its own temp folder. The scope that opens it closes
-// the connection, then removes the folder (0061).
+// the connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p9-clients-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

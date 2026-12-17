@@ -8,7 +8,7 @@ effect 4.1.3, `@cloudflare/workers-types` 5.20261027.1, `@alchemy.run/cloudflare
 The decided design: [3184's answer](https://github.com/kamp-us/tea-fabrika/issues/3184#issuecomment-7402455700) item 1
 (push to open pages, with `getWebSockets` and tags), [3187's answer](https://github.com/kamp-us/tea-fabrika/issues/3187#issuecomment-7403487946)
 items 3 and 4 (the gateway ships as functions a plain class calls; laws on Alchemy async test workers binding a plain
-class), decision 0110, and [3190's answer](https://github.com/kamp-us/tea-fabrika/issues/3190#issuecomment-7404670032)
+class), decision 3196, and [3190's answer](https://github.com/kamp-us/tea-fabrika/issues/3190#issuecomment-7404670032)
 (the Ledger's object pushes `shown` and `refused` entries; a `refused` entry goes only to the page that pressed). The
 research behind 3184 already asked the open shape: "how a connection is found again: by tag, by `ConnectionId`, or
 both" (`.kalfa/research/effect-socket-durable-object.md:152-155`).

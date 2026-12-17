@@ -4,7 +4,7 @@
 // `Waiting.Stored` is the codec for the saved value: the Model in memory, and the flat
 // `{ rows, most, ttl }` with each row's `location` and derived `tabs` when encoded.
 // Access prunes; duplicate client ids do not count twice. Persistence is owned by door.test.ts.
-// The walk's plants are named on each law and were run once, then undone (decision 0093).
+// The walk's plants are named on each law and were run once, then undone (decision 2350).
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
@@ -123,7 +123,7 @@ describe("P10 waiting rows", () => {
   });
 });
 
-// One generated walk (decision 0093). Each seed is resolved against the Model the real machine
+// One generated walk (decision 2350). Each seed is resolved against the Model the real machine
 // has folded so far: it picks a present, gone or fresh key, a present or new client, a time
 // before, at or after a present row's deadline, a subset of present keys plus an absent one, or
 // the previous Msg again. Each law reads every transition the walk made, not only its end.

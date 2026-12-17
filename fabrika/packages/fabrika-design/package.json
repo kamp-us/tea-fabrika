@@ -2,7 +2,7 @@
   "name": "@kampus/fabrika-design",
   "version": "0.0.0",
   "private": true,
-  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. This is fabrika/'s copy, kept until @kalfa/design replaces it (0115); today's app has its own, in frozen/.",
+  "description": "fabrika's design: the two built-in themes and one stylesheet of tokens, with Manti's set from them. This is fabrika/'s copy, kept until @kalfa/design replaces it (3431); today's app has its own, in frozen/.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

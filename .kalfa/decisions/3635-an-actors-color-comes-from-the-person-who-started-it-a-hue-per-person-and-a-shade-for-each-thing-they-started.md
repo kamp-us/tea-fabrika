@@ -4,7 +4,7 @@ Every name in a room gets a color, people and agents alike, and a color for each
 the contrast floor about six can be told apart, and one room already has seven actors. We decided that an actor's color
 comes from the person who started it. A person holds a hue, and everything they started, and what those started, wears
 a shade of it. We chose this because one look then says whose a thing is, a room needs one hue for each person in it,
-and it reads a fact every process already has, its starter (0142).
+and it reads a fact every process already has, its starter (3616).
 
 ## Considered Options
 

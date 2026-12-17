@@ -1,6 +1,6 @@
 # The sender travels with the work: across a wait it stays the asker's, and with no input a process acts as its starter
 
-0133 decided that whatever a process does for an input, it does as that input's sender, and it left unverified whether
+3590 decided that whatever a process does for an input, it does as that input's sender, and it left unverified whether
 the sender survives a hand-off. We decided two rules. Work that comes back from outside keeps the sender of whoever
 asked for it, and with no input behind an act, a process acts as whoever started it. We chose this because the outside
 only delivers a fact, and a wait that changed the sender would wash it away.
@@ -15,11 +15,11 @@ only delivers a fact, and a wait that changed the sender would wash it away.
 ## Consequences
 
 - A wait changes nothing. The sender changes only when a person sends something as themselves, such as a reviewer who
-  approves (0133).
+  approves (3590).
 - The starter is the person whose line caused the start. "No input behind an act" covers a process's init, a timer set
   at the start, a schedule, and an outside fact nobody asked for.
 - A process handed to the root with `summon` is still its summoner's.
-- 0133 already had one case of the second rule: a flow that listens to another flow sends as its own starter.
+- 3590 already had one case of the second rule: a flow that listens to another flow sends as its own starter.
 - One run, traced by hand:
 
   ```text

@@ -96,7 +96,7 @@ Each is my call under 80%. The lead can flip one without touching the rest.
    side effect, or a dropped `sideEffects` field, goes unseen. The other way: run the bundle once, put it in the
    pull request body, and add no law.
 3. **The license holder is "the kalfa contributors", not "kamp-us contributors" (75%).** Diagnostics' D12 refuses
-   any package file that says `kamp-us` (decision 0047: a kalfa package holds nothing specific to this repo). If
+   any package file that says `kamp-us` (decision 1712: a kalfa package holds nothing specific to this repo). If
    diagnostics gets a LICENSE file too, the same wording passes there. "The Go Authors" and "the Node.js contributors"
    are the same style. If the lead wants the org named, D12 needs an exception like the one for `repository`.
 4. **`kalfa/ci`'s `READ_FILES` loses `kalfa/config/README.md` (70%).** It is there only because P2 packed and
@@ -110,10 +110,10 @@ Each is my call under 80%. The lead can flip one without touching the rest.
   plan, pull request body and both reviews; 2055's ticket and pull request
   (https://github.com/kamp-us/tea-fabrika/pull/3254); 3234; the map's body (3179: the first outside user is a
   Cloudflare Worker deployed with wrangler).
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md) (D12's rule, the license holder),
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md) (D12's rule, the license holder),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md),
-  [0110](../decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md) (kalfa's outside user deploys with
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md),
+  [3196](../decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md) (kalfa's outside user deploys with
   wrangler, so the Worker check bundles as wrangler does), [0018](../decisions/0018-cloudflare-only-through-alchemy.md)
   (holds for `next/` only). `rg -il` over decisions, glossaries, patterns and runbooks for "license", "sideEffects",
   "side effect", "tree-shak", "tsdown", "rmdir", "removeEmptyDir", "wrangler" and "worker bundle" found nothing more.

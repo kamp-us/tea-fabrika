@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0102, 0159, 0069, 0105, 0109, 0171, 0230; body aaa6faccdcae
+Approved by the lead agent, builds 2638, 3678, 1827, 2775, 3173, 0171, 0230; body aaa6faccdcae
 Plancheck-Version: 3
 
 ```ts
@@ -109,7 +109,7 @@ The five-slice plan read main at `4ba80a31b`. What changed for this slice:
 These are the lead's, from the brief, and this plan builds them as given:
 
 1. **Which hands key a request targets is a setting, per person, with no default.** An unset one
-   starts no work, and the program gets a refusal it can read (0069; 0102 leaves how a person picks
+   starts no work, and the program gets a refusal it can read (1827; 2638 leaves how a person picks
    a host in the app open, and this slice draws nothing). Built as `hands.target`, below.
 2. **The delivery records are new ledger rows,** each with every fact it keeps and why. See
    [Records](#records).
@@ -554,7 +554,7 @@ report; if none does, it stays.
 | The Cmd name and its one command  | No         | The implemented contract, not a choice between implemented behaviors                                                                                                                                                                                                                                                             |
 | `needs` of a command              | No         | A fact about the command, kept beside it                                                                                                                                                                                                                                                                                         |
 | Who may make a program's request  | No         | Authority, not a switch; see the calls to look at twice                                                                                                                                                                                                                                                                          |
-| Waking on finish                  | No         | The protocol (0103's "saves the mail before it schedules the target")                                                                                                                                                                                                                                                            |
+| Waking on finish                  | No         | The protocol (2655's "saves the mail before it schedules the target")                                                                                                                                                                                                                                                            |
 
 ## Records
 
@@ -643,8 +643,8 @@ Estimate: 5 steps, $15
 
 None.
 
-Searched first: `.decisions/` (0102, 0103, 0105, 0069, 0086, 0171, 0230, 0526, 0531, 0536, 0045,
-0099), `direction/brain-hands-window-agent.md`, `direction/settings.md`,
+Searched first: `.decisions/` (2638, 2655, 2775, 1827, 1912, 0171, 0230, 0526, 0531, 0536, 0045,
+2523), `direction/brain-hands-window-agent.md`, `direction/settings.md`,
 `direction/follows/otp.md`, `.glossary/TERMS.md` (job, hands, hands key, Cmd, dispatched,
 letter, mailed, process), and `docs/plan/tier-1.md`'s P39 row. Each place this plan had to choose,
 a decided note or the lead's call answered it, as the sections above cite. Who may ask the hands

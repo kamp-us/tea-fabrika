@@ -5,7 +5,7 @@ never a review from a person's account. "Changes requested" is the same check fa
 We chose this for three reasons. The bot opens the pull request, and GitHub's docs say "Pull request authors cannot
 approve their own pull requests". A review posted through a person's linked account would make an agent's yes count as
 that person's on GitHub, including as a code owner on CI's files, so a CI change could land on an agent's yes alone
-(0145). And a check sits on one commit, so a new commit starts with no verdict (0093), and GitHub's docs say only an
+(3625). And a check sits on one commit, so a new commit starts with no verdict (2350), and GitHub's docs say only an
 app can create one.
 
 ## Considered Options
@@ -19,7 +19,7 @@ app can create one.
 - Inside fabsh, the agent's yes is still sent as the person plus the agent. So 3468's line "the owner and the owner's
   agents approve as the owner" holds there. On GitHub it is the bot's check.
 - GitHub's reviewer box shows no yes from an agent.
-- The check is not a required check (0093): a required one stalls the queue, since nothing writes it on the queue's
+- The check is not a required check (2350): a required one stalls the queue, since nothing writes it on the queue's
   test commit.
 - Whoever holds the bot's key can write a passing check. This stops a mistake, not a forgery.
 - Four GitHub behaviors are undocumented: what the API returns when an author approves its own pull request, whether a

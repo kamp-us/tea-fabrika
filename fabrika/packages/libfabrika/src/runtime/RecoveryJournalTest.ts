@@ -1,6 +1,6 @@
-// P34c slice 2, J2, J4, J5, J6, J7, J9 and J12 on real stores (0062): the laws, and no driver. The
+// P34c slice 2, J2, J4, J5, J6, J7, J9 and J12 on real stores (1805): the laws, and no driver. The
 // module that owns a driver calls `RecoveryJournalTest.suite(rig)`; `rig.open` acquires one store in
-// a scope and gives it back when that scope closes (0061).
+// a scope and gives it back when that scope closes (1802).
 //
 // Generator contract: a fast-check decision tape, folded through the runner's public calls. Each cell
 // reads the fold's account (letters and their tries, the live process, saved requests, an armed cut)

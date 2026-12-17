@@ -59,7 +59,7 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
 - **The agreement is held by a law in codehost that writes Permissions' id rule as Permissions' own law writes it, not by importing
   `@kalfa/permissions`, 80%.** The real-check law would need `@kalfa/permissions` as a codehost dev dependency, and codehost's K1 refuses
   that in any kind of dependency, on purpose ("An access grant takes the app's proof by its object, so the package needs neither
-  Permissions nor the Ledger", decision 0057). Allowing it would loosen K1, so this plan does not. Instead V12 checks every drawn path's
+  Permissions nor the Ledger", decision 1796). Allowing it would loosen K1, so this plan does not. Instead V12 checks every drawn path's
   `repository:` object against `^[^\s#:]+$` under `u`, the same class Permissions' `SPACES` and R2 (h) use. The app that joins both
   packages (fabrikalfa, after https://github.com/kamp-us/tea-fabrika/pull/2879) is where a real check over drawn paths belongs; see
   Findings.
@@ -77,7 +77,7 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
 - **A schema names its generator through its declaration.** effect's `Rational`, `URL`, `RegExp` and `Date` each carry a
   `toCodecArbitrary` link from a generatable form (read in `Schema.ts` and `internal/arbitrary/schema.ts`). Elm has no schema layer; the
   Elm way is a `Fuzzer` built by `Fuzz.map` from simpler fuzzers, which is what the link does.
-- **Two sides that must agree, without one importing the other, agree through a contract test.** Decision 0057 does this for Secrets
+- **Two sides that must agree, without one importing the other, agree through a contract test.** Decision 1796 does this for Secrets
   with a real Permissions proof as a dev dependency; codehost's K1 forbids that edge, so V12 pins the shared class instead.
 - **The reference alphabet.** Zanzibar's notation `object#relation@user` and SpiceDB's `type:id` use `:` and `#` as separators, which is
   why Permissions refuses them in an id (`kalfa/permissions/GLOSSARY.md`, "Reference").
@@ -91,7 +91,7 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
   in `Permission.test.ts` over `badReferences` in `Permissions.test-support.ts`.
 - `rg -il "arbitrary|generator"` over decisions and patterns: `.kalfa/patterns/effect-tests-run-in-it-effect.md` (`prefer-schema-arbitrary`
   blocks hand-built fast-check data). Nothing on declarations.
-- Decisions read: 0047 (each kalfa package usable alone), 0057 (Secrets reads a proof by its `object`; why codehost has no Permissions
+- Decisions read: 1712 (each kalfa package usable alone), 1796 (Secrets reads a proof by its `object`; why codehost has no Permissions
   edge). `layer-rules.json`: `kalfa-codehost` imports only git, config and diagnostics; test files are judged like any other.
 
 ## The code as built

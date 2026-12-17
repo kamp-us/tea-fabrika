@@ -27,7 +27,7 @@ Permissions' admission, in `@kalfa/permissions/ledger`, checks every entry on th
 
 ## Consequences
 
-- A direct write skips the program's guard and nothing else. This rewords decision 0075, which said a direct entry passes with no permission check: a direct entry on the relationships stream is checked like any other, so a key that is still in cannot make itself owner.
+- A direct write skips the program's guard and nothing else. This rewords decision 1874, which said a direct entry passes with no permission check: a direct entry on the relationships stream is checked like any other, so a key that is still in cannot make itself owner.
 - A change to relationships is checked twice, once for its proof and once as it is kept. A change whose permission was lost in between is refused.
 - An empty list admits everything, for tests and small tools. Each app keeps a law that its list holds Identity's and Permissions' admissions.
 - A slow admission slows every append. Permissions' build measures a read of 10,000 changes inside an admission.

@@ -54,8 +54,8 @@ Every other call below is over 80%.
 ## Searched first
 
 - `rg -il "page|paging|paginat"`, `rg -il "snapshot|catch-up|backpressure"` and `rg -il "read.*head"` over
-  `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`. Hits read: 0080 (paging a person, another
-  meaning), 0076 (the far read is a `RemoteLedger`; "a read check through Permissions" only), 0014 (the ledger seals,
+  `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`. Hits read: 1883 (paging a person, another
+  meaning), 1878 (the far read is a `RemoteLedger`; "a read check through Permissions" only), 0014 (the ledger seals,
   never shards), `durable-objects-sleep.md`, `settings.md` (a `next/` setting is declared once; not used here, see "Is
   this a setting?"), and `effect-reach-for-what-ships.md`, which names `Stream.paginate` as the way to give a paged read
   as a stream (its row "A paged read as a stream").

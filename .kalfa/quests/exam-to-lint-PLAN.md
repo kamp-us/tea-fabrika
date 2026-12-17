@@ -63,11 +63,11 @@ law(
   files as text declares reads", "readers list changes.mjs", "lint rule replaces test plants" and
   "addWatchFile changed related tests". The records that govern this, each checked with
   `records.ts resolve` and in force: 0591; 0590 (amended by 0591); 0580 (the law's options);
-  0573, amended by 0575 (a trusted rule replaces ours); 0093 (plants run once, amended by 0523,
+  0573, amended by 0575 (a trusted rule replaces ours); 2350 (plants run once, amended by 0523,
   0527 and 0580); 0524 (no list lets broken code pass); 0006 (unused exports, amended by 0524);
   0408 (a rule code checks leaves the prose); 0523 (old advice rules block where clean); 0536,
   amended by 0581, 0584 and 0590 (real-resource laws are `.integration.`); 0581 (main's full
-  run); 0033 (our tooling follows `next/`'s rules); 0113 (no new shell or Python script); 0099; 0076.
+  run); 0033 (our tooling follows `next/`'s rules); 3427 (no new shell or Python script); 2523; 1878.
 - Every one of the 47 files in `next/apps/fabrika/src/exam/` on main at `0683861`, read whole; the
   rules and harnesses in `oxlint-plugins/` they lean on (`plants.test.ts`'s "elsewhere" list,
   `builtin-plants.ts`, `no-of.test.ts`, `no-wall-clock.test.ts`); `.github/ci/changes.mjs`

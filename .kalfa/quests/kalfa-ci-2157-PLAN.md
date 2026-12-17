@@ -2,7 +2,7 @@
 
 This is the kalfa packages (`kalfa/`), today's tooling: not `next/` and not the frozen `packages/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2157. Its parent is CI's protocol,
-https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 0061), with the owner's answers on its gaps from
+https://github.com/kamp-us/tea-fabrika/issues/1756 (decision 1802), with the owner's answers on its gaps from
 https://github.com/kamp-us/tea-fabrika/issues/1893. Its blockers are closed: 2156 landed as
 https://github.com/kamp-us/tea-fabrika/pull/2722 (plan `.kalfa/quests/kalfa-ci-2156-PLAN.md`), and 2086 put
 `RemoteLedger.wait` on main. Words: `kalfa/ci/GLOSSARY.md`; new words are under `## New names`.
@@ -72,8 +72,8 @@ two copies (2159), the GitHub host (2164 on).
 
 - `rg -il "verdict|canceled|cancel"`, `rg -il "watch|subscribe|live"` and `rg -il "numbered|no gaps|resume after|cursor|checkpoint"`
   over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and each `GLOSSARY.md`. Read:
-  decision 0061 (each thing that happens is one entry: "a cancel was sent, the host said a build ended"), 0083, 0090,
-  0093 and 0095 (a merge gate reads a verdict, the reason D2 must be settled), the patterns
+  decision 1802 (each thing that happens is one entry: "a cancel was sent, the host said a build ended"), 1889, 0090,
+  2350 and 0095 (a merge gate reads a verdict, the reason D2 must be settled), the patterns
   `effect-state-and-time.md` (a repeat is a `Schedule`, never a `forever` with `sleep`),
   `effect-tests-run-in-it-effect.md`, `effect-pure-domain-returns-result.md`, and the Ledger's glossary (**Revision**
   counts from 1 with no gaps; **Wait** avoids "watch", "poll", which is the Ledger's context, not CI's).
@@ -299,7 +299,7 @@ The host holds `c1` and `c2`. The stream `ci/r` is empty.
 
 ## Generators
 
-Each lives in the test support of the module whose law reads it (decision 0098), as 2156's do, and each law draws its
+Each lives in the test support of the module whose law reads it (decision 2563), as 2156's do, and each law draws its
 whole class. The letters go on from 2156's (a) to (aa); a class aimed at one check passes every check before it.
 
 - `Slots.test-support.ts`, endings in order: (ab) histories where builds end in an order other than the one they were
@@ -451,7 +451,7 @@ history around it, a shape the 2156 laws do not have yet.
 ## New names
 
 - OpenTelemetry's: `cicd.pipeline.result` `cancellation`, read in the installed semantic conventions 1.43.0.
-  `kalfa.ci.read`, `kalfa.ci.after`: decision 0063's form.
+  `kalfa.ci.read`, `kalfa.ci.after`: decision 1807's form.
 - The protocol's and the ticket's: `verdict`, `watch`, `endings`, `Read.slots`, `Verdict`, `Ending`, `EndingNumber`,
   `Canceled`, `BuildCanceled`.
 - Code names: `Canceler`, `Numbered`, `NothingCounts`, `grow`, `folds`.

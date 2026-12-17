@@ -390,7 +390,7 @@ class SinkSpan extends Tracer.NativeSpan {
  * A span that ends is in the object's own SQLite, with its measurement, before `end` returns, so
  * an object that sleeps loses nothing. A span that ends inside `batch` waits for the batch's end:
  * the whole call's spans land in one transaction before the call answers, on success, failure or
- * interruption (0122, "flushed before each call ends"). A span that carries the refusal tag is only
+ * interruption (3577, "flushed before each call ends"). A span that carries the refusal tag is only
  * counted, by piece and hour: it leaves no span row and no measurement.
  *
  * **Gotchas**

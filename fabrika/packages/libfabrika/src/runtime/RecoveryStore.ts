@@ -29,7 +29,7 @@ export class BadRow extends Schema.TaggedError<BadRow>()("BadRow", { cause: Sche
 
 /**
  * Reason for a save the process's account refused: the charge did not fit, such as the brain's
- * reserved room for its recovery writes being used up (0147). The account's error is kept as
+ * reserved room for its recovery writes being used up (3628). The account's error is kept as
  * `cause`, so a reader finds the fault by name there.
  *
  * @category errors

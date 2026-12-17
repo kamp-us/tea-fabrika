@@ -41,7 +41,7 @@ const port = Setting.make("net.port", Schema.Number.check(Schema.isGreaterThan(1
 ## Calls under 80%, read these first
 
 - **`SettingGroup.edit` gets a span, `config.edit` (75%).** The brief's lesson is that every refusal leaves a span, and
-  decision 0063 says every kalfa package traces every step. Today `edit(group, text, file).set` and `.remove` run in
+  decision 1807 says every kalfa package traces every step. Today `edit(group, text, file).set` and `.remove` run in
   no span, so an `invalid` refusal of an edit leaves none. Each call gets `config.edit` with `kalfa.config.app`,
   `kalfa.config.setting` and `kalfa.config.file`, the attributes `config.set` already has. The doubt: it is a new span
   name on a call that does no I/O, and the ticket does not ask for it. What it costs: about 8 lines in
@@ -509,7 +509,7 @@ Estimate: 5 steps, $45
 - `reaches`, in `kalfa/config/src/internal/check.ts`: whether a path is a setting's own name or goes on inside its value (a member of a record, a field of a table). Internal.
 - `faultLine`, in `kalfa/config/src/internal/check.ts`: the line a fault is on, read from the issue's path, never an invented one. Internal.
 - `unread`, in `kalfa/config/src/internal/error.ts`: the one `read` error, which every read site makes. It holds `because`, the end of its sentence. Internal.
-- `config.edit`: a span name, `<package>.<call>` by decision 0063.
+- `config.edit`: a span name, `<package>.<call>` by decision 1807.
 - `SettingGroup.refusals.test.ts`: a test file named for what it checks, as `SettingGroup.fileOnly.test.ts` is.
 
 ## Records

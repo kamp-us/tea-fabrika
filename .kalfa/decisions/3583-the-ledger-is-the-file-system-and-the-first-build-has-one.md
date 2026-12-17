@@ -1,13 +1,13 @@
 # The Ledger is the file system, and the first build has one for the whole project
 
-The rooms of kalfa's tree (0123, and 0162; this line said fabOS's) hold messages and files, and something has to store them. We decided that the Ledger,
+The rooms of kalfa's tree (3578, and 3688; this line said fabOS's) hold messages and files, and something has to store them. We decided that the Ledger,
 an append-only log with one order across every stream, is the file system, and that the first build has one Ledger for
 the whole project. Decision 0014, which says the Ledger is never sharded by stream, stands untouched. We chose one
 Ledger to start as simple as possible.
 
 ## Consequences
 
-- Since 0161 the one Ledger is the team's, and each computer keeps a ledger of its own beside it. Where this record says
+- Since 3682 the one Ledger is the team's, and each computer keeps a ledger of its own beside it. Where this record says
   the whole project, read the team's computer.
 - A child room's path is its entry in its parent. Its store is the one Ledger, in streams named by the child's own id,
   so there is nothing to mount: in the first build a child has neither a store of its own nor its parent's as a separate

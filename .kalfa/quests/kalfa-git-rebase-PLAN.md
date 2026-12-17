@@ -68,7 +68,7 @@ squash (1937), fetch and push (1938 to 1940), rebasing merge commits, and droppi
   that branch's last commits, which cut the real-git draws to 6 runs and the reads per law so the real-git file ends
   inside CI's 17-minute step on a slow runner; Delivery's ticket https://github.com/kamp-us/tea-fabrika/issues/2258,
   which this blocks (`CannotRebase`, `delivery.rebase.merge-commit`).
-- Decisions 0060 ("a merge commit or a rebase" is Delivery's setting) and 0071 (with rebase "the commits that land are
+- Decisions 1799 ("a merge commit or a rebase" is Delivery's setting) and 1833 (with rebase "the commits that land are
   new"); `kalfa/delivery/GLOSSARY.md` (**Landing style**: "a rebase puts each on main as a new commit");
   `kalfa/git/GLOSSARY.md` (**Rebase**, **Upstream**, **Base**, **Conflict**, _Avoid_: replay).
 - Every product file in `kalfa/git/src/` on main and on the edit branch: `Repository.ts` (`make`, `Raw`,
@@ -103,7 +103,7 @@ squash (1937), fetch and push (1938 to 1940), rebasing merge commits, and droppi
   <old>` lines for refs. Read in `builtin/replay.c`, unchanged in what it does from v2.44.0 to v2.52.0, except that 2.47
   or later stopped reading merge config (`init_basic_merge_options`).
 - **GitHub's "rebase and merge"** recreates each commit on the base with GitHub as committer, and refuses a pull
-  request it cannot rebase. Decision 0071 rejects using it. From its documentation, not fetched.
+  request it cannot rebase. Decision 1833 rejects using it. From its documentation, not fetched.
 - **libgit2** (`git_rebase_init`, `git_rebase_next`, `git_rebase_commit`) and **JGit** (`RebaseCommand`) rebase one
   commit at a time with a three-way merge per commit. From memory, not fetched.
 - **Effect**: `make` already writes `rangePatchId` once over two raw calls; `rebase` takes that shape, so the merge
@@ -250,7 +250,7 @@ The shared laws draw none of these, and the README names them beside the landed 
    for each commit of a rebase.
 2. **`$GIT_DIR/info/attributes` with a merge driver.** git reads it in a bare repository; `/memory` reads none.
 
-### The span (decision 0063)
+### The span (decision 1807)
 
 | Call   | Span         | Attributes                                                                                                                                                                                                                                                                              |
 | ------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -494,7 +494,7 @@ No root file changes: no new package, no lockfile, no new export (`rebase` is a 
   one time keeps the replay path's single command able to write the same bytes.
 - **Commits that start or become empty are kept, 85%.** `git replay` keeps them, Delivery's glossary says "each on main
   as a new commit", and a dropped commit would hide a change request's commit from its landing.
-- **A commit already on its base is made again, 85%.** Decision 0071 and Delivery's glossary: with rebase the commits
+- **A commit already on its base is made again, 85%.** Decision 1833 and Delivery's glossary: with rebase the commits
   that land are new. This is `git rebase --force-rebase`.
 - **No cherry-pick skip, 85%.** A patch the upstream already has is rebased like any other, as `git replay` does;
   `rangePatchId` lets Delivery find one first.
@@ -555,7 +555,7 @@ Estimate: 8 steps, $80
   The commits a branch holds that its upstream and its new base do not reach. A rebase makes one new commit for each.
   _Avoid_: range, branch commits, the branch
 
-- No new decision: the ticket and decisions 0060 and 0071 hold the design, and every call above is cheap to change
+- No new decision: the ticket and decisions 1799 and 1833 hold the design, and every call above is cheap to change
   before the first release. No pattern doc.
 
 ## What this cannot tell us

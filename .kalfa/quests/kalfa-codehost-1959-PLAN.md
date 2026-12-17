@@ -26,17 +26,17 @@ first answer before using its latest values. A fresh join avoids carrying the pr
 join; it does not establish a common host revision for independently sampled reads. Neither operator supplies the
 missing public watch.
 
-[0060](../decisions/0060-delivery-lands-with-git.md) makes Code hosting an observer, not the lander.
-[0071](../decisions/0071-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md), as changed by
-[0082](../decisions/0082-deliverys-wait-for-the-host-never-blocks-a-landing.md), puts the optional wait at the Delivery
+[1799](../decisions/1799-delivery-lands-with-git.md) makes Code hosting an observer, not the lander.
+[1833](../decisions/1833-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md), as changed by
+[1888](../decisions/1888-deliverys-wait-for-the-host-never-blocks-a-landing.md), puts the optional wait at the Delivery
 caller, not in Code hosting. No new setting: use the existing `most` guard and no stream deadline. The [Delivery input
 to #1755](https://github.com/kamp-us/tea-fabrika/issues/1755#issuecomment-7069940582) puts branch eligibility, draft
 refusal, review carry and required check names in Delivery, not the values it reads.
 
 **Scope call (99%): memory evidence now, public cut later.** Keep adapter entry points and dependencies as built
-([0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md),
-[0048](../decisions/0048-each-adapter-is-an-entry-point.md), [0049](../decisions/0049-kalfa-has-no-fixed-bottom.md),
-[0050](../decisions/0050-a-vendor-client-is-its-own-package.md)). Use the existing `@kalfa/codehost/memory` observation
+([1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md),
+[1715](../decisions/1715-each-adapter-is-an-entry-point.md), [1724](../decisions/1724-kalfa-has-no-fixed-bottom.md),
+[1746](../decisions/1746-a-vendor-client-is-its-own-package.md)). Use the existing `@kalfa/codehost/memory` observation
 path, not a new helper exported by `/memory` or a mock implementation of `snapshots`. No casts, context-key tricks, raw
 host-state inspection, private-cell lookups, nominal `Read` changes, polling, placeholder adapter errors, or writer,
 grant, Delivery, bot or lower-draft edits. No owner decision is needed for the evidence-only draft. The public cut needs
@@ -118,7 +118,7 @@ closes the pulls; no real git command or host is involved.
 | MS2. The same-id request observation gives the actual target branch and draft state without a caller readback. The review read gives ordered answers for that id, including earlier commits. | Synthetic memory test, (a), (b), (d). Match the schema tags and assert expected target independently.                                                                                                                                                               | Reuse the previous request on a same-id update, force the target to main, turn a draft into `Open`, index reviews by number only or strip older-commit answers.                                                                         |
 | MS3. A missing id produces `None` on the single-request watch; missing reviews and checks are typed refusals, not empty lists. An injected request failure is still that failure.            | Synthetic memory test, (c), using a new scoped consumption for each failure. These are input facts, not a `NoSuchChangeRequest` snapshot law.                                                                                                                       | Substitute a same-number request from elsewhere, collapse the missing review/check refusal or injected read error to success, or confuse a held empty commit with an unheld one.                                                        |
 | MS4. Keep every latest exact check name, including pending/failed/none, with no required-name filter. Keep the existing list limit.                                                          | Synthetic memory test, (a), (c); existing CW3/RC5 stay unchanged. Check the whole B answer after its staged additions and replacement.                                                                                                                              | Omit a check by state or name, lower-case a name, retain an outdated same-name result, or truncate instead of failing `TooMany`.                                                                                                        |
-| MS5. The existing memory watch remains live during caller-controlled waiting.                                                                                                                | Synthetic memory test, (d). Start the B watch, witness its empty first answer and a still-open consumption, advance `TestClock` past the 0082 default, then set a B check and receive it on the **same** consumption. A test-runner guard is not a stream deadline. | Add an internal `Stream.timeout` at 0082's default, complete after the initial value, or stop publication to the same subscription before the later check.                                                                              |
+| MS5. The existing memory watch remains live during caller-controlled waiting.                                                                                                                | Synthetic memory test, (d). Start the B watch, witness its empty first answer and a still-open consumption, advance `TestClock` past the 1888 default, then set a B check and receive it on the **same** consumption. A test-runner guard is not a stream deadline. | Add an internal `Stream.timeout` at 1888's default, complete after the initial value, or stop publication to the same subscription before the later check.                                                                              |
 
 No new lint rule. Keep the existing CW1/CW7 type laws, package exports, and all lower test assertions and thresholds.
 The plants name the breaks these tests must detect; do not edit lower source to run them. For the handoff law, a
@@ -146,8 +146,8 @@ Distinguish that probe from a product mutation. No host-only laws or live test: 
   `NoSuchChangeRequest` failure, its emission ordering, its deadline behavior, or its `codehost.snapshots` span. A
   future snapshot maps the single-request `None` to the existing `NoSuchChangeRequest({ id })`; do not map a typed read
   failure to absence.
-  [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) and
-  [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md) still require the future
+  [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) and
+  [1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md) still require the future
   operation's one safe span and no Telemetry import. `codehost.watch` spans are not that proof. The synthetic clock test
   guards a concrete finite delay, and source inspection shows no timeout in `MemoryHost.watch`; neither proves that an
   unbuilt stream has no deadline.

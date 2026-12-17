@@ -45,7 +45,7 @@ import type { Signed } from "./Signed.ts";
 
 const encoder = new TextEncoder();
 
-/** How long an invite may be accepted after it was kept: one day, in milliseconds (decision 0053). */
+/** How long an invite may be accepted after it was kept: one day, in milliseconds (decision 1786). */
 const DAY = 86_400_000;
 
 const refuse = (reason: Reason): Result.Result<never, ChangeRefused> =>

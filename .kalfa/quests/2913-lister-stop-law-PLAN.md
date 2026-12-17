@@ -64,7 +64,7 @@ handle, not in `StandIn.test-support.ts`.
 - Settled notes: `rg -il "stand-in|standin"`, `rg -il "backpressure|stop reading|let go"` and `rg -il "plant|property"`
   over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Hits read:
   `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md` (the Recorder is `next/` only, and watches a service's calls,
-  not a stream's pulls, so it does not fit here), decisions 0096 (one agent writes the laws and the build), 0102, 0080,
+  not a stream's pulls, so it does not fit here), decisions 0096 (one agent writes the laws and the build), 2638, 1883,
   0042 (none about streams). No note decides how a law watches a stream's reads.
 
 ## How others do it

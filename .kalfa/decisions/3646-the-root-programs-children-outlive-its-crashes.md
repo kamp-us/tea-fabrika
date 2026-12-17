@@ -1,7 +1,7 @@
 # The root program's children outlive its crashes
 
 If the root program crashes, healthy children keep running, even when the root program runs out of automatic retries.
-The root program chooses and owns its direct children (0135) and sets their restart policies. On Cloudflare,
+The root program chooses and owns its direct children (3592) and sets their restart policies. On Cloudflare,
 fabrikalfa will give each hosted process its own Durable Object. The kernel will remember each child's parent by id
 and carry out each restart policy independently.
 
@@ -14,8 +14,8 @@ a crash. Work that needs the root program can wait while other work carries on.
 ## Consequences
 
 - fabrikalfa uses one Durable Object class for every hosted process, including the root program. Two builders run in
-  two objects. A crash restart gives the process a new pid and keeps its id, object and journal (0140). The processes
-  share one project Ledger (0128), so a Ledger outage can still block both builders. This costs calls between objects
+  two objects. A crash restart gives the process a new pid and keeps its id, object and journal (3609). The processes
+  share one project Ledger (3583), so a Ledger outage can still block both builders. This costs calls between objects
   and a saved record of who owns each child. Other apps can still put several processes in one runner.
 - Today's in-memory runner lets a new process with the same name take ownership of an unlinked child, even though it
   gets fresh answers to child calls. The hosted design binds ownership to the parent's id. Reusing the name alone
@@ -24,7 +24,7 @@ a crash. Work that needs the root program can wait while other work carries on.
   [R17](../../kalfa/program/src/Process.test.ts#L778)
 - A script starts its steps one at a time. It waits for all of them before sending the first work input.
   If `reviewer` fails to start, `merger` never starts and the flow stops `ci`, then `builder`.
-- A person's `stop` or `kill` ends that process for good. A flow that is gone for good still ends its steps (0141).
+- A person's `stop` or `kill` ends that process for good. A flow that is gone for good still ends its steps (3610).
 - If the root program runs out of automatic retries, work that needs it, such as starting another direct child, waits
   for a person to recover it. [Open question on recovery](https://github.com/kamp-us/tea-fabrika/issues/3645)
 - The Cloudflare runner still refuses supervised programs today.

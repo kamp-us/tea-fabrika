@@ -7,7 +7,7 @@ On 2026-11-29 the owner removed the leak check: `leakgrep.sh`, the merge gate's 
 - **Machine paths:** an oxlint rule refuses an absolute home path (`/home/<name>/`, `/Users/<name>/`, `C:\Users\<name>\`) in tracked files. A fixture that needs one is allowed by its path in the rule's config.
 - **Private words:** dropped. The word list outside the repo, the setting that pointed at it and the hook that read it are gone.
 
-This changes decision 0059's tooling: it named a scanner, a private word list, a pre-push hook and a posting wrapper, and 0059 now points here.
+This changes decision 1798's tooling: it named a scanner, a private word list, a pre-push hook and a posting wrapper, and 1798 now points here.
 
 ## Consequences
 

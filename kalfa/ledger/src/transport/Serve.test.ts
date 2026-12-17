@@ -285,7 +285,7 @@ it.live.prop(
         }),
       );
 
-      // On the span log no call makes a span (decision 0079), and neither does a dropped value.
+      // On the span log no call makes a span (decision 1882), and neither does a dropped value.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { client, events } = yield* connection;

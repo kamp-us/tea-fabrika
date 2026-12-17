@@ -98,7 +98,7 @@ each.
 - **D4. A fill that answers none removes the slot, also one the writer sent (75%).** A slot belongs to its stamp: what a
   writer put under `asker` never survives a wrap with `AskerStamp`, so a forged asker cannot ride through on an entry the
   stamp had nothing to say about. The other way keeps the writer's value, which is the forgery. What settles it:
-  Identity's stamp plan (decision 0075's direct entry), whose own signature is the one case a writer's slot must reach
+  Identity's stamp plan (decision 1874's direct entry), whose own signature is the one case a writer's slot must reach
   the Ledger, through Identity's own fill.
 
 The open doubt issues on ledger plans are not touched. https://github.com/kamp-us/tea-fabrika/issues/2433 is 2085's.
@@ -116,8 +116,8 @@ The open doubt issues on ledger plans are not touched. https://github.com/kamp-u
   for over a POST route behind one bearer token per asker, and "that name goes into the record"; the app writes through
   2088's stub. Tickets 2085 (admissions run "on the entry with its slots already filled"), 2086 (the `RemoteLedger` tag,
   building in parallel), 2088 (the stub gives `RemoteLedger`), 2667 and 2668 (who asked in each record).
-- Decisions 0063 (the trace stamp: trace id, span id, sampled, no `tracestate`, no baggage; the build stamp once per
-  process), 0075 (Identity's slot, stamped or direct and signed), 0076, 0078, 0079 and 0090, whole. `rg -il` over
+- Decisions 1807 (the trace stamp: trace id, span id, sampled, no `tracestate`, no baggage; the build stamp once per
+  process), 1874 (Identity's slot, stamped or direct and signed), 1878, 1881, 1882 and 0090, whole. `rg -il` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/quests` and every
   `kalfa/*/GLOSSARY.md` for "stamp|LedgerMiddleware|RpcMiddleware" and "slot", every ledger and telemetry hit read.
   `.kalfa/research/ledger-metadata-prior-art.md` read for how stores treat writer metadata.
@@ -475,7 +475,7 @@ No glossary change: every caller-facing word here is already in `kalfa/ledger/GL
 
 ## Open questions
 
-None for the owner. Each doubt picks how the code does what 1764's resolution and decisions 0063, 0075 and 0078
+None for the owner. Each doubt picks how the code does what 1764's resolution and decisions 1807, 1874 and 1881
 already say; the lead's read and the review settle them. D1 is the one to read closely: it keeps the resolution's
 `entry => entry` type but has the package hand only its slot's value.
 

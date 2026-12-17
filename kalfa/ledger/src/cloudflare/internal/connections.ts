@@ -1,6 +1,6 @@
 /**
  * The Ledger object's connections: the gateway's three handlers that sign a connection in with the app's sign-in, then answer the remote ledger's wire on it
- * against the object's own Ledger (decision 0076). The object sleeps between frames, so all a connection holds lives in its note: waiting for its hello,
+ * against the object's own Ledger (decision 1878). The object sleeps between frames, so all a connection holds lives in its note: waiting for its hello,
  * signed in, or opened on a log.
  *
  * **Details**

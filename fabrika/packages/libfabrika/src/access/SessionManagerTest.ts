@@ -5,7 +5,7 @@
 //
 // Ticket 921 slice 1, fabrika/. A suite on any `Sql`, read through its module as
 // `SessionManagerTest.suite(open)`: the module that owns the driver runs it, so this file names no
-// driver and no ledger file (0043 rule 11, 0062).
+// driver and no ledger file (0043 rule 11, 1805).
 import { describe, expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
@@ -128,7 +128,7 @@ export type Store = {
   readonly reopen: Effect.Effect<void>;
 };
 
-/** A fresh database file each time it runs. Its scope closes the connection and removes the file (0061). */
+/** A fresh database file each time it runs. Its scope closes the connection and removes the file (1802). */
 export type Open = Effect.Effect<Store, never, Scope.Scope>;
 
 const inputId = Brand.nominal<Id.InputId>(); // Test plays the trusted door, never a public decoder.
@@ -272,7 +272,7 @@ const refusedFor = (
   expect(error).toHaveProperty("reason", reason);
 };
 
-/** The fault a service's own error keeps under its tagged reason (0119). */
+/** The fault a service's own error keeps under its tagged reason (3519). */
 const kept = Schema.decodeUnknownSync(
   Schema.Struct({ reason: Schema.Struct({ cause: Schema.Unknown }) }),
 );

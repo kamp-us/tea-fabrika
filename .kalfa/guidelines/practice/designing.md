@@ -23,7 +23,7 @@ is linked; the others have no other home yet.
   a window, a cap, a count), check that it is a setting. "It depends" is a setting with a default, not a fixed rule.
 - **Settle a rule in Effect terms.** When a design says one part must never work without another, state the other as
   a service the package needs and never provides. The type checker then holds the rule, since a build without it does
-  not compile. The kernel's door is the first: the kernel calls it and never provides it (0162).
+  not compile. The kernel's door is the first: the kernel calls it and never provides it (3688).
 - **A code name is not a domain word.** Agents wrote most field names. Before a field's name reaches a glossary or a
   protocol, say what it means in plain words and check the glossaries' _Avoid_ lines. Name who it is (`approver`,
   `sender`), never a bare `by` or `for`, and name a function with a verb (`classify`, not `classOf`).

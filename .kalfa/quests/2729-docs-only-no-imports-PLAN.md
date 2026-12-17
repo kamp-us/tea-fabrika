@@ -19,7 +19,7 @@ prose in `kalfa/ci`. Branch `fabrikalfa/docs-only-no-imports`, read against main
 - **The law is a hand plant seen red, not a new test (65%).** The two blocks like this one held their law the same way:
   `.kalfa/quests/codehost-memory-lint-PLAN.md` (I1 to I4, "planted by hand") and PR
   https://github.com/kamp-us/tea-fabrika/pull/2857 (the suite-root block, "R5, the lint block. It goes red on every
-  plant"). Decision 0100 says a tool holds the hard line, and here lint is that tool. The doubt: a hand plant does not
+  plant"). Decision 2602 says a tool holds the hard line, and here lint is that tool. The doubt: a hand plant does not
   stop a later block from replacing this one (oxlint gives a file the last block's options whole, see the tryout), and
   that is how imports bans were lost before (`.kalfa/quests/lint-block-gaps-PLAN.md`). If the lead wants a test, it
   fits, and the shape is under "If the law is a test". Cost: about 70 lines of test that pin one config row, and

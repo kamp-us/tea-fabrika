@@ -8,7 +8,7 @@ laws (N1 to N4) hold against `gives`, not against the asked actions. We chose th
 actions it really opens (the glossary's **Action**), and the bot must never hold an action nobody allowed.
 
 The core holds the rule itself: the app's proof carries the actions it allowed beside its object, and the grant dies,
-never asking the host, unless they cover `gives`. This keeps decision 0057's one check per repository: the one check
+never asking the host, unless they cover `gives`. This keeps decision 1796's one check per repository: the one check
 now names its actions too. A rule that lived only in the app's code could drift.
 
 ## Considered Options

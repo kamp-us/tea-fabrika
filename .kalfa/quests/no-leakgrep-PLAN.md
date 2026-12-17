@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0097; body 1ecbaec568e5
+Approved by the lead agent, builds 2486; body 1ecbaec568e5
 Plancheck-Version: 3
 
 # The leak check goes; two lint rules take its em dash and home path shapes
@@ -12,7 +12,7 @@ after: keys -> GitHub secret scanning and push protection (on already, nothing b
 ```
 
 Version: today's lead tooling, the lint layer and `AGENTS.md`; no `next/` code. Decision:
-[0097](../decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md), on this branch at 1e99ba0.
+[2486](../decisions/2486-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md), on this branch at 1e99ba0.
 plancheck still runs the leak check on this plan, so the shapes are written escaped (`\/home\/<name>\/`,
 `\/Users\/<name>\/`, `C:\\Users\\<name>\\`) and the em dash is called U+2014.
 
@@ -42,7 +42,7 @@ plancheck still runs the leak check on this plan, so the shapes are written esca
 - **D5. Fixtures: JSON escapes, two diffs allow-listed, 75%.** 34 JSON hits become `\u2014` (same decoded value).
   `fixtures/review/compare-first.diff` and `compare-final.diff` are recorded vectors with no escape syntax, so they
   go on the em dash rule's `allow` list. Other way: rewrite the recorded text in them and their JSON twins.
-- **D6. What is lost is accepted, 95%.** 0097's consequences name it: no read of each commit, a PR's title,
+- **D6. What is lost is accepted, 95%.** 2486's consequences name it: no read of each commit, a PR's title,
   description or comments (`Review.ts`, the `Merge.ts` override), commit messages, canvas links (`claude.ai/design`,
   `claude.ai/artifacts`, `*.claude.site`) or temp folders (`/private/tmp`, `/var/folders`, `/tmp/<x>-<number>`).
   Nothing refuses a push any more.
@@ -140,7 +140,7 @@ G1 needs real git fetch: no stand-in shows a missing ref. It runs in CI, not on 
 | .github/ci/changes.mjs, .github/ci/changes.test.ts                                                                                                                                                                                                                                                                                                                                                                      | tests | 10                     | no                | amendment 2, A1: a text path sets `check: true`; its law                                                                                                 |
 | .agents/skills/plan/scripts/plancheck.sh, .agents/skills/step-commit/scripts/stepcommit.sh, oxlint-plugins/lint.ts                                                                                                                                                                                                                                                                                                      | tests | 20                     | both              | amendment 2, A2 and A3: the text pass on a plan, on staged text files, on a text-only path run                                                           |
 | .agents/skills/step-commit/scripts/stepcommit.test.ts, oxlint-plugins/tracked-text.test.ts                                                                                                                                                                                                                                                                                                                              | tests | tests                  | no                | amendment 2, the A2 to A4 laws                                                                                                                           |
-| .kalfa/decisions/0059-checking-what-goes-public-is-repo-tooling.md, kalfa/quality/GLOSSARY.md                                                                                                                                                                                                                                                                                                                           | lead  | docs                   | no                | 0059 points at 0097                                                                                                                                      |
+| .kalfa/decisions/1798-checking-what-goes-public-is-repo-tooling.md, kalfa/quality/GLOSSARY.md                                                                                                                                                                                                                                                                                                                           | lead  | docs                   | no                | 1798 points at 2486                                                                                                                                      |
 
 `.kalfa/quests/` plans and `.kalfa/research/` keep their leak mentions as history; neither holds U+2014 today.
 
@@ -166,7 +166,7 @@ Tracked files (`git ls-files`, then `rg`) at 59c0dfc plus the ADR:
 
 ## Records
 
-Read: 0097, the oxlint-plugins README, `no-stage-word.ts`, `lint.ts`, `leakgrep.sh`, `pr/PushesProcess.ts`,
+Read: 2486, the oxlint-plugins README, `no-stage-word.ts`, `lint.ts`, `leakgrep.sh`, `pr/PushesProcess.ts`,
 `pr/ChangesGit.ts`, `drive.ts` near line 1009, and the delete-guards diff stat.
 
 ## Size
@@ -193,7 +193,7 @@ The review of 4adfe0d found that only a change with code in it reaches `pnpm lin
 - **A4. A rule turned off.** A law that the text pass skips a rule turned off in `.oxlintrc.json`
   (`tracked-text.ts:83`).
 - **A5. Words.** The rule's test and comments use the glossary's word ("banned characters"), not "em dash rule".
-- Decision 0059's changed lines are reworded with a pointer to 0097, and 0097 names 0059: the lead does that.
+- Decision 1798's changed lines are reworded with a pointer to 2486, and 2486 names 1798: the lead does that.
 
 ## Open questions
 

@@ -80,7 +80,7 @@ Searched `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbo
 
 | Settled                                                     | Where                                                                          | What it decides here                                                                                                      |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| auth-app logs us in, and clock skew is one reason to use it | decision 0103                                                                  | Use auth-app's behavior and its own signing (`timeDifference`), not our own JWT code                                      |
+| auth-app logs us in, and clock skew is one reason to use it | decision 2655                                                                  | Use auth-app's behavior and its own signing (`timeDifference`), not our own JWT code                                      |
 | Time comes from `Clock`; a repeat is a named `Schedule`     | `.kalfa/patterns/effect-state-and-time.md`, effect's `AGENTS.md`               | The 5 s window and the waits read `DateTime.now` and sleep through a `Schedule`; laws drive them with `TestClock`         |
 | Reach for what Effect ships before a helper                 | `.kalfa/patterns/effect-reach-for-what-ships.md`                               | `Effect.repeat`, `Schedule.spaced`, `Schedule.modifyDelay`, `DateTime.make` (it reads an HTTP date: `hasZone` sees `GMT`) |
 | auth-app's one request goes through our client              | 2661's plan and the README ("auth-app's one request goes through this client") | The token ask gets the skew resend because it goes through `service.send` as the App, like every other JWT request        |
@@ -403,7 +403,7 @@ About 70 product lines and 450 test lines, in two slices, each landing whole:
 ## Glossary
 
 No new entry. `@kalfa/github` has no glossary: its words are GitHub's and auth-app's (`.kalfa/glossary/GLOSSARY-MAP.md`,
-decision 0050). "Clock skew" and "installation token" appear only in this package's README.
+decision 1746). "Clock skew" and "installation token" appear only in this package's README.
 
 ## What this cannot tell us
 

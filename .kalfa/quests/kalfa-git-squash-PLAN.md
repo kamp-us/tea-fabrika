@@ -12,7 +12,7 @@ blocks ticket 2258 (Delivery lands by rebase or squash). One slice, one pull req
 ```ts
 // The whole idea, a sketch. Delivery lands a change request by squash: its own commits go onto main as one new commit.
 const repo = yield * Repository.Repository;
-// Delivery reads the own commits first, oldest first, for the authors (decision 0071: the first one's author is the
+// Delivery reads the own commits first, oldest first, for the authors (decision 1833: the first one's author is the
 // squash commit's author, the others are Co-authored-by lines that Delivery writes into the message).
 const own = yield * repo.walk({ include: [branchTip], exclude: [main, main] });
 const squashed =
@@ -63,9 +63,9 @@ what `rebase` does.
 ## Searched first
 
 - The ticket, its blocker 1934 (closed), and the ticket it blocks, 2258.
-- Decision 0071 (`.kalfa/decisions/0071-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md`):
+- Decision 1833 (`.kalfa/decisions/1833-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md`):
   squash is the third landing style; its author is the first commit's author, the others are co-authors. Decision
-  0082 (the wait): no bearing on git.
+  1888 (the wait): no bearing on git.
 - The owner's answers on Delivery's gaps, the last comment of https://github.com/kamp-us/tea-fabrika/issues/1760:
   Delivery builds the whole message and adds the co-author lines itself, and git's squash adds no line.
 - `kalfa/git/GLOSSARY.md`: **Squash**, **Own commits**, **Rebase**, **Conflict**, **Author**, **Committer** already
@@ -191,7 +191,7 @@ The order of the checks, each before anything is written:
 8. The merges, oldest first: the first that cannot combine fails `Conflict` naming its paths. The rebase's commits
    written before it stay, unreachable, as a refused rebase's do.
 
-### The span (decision 0063)
+### The span (decision 1807)
 
 | Call   | Span         | Attributes                                                                                                                                                                                                                                                        |
 | ------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -410,7 +410,7 @@ git 2.44 or newer uses `git replay` too; if this lands first, slice 2 puts that 
 - **Files from the rebase's merges, 90%.** The ticket's first criterion says so. The doubt at the top is about what
   that costs Delivery, not about the rule.
 - **The input is `{ upstream, commit, onto, author, message }`, 85%.** The rebase's three, so a stacked candidate can
-  squash onto another candidate, and the merge commit helper's two. Delivery picks the author (decision 0071 is
+  squash onto another candidate, and the merge commit helper's two. Delivery picks the author (decision 1833 is
   Delivery's rule), so git takes it as given.
 - **The answer is `Option<Commit>`, none when there are no own commits, 80%.** The rebase answers `[]` there and
   `rangePatchId` answers none; a commit made of nothing would hide that the change request had no own commits.
@@ -463,7 +463,7 @@ Estimate: 4 steps, $40
   gives, and the author and message the caller gives.
   _Avoid_: squashed commit, squash merge, combined commit
 
-- No new decision: the ticket and decision 0071 hold the design, and every call above is cheap to change before the
+- No new decision: the ticket and decision 1833 hold the design, and every call above is cheap to change before the
   first release. No pattern doc.
 
 ## What this cannot tell us

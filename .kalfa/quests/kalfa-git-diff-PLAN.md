@@ -69,7 +69,7 @@ these calls from git's raw list in `/process`, where the reader keeps it apart (
   the service's keys), `History.test-support.ts`, `ProcessSeed.test-support.ts`, `StandIn.test-support.ts`.
 - Delivery's words and rulings: `kalfa/delivery/GLOSSARY.md` (**Carry rule**, **Kept**: "the approved changes apply to
   the base unchanged"), decision 0066 (the carry rule's default is `kept`: "an old approval must not cover different
-  changes") and decision 0060 (Delivery builds the candidate with git).
+  changes") and decision 1799 (Delivery builds the candidate with git).
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and every kalfa
   glossary for "patch.id|patchId", "diff", "carry rule|carries approval", "remerge". Only the hits above bear on this.
 - Effect 4.1.3 (the lockfile's version) in the installed source: `effect/process` (`ChildProcess.pipeTo`, and the
@@ -229,7 +229,7 @@ neither:
 
 Patch ids never match across adapters, so no law compares them across adapters; each law relates ids from one adapter.
 
-### The spans (decision 0063)
+### The spans (decision 1807)
 
 | Call         | Span               | Attributes                                                                                                                                   |
 | ------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |

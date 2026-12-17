@@ -4,7 +4,7 @@
  * **Details**
  *
  * The index is a map from object to relation to a set of subjects, so no text join makes two facts look alike and a fact seeded twice is kept once. `make`
- * refuses every fact a real store's admission would refuse (decision 0078). `holds` is a pure function: a relation holds when the index has the subject
+ * refuses every fact a real store's admission would refuse (decision 1881). `holds` is a pure function: a relation holds when the index has the subject
  * under it on the object and the relation lists the subject's type, a permission holds when one name of its union holds, and the names already met are kept,
  * so a loop alone holds nothing.
  */

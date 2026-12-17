@@ -27,7 +27,7 @@
 //
 // The plan names tea's `arbGuidedSequence` as H1's and H4's generator. A restart is no Msg, and a
 // door's answer must read the brain the walk keeps, so these laws walk a fast-check tape instead,
-// as the window's frame laws do (0093): each cell is read against the state it reached.
+// as the window's frame laws do (2350): each cell is read against the state it reached.
 //
 // Plants (after build): H1, call `execute` before the `executing` write lands. H3, count a finish
 // refused `unavailable` as done and save `acknowledged`; or hold a finish refused `rate_limited`. H4, execute the task in any `assigned`
@@ -673,7 +673,7 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
       });
     }
 
-    // A new task is asked for a process only when that process has no open task (0093): two open
+    // A new task is asked for a process only when that process has no open task (2350): two open
     // tasks of one process wedge `tasks.take` (finding 2026-11-15-jobs-take-ambiguous-wedges), and
     // only H4's `twin` move builds that state, on purpose.
     const open = Arr.filter(w.door.all(), (j) => j.phase !== "finished");

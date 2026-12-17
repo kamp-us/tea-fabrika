@@ -19,7 +19,7 @@ follow-up ticket.
    (`.kalfa/research/rtfm-monorepo-audit.md`, "The global hash includes the root `package.json` and the source of
    every internal package the root depends on"; `turbo run --dry=json` shows the field as
    `globalCacheInputs.hashOfInternalDependencies`, empty today). Monorepo M3 (commit 71f65fde8) took every internal
-   package off the root for this reason, and decision 0099 wants "a root change is rare". Measured on main: in the
+   package off the root for this reason, and decision 2523 wants "a root change is rare". Measured on main: in the
    last 30 days, 68 of 2,097 commits touched `kalfa/cli`, `kalfa/records`, `kalfa/diagnostics`, `kalfa/quality` or
    `next/packages/vitest` (the closure, if turbo follows dev dependencies), about 3%. The lean: accept it, because
    the ticket's point is that the repo uses the front door, and `kalfa` reading the root manifest is settled
@@ -30,7 +30,7 @@ follow-up ticket.
    `@kalfa/quality` as a dev dependency, for the test base (`kalfa/cli/vitest.config.ts:2`,
    `kalfa/diagnostics/vitest.config.ts:2`; the owner's yes in M3, and `kalfa/cli/src/Package.test.ts:9`). A
    `kalfa quality boundaries` subcommand needs `@kalfa/quality` to import `@kalfa/cli/Subcommand` and
-   `@kalfa/diagnostics`. That is a cycle. Decision 0049 says the ranked import order allows none, and turbo refuses
+   `@kalfa/diagnostics`. That is a cycle. Decision 1724 says the ranked import order allows none, and turbo refuses
    one (its binary carries "Cyclic dependency detected", checked when it validates the package graph). Ticket 2239
    (`kalfa quality text`) hits the same wall. The lean: a follow-up ticket moves the test base (`./vitest`) into a
    package of its own at the bottom, so `@kalfa/quality` ranks above `@kalfa/cli` and keeps its commands under
@@ -103,7 +103,7 @@ Searched with `rg --hidden` over the root, `.github/`, `.agents/`, `.claude/`, `
 | A15 | `turbo.json`                                                                                                            | no kalfa task (`//#lint:dead` runs code-graph)                                                | No change                                                                                                                                                                               |
 | A16 | `kalfa/quality/README.md:174`, `packages/fabrika/README.md:165`, `packages/pipeline/README.md:62`                       | name `pnpm lint:boundaries`                                                                   | No change: the script name stays                                                                                                                                                        |
 | A17 | `.github/ci/lint.repo.test.ts:20`, `:155`                                                                               | reads the lint script names, not their bodies                                                 | No change                                                                                                                                                                               |
-| A18 | `.github/ci/config.mjs`                                                                                                 | CI's own settings reader, run before install                                                  | Not around kalfa: it reads CI's settings file by decision 0109 and imports no kalfa package. A move to `kalfa config` would wait on ticket 2081 and on an install step; nothing to file |
+| A18 | `.github/ci/config.mjs`                                                                                                 | CI's own settings reader, run before install                                                  | Not around kalfa: it reads CI's settings file by decision 3173 and imports no kalfa package. A move to `kalfa config` would wait on ticket 2081 and on an install step; nothing to file |
 
 Other root scripts (`typecheck`, `lint:layers`, `lint:dead`, `lint:browser`, `lint:compiler`, `lint:twin`,
 `tokens`, `tsh`) run code-graph, `scripts/`, frozen `packages/` or `next/`, none of them a kalfa package.
@@ -173,7 +173,7 @@ export const subcommand = Subcommand.make(records, {
   path in the message, whose escaping the printer owns. `at(path, line)` decides with `Schema.is(Diagnostic.Place)`.
   Without this, `report` dies and the run ends 2 on a file name. A map finding has no line; a runbook finding's
   line counts from 1.
-- `Records` imports `@kalfa/cli` only for `Subcommand` (decision 0084), and `@kalfa/diagnostics` to report.
+- `Records` imports `@kalfa/cli` only for `Subcommand` (decision 1906), and `@kalfa/diagnostics` to report.
 - The `records` command stays exported, so the laws run it with the memory repo; `subcommand` carries the real
   `Tracked.layer`, and `Subcommand.make`'s types already prove that layer covers what the command needs.
 
@@ -254,7 +254,7 @@ real `kalfa`, with real git, on the real repo.
 | `kalfa/records/src/bin.ts`, `Teardown.ts`                                                                              | deleted (`git rm`): `kalfa`'s own edge writes both streams whole and ignores a closed reader, held by `kalfa/cli/src/bin.integration.test.ts`                                  | −87                             |
 | `kalfa/records/src/Teardown.test.ts`, `bin.integration.test.ts`, `bin.test-support.ts`, `vitest.integration.config.ts` | deleted: they test the deleted edge                                                                                                                                            | 0                               |
 | `kalfa/records/tsconfig.json`                                                                                          | drop `vitest.integration.config.ts` from `include`                                                                                                                             | 1                               |
-| `kalfa/records/boundary-rules.json`                                                                                    | new: `{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }`, the row moved out of the root (decision 0098) | 1                               |
+| `kalfa/records/boundary-rules.json`                                                                                    | new: `{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }`, the row moved out of the root (decision 2563) | 1                               |
 | `boundary-rules.json`                                                                                                  | drop the `kalfa/records` library and the `kalfa-records` type                                                                                                                  | −2                              |
 | `kalfa/records/README.md`                                                                                              | A6, A7, the output example and the exit code paragraph, the edge paragraph                                                                                                     | docs                            |
 

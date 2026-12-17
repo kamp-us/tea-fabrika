@@ -1,7 +1,7 @@
 // T695, fabrika/. The runtime's stores keep the failure they translate (decision 0043 rule 12). A
 // suite on any `Sql`, read through its module as `RuntimeCauseTest.suite(law, harness)`; the module
 // that owns the driver runs it and gives the ledger the stores read, so this file names no ledger
-// module (0043, 0062).
+// module (0043, 1805).
 //
 // Audit sites: `ProcessStore.ts:120` (a throw in a stored step), `ProcessStore.ts:141` (an activity
 // from the object's storage that does not decode), `RecoveryStore.ts:53` (a throw, and its
@@ -15,7 +15,7 @@
 //
 // Ticket 921 slice 1: `RecoveryStore` and `SessionManager` fail with their own errors,
 // `RecoveryStoreError` and `SessionManagerError`, whose tagged reason keeps the fault from below
-// (0055, 0119). Their laws here are the plan's law 8, one injected fault a method, and each plant
+// (1788, 3519). Their laws here are the plan's law 8, one injected fault a method, and each plant
 // builds the error without its `cause`. The other stores keep the ledger's error until their slices.
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect } from "@effect/vitest";

@@ -20,7 +20,7 @@ yield * pass.pipe(Effect.tapError(warn), Effect.retry(catchUpRetry), Effect.fork
 ## Doubts, read first
 
 Each is a call this plan takes, under 80% sure, with what would settle it. None needs the owner: each picks how the
-code does what the ticket, decisions 0061, 0083 and 0090, and 2156's plan already say. The first one rewords an
+code does what the ticket, decisions 1802, 1889 and 0090, and 2156's plan already say. The first one rewords an
 acceptance line, so the lead should read it before approving.
 
 - **D1. The catch-up lists from the second the oldest running build was seated in, not "the newest time on record"
@@ -123,16 +123,16 @@ host that gives extra builds (F4, from 2937's Findings). CI's own cancel is 2158
   `Channel.toPull`, `Channel.unwrap` (lazy: runs on the first pull), `Channel.fromPubSubTake` (subscribes inside
   `unwrap`), `Stream.runIntoQueue`, `Stream.fromQueue`, `Schedule.exponential`, `Schedule.min`, `Schedule.spaced`,
   `Schedule.jittered`, `Effect.retry`; `node_modules/effect/AGENTS.md`'s schedule section.
-- Decisions 0061, 0083, 0090; the owner's answers on CI's gaps (last comment of
+- Decisions 1802, 1889, 0090; the owner's answers on CI's gaps (last comment of
   https://github.com/kamp-us/tea-fabrika/issues/1756); the protocol comment there (ruling 9: "A restart replays the
-  entries"); 0065 (OTP for processes).
+  entries"); 1811 (OTP for processes).
 - Plans: `kalfa-ci-2156-PLAN.md` (D1, D4, "2159 heals it at restart", "the law with two copies is 2159's"),
   `kalfa-ci-2157-PLAN.md`, `kalfa-ci-2164-PLAN.md`, `kalfa-ci-2541-PLAN.md`, `kalfa-ci-2542-PLAN.md`,
   `2937-running-at-PLAN.md` (what it left for 2159, its Findings), and 3004's and 2990's plans on their branches.
 - Settled-note search: `rg -il` for "catch up", "list then watch", "supervis", "resubscribe", "backoff",
   "exponential" over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the glossary.
   Hits read: `effect-state-and-time.md` (a retry is a named, capped, jittered `Schedule`; time from `Clock`),
-  `effect-reach-for-what-ships.md` (retry row), `effect-differences-say-why.md`, 0065, 0007. Nothing settles the
+  `effect-reach-for-what-ships.md` (retry row), `effect-differences-say-why.md`, 1811, 0007. Nothing settles the
   catch-up's `since`.
 
 ## How others do it
@@ -242,7 +242,7 @@ yield* Deferred.await(joined);
 
 Calls this sketch makes, each mine to decide (one line each):
 
-- `since` reads `Folded`, not `Slots`: the time is the Ledger's, and 0061 makes `Slots` an exported promise; keeping it
+- `since` reads `Folded`, not `Slots`: the time is the Ledger's, and 1802 makes `Slots` an exported promise; keeping it
   out keeps C9's `Equal` and every `Slots` law as they are.
 - Heal from the fold before the keeps, so a build a round seats during the catch-up is not "missing": its seater
   starts it. A start of a build that is on the host after all is a find (H1), so a wrong "missing" costs one call.
@@ -362,7 +362,7 @@ Not touched: anything under `kalfa/ci/src/github/`, `Settings*`, `BuildHost*.ts`
 
 About 80 product lines, 860 test lines, 30 prose lines; 4 to 6 agent hours. Slices, each lands whole:
 
-1. **Two copies (C13).** Laws only, over today's code: proves what 0083 and 0090 promise. If it is red, the product
+1. **Two copies (C13).** Laws only, over today's code: proves what 1889 and 0090 promise. If it is red, the product
    fix is in `rounds` and lands in this slice.
 2. **Catch-up at start and the heal (C12, C14, S3, S1's table).** `Folded.seatedAt`, `since`, `keep`, `catchUp`, and
    a single pass at start with no retry yet. README's fiber paragraph and the glossary.

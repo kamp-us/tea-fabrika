@@ -1,6 +1,6 @@
 // What the laws of a fetch behind the app's Permissions guard share (ticket 2108): a test app's model and its two permission classes, the
 // seven classes of input the plan draws, a world that runs a fetch over a spy store and the memory relationship store, and the app's
-// "check, record, provide" shape. The model is made up here, since Permissions names no app (decision 0056). Only the `Guard*` files may
+// "check, record, provide" shape. The model is made up here, since Permissions names no app (decision 1793). Only the `Guard*` files may
 // import `@kalfa/permissions`: they are a layer of their own in `layer-rules.json`, so the core of Secrets never can.
 import { Model, Permission, Relation, type Relationship } from "@kalfa/permissions";
 import * as PermissionsMemory from "@kalfa/permissions/memory";

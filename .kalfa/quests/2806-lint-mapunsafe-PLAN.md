@@ -69,7 +69,7 @@ Scratch files in the session's scratch folder, never in the repo:
   the alchemy deploy mocks, which find a plugin with no key. Effect has no public way to list entries. The glob covers
   `*.integration.test.ts` and `*.laws.test.ts` too. It does not cover test layers shipped in product code such as
   `MemoryHostTest.ts` or `CodeHostTest.ts`: those stay under the rule, on purpose.
-- **Root config, not per package (90%).** 0098 puts a package's own config in its folder; this rule is the same for
+- **Root config, not per package (90%).** 2563 puts a package's own config in its folder; this rule is the same for
   every package, and lint runs with `--disable-nested-config`. Same reading as `max-lines-PLAN.md`.
 - **False alarms (design reference, "measured first"):** after the swap, 0 product hits out of 1 today. Blocking is fine.
 

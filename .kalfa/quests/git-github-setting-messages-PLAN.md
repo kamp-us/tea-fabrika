@@ -43,16 +43,16 @@ that stop on main. Effect's formatter can already show them directly; neither ne
 ```
 
 - **Keep git's local `DurationText` (99%).** The [chief of staff ruling](https://github.com/kamp-us/tea-fabrika/issues/3051#issuecomment-7310515807)
-  overrides the import suggested in the issue body. [ADR 0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md)
-  and [ADR 0049](../decisions/0049-kalfa-has-no-fixed-bottom.md) put package independence and ranked imports first.
+  overrides the import suggested in the issue body. [ADR 1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md)
+  and [ADR 1724](../decisions/1724-kalfa-has-no-fixed-bottom.md) put package independence and ranked imports first.
   [`kalfa/AGENTS.md`](../../kalfa/AGENTS.md) places git lowest, with no kalfa imports. K1 in
   [`Package.test.ts`](../../kalfa/git/src/Package.test.ts) rejects declaring the dependency. C2 in
   [`DurationText.test.ts`](../../kalfa/codehost/src/DurationText.test.ts) can see both packages and already checks
   acceptance and JSON Schema parity for `time`, `remote`, `kill`, and `stale`. C2 does not assert the emitted sentence.
-- **Edit only the two messages and add output laws (99%).** [ADR 0089](../decisions/0089-a-settings-value-is-plain-data.md)
+- **Edit only the two messages and add output laws (99%).** [ADR 1981](../decisions/1981-a-settings-value-is-plain-data.md)
   keeps both values as text with a single pattern. Keep both patterns, titles, descriptions, the URL brand, defaults,
   types, exports, and all acceptance and refusal decisions unchanged. No new setting: punctuation is copy, not a
-  caller choice. Keep the laws with their packages per [ADR 0098](../decisions/0098-each-package-owns-its-own-parts.md).
+  caller choice. Keep the laws with their packages per [ADR 2563](../decisions/2563-each-package-owns-its-own-parts.md).
   No new helper, import edge, manifest or lockfile edit, or change to any existing law, including K1, C2, S4 and RF11.
 - No [#3040](https://github.com/kamp-us/tea-fabrika/issues/3040) CI changes or
   [#3044](https://github.com/kamp-us/tea-fabrika/issues/3044) config tuple changes. Validation uses no credentials,

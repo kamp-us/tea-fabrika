@@ -16,7 +16,7 @@ translation. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/
 
 ## Consequences
 
-- **Process:** a restart is the same process with a new pid (decision 0065). `next/`'s `ProcessId` and "life" are
+- **Process:** a restart is the same process with a new pid (decision 1811). `next/`'s `ProcessId` and "life" are
   pid, and its registered name is the process name.
 - **Revision and position:** libfabrika's `pos` and `rev` are swapped; the Ledger's words win.
 - Gateway, not door; Identity's human, sender and membership; session means a harness session only.

@@ -3,7 +3,7 @@
 Code that several adapters for one vendor share, such as GitHub's API calls and its App login, lives in one package
 named for the vendor: `@kalfa/github`. It is an Effect client in the vendor's own words (pull request, check run,
 installation token) and implements no kalfa interface. Each domain still translates in its own entry point, such as
-`@kalfa/codehost/github`, as decision 0048 says. This narrows 0048's rejected option: a provider package that holds
+`@kalfa/codehost/github`, as decision 1715 says. This narrows 1715's rejected option: a provider package that holds
 the adapters stays rejected; a client that holds none is allowed.
 
 ## Considered Options
@@ -16,6 +16,6 @@ the adapters stays rejected; a client that holds none is allowed.
 
 ## Consequences
 
-`@kalfa/github` ranks above Secrets, which holds the App's key for the App login (decision 0103), and below every domain that reaches
+`@kalfa/github` ranks above Secrets, which holds the App's key for the App login (decision 2655), and below every domain that reaches
 GitHub. Source control has no GitHub entry point: a GitHub remote is plain git with a credential. The installation
 token becomes an access grant only inside `@kalfa/codehost/github`.

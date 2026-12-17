@@ -1,7 +1,7 @@
 # Plan: @kalfa/git, split SharedLaws.test-support.ts by its law groups (ticket 2760)
 
 This is the kalfa packages (`kalfa/git`), today's tooling. It is not `next/`. The ticket is
-https://github.com/kamp-us/tea-fabrika/issues/2760. The rule it meets is decision 0098: a test-support file shared by
+https://github.com/kamp-us/tea-fabrika/issues/2760. The rule it meets is decision 2563: a test-support file shared by
 several modules is split per module once it grows past a few hundred lines.
 
 **Answer first.** `kalfa/git/src/SharedLaws.test-support.ts` is 3,474 lines. It holds 11 of the 18 law groups (33 of
@@ -29,14 +29,14 @@ changes is touched.
   Rebase's style, a file named for the call (`Reads.test-support.ts`, `Writes.test-support.ts`). That breaks on
   `history` and gives vague names (`Text`, `Files`). Either way, no law changes.
 - **D2. The writes file stays about 620 lines (75%).** The `writes` group alone is 498 lines (S12 to S14, three long
-  laws). 0098 says "a few hundred". Cutting a group in two would change `GROUPS`, add a memory file and change K6,
+  laws). 2563 says "a few hundred". Cutting a group in two would change `GROUPS`, add a memory file and change K6,
   which is ticket 2566's ground, not a pure move. If the reviewer reads 620 as too big, that is a follow-up ticket, not
   this PR.
 
 ## Searched first
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/glossary` for "split.*test-support",
-  "token for token", "git mv". One hit: decision 0098 (read: shared test support is split per module past a few
+  "token for token", "git mv". One hit: decision 2563 (read: shared test support is split per module past a few
   hundred lines; review checks shape as well as behavior).
 - `.kalfa/quests/kalfa-git-memory-split-PLAN.md` (PR https://github.com/kamp-us/tea-fabrika/pull/2742, ticket 2566):
   made `GROUPS`, `part` and the 18 memory files, and law K6 (`Package.test.ts:253-276`): each key of `GROUPS` has
@@ -163,7 +163,7 @@ helpers in `SharedLaws.test-support.ts` and moving `GROUPS` and `part` out, woul
 memory files, `Package.test.ts` and `RepositoryTest.ts` (which PR 2764 also changes). (90%.)
 
 `Laws.test-support.ts` is not the home either: it is shared with the merge-commit, commit-edit and fetch laws, and
-adding 340 lines would push it past a few hundred lines, the thing 0098 forbids. (80%.)
+adding 340 lines would push it past a few hundred lines, the thing 2563 forbids. (80%.)
 
 ## One value traced: S1, on the memory adapter
 
@@ -194,7 +194,7 @@ was. Inputs are fixed, not generated: they are this package's own files, which i
 | Every law still passes, at the same runs                                                                                                                                                                                                                                                                  | test                       | `turbo run test --filter=@kalfa/git`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | (the move itself)                                                                                                                                                                | CI                                                            |
 
 K7 earns its place: without it, a later law could be written inline in `SharedLaws.test-support.ts` again and nothing
-would say so. 0098 says review alone holds the shape until a lint rule does (issue 2559); K7 holds this one file now.
+would say so. 2563 says review alone holds the shape until a lint rule does (issue 2559); K7 holds this one file now.
 (75%: it is cheap, but it is a new rule the owner did not ask for; the lead may drop it without changing the rest.)
 
 ## Files
@@ -240,7 +240,7 @@ holds), `shard` (Vitest's word for splitting runs across machines).
   guess. `SharedLaws.test-support.ts` keeps its path, so its own log stays whole. Moved lines are traced with
   `git blame -C -C`.
 - **Group-only helpers move with their group; shared ones go to `SharedChecks.test-support.ts` (85%).** Each module
-  owns its own test support (0098). Putting a cluster in the group that uses it most (say, the read helpers in
+  owns its own test support (2563). Putting a cluster in the group that uses it most (say, the read helpers in
   `files`) would make `files` and `tree-edits` import each other: `readEdited` needs the read helpers and `files`
   needs the edit helpers.
 - **`Laws` moves to `SharedChecks.test-support.ts` (90%).** So each group's first line changes only by `export`, and
@@ -265,11 +265,11 @@ and `pnpm check` once at the end. L1 and L2 are run by the builder and again by 
 
 ## Open questions
 
-None for the owner. Everything follows decision 0098 and the shape 2742 already set.
+None for the owner. Everything follows decision 2563 and the shape 2742 already set.
 
 ## Findings
 
 1. **`History.test-support.ts` is 4,621 lines and `Fetch.test-support.ts` 1,243.** Both are test support shared by
-   several modules, past the few hundred lines decision 0098 allows. Same kind of split as this ticket; not done here.
+   several modules, past the few hundred lines decision 2563 allows. Same kind of split as this ticket; not done here.
 2. **The `writes` group alone is 498 lines** (S12 to S14). Its file stays about 620 lines (D2). Cutting it in two is a
    change to `GROUPS` and the memory files, so its own ticket if wanted.

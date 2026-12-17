@@ -4,7 +4,7 @@
 //
 // The contract: `Model.ts` exports fabrika's `Model` and the `StartProgram` right; `Rebac.ts` exports
 // `make`, `Permission`, `provide`, `recheck` and `Denied`, and never `mint`, which stays in
-// `internal/proof.ts`. A right's class is the context tag of its proof (phoenix's capability, 0107).
+// `internal/proof.ts`. A right's class is the context tag of its proof (phoenix's capability, 2924).
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Result from "effect/Result";

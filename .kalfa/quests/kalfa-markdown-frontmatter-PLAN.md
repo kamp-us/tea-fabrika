@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0087, 0047, 0049, 0063, 0084; body 8b2a1b3c437e
+Approved by the lead agent, builds 1914, 1712, 1724, 1807, 1906; body 8b2a1b3c437e
 Plancheck-Version: 3
 
 # Plan: @kalfa/markdown, read and write a file's frontmatter against a schema (ticket 1926)
@@ -47,7 +47,7 @@ The owner is away, so the plan takes its lean on each of these and goes on.
   fallback, a string that throws, is a one-line change to `write` and its laws. This is also the one
   open question.
 - **The span is named `markdown.frontmatter.read` (75%).** The ticket says `markdown.<call>`, and
-  decision 0063 says `<package>.<call>`. The call is `Frontmatter.read`, so `<call>` here is
+  decision 1807 says `<package>.<call>`. The call is `Frontmatter.read`, so `<call>` here is
   `frontmatter.read`; the repo has three-part span names already (`watchers.remote.publish`). The doubt
   is whether the lead reads `<call>` as the bare function name, `markdown.read`. A rename is one string
   and one law (F12).
@@ -67,13 +67,13 @@ and reading a body into mdast, with how a body's line maps to the file's line
 ## Searched first
 
 - The ticket, its parent issue https://github.com/kamp-us/tea-fabrika/issues/1909 with the answer
-  comment, the sibling tickets 1927 and 1928, and decisions 0087, 0047, 0049, 0063 and 0084 whole. From
-  0075 on, only 0084 (a package's rank, the way Diagnostics was placed) and 0087 touch this.
+  comment, the sibling tickets 1927 and 1928, and decisions 1914, 1712, 1724, 1807 and 1906 whole. From
+  1874 on, only 1906 (a package's rank, the way Diagnostics was placed) and 1914 touch this.
 - `kalfa/AGENTS.md`, `kalfa/markdown/GLOSSARY.md`, `kalfa/records/GLOSSARY.md`,
   `.kalfa/glossary/GLOSSARY-MAP.md` (it already says "Records reads and writes a record through
   Markdown").
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for
-  "frontmatter|front matter", "yaml", "json schema", "byte for byte" and "round trip". Only 0087 and the
+  "frontmatter|front matter", "yaml", "json schema", "byte for byte" and "round trip". Only 1914 and the
   glossaries settle anything this plan picks.
 - The two approved plans of this push, for a first ticket of a new kalfa package: the diagnostics plan
   with its amendment 1 (span name in lowercase package form, Effect's own `Arbitrary` and no
@@ -150,12 +150,12 @@ Small scripts in a scratch folder, against the installed `yaml` 2.9.1, `effect` 
   line and the next `---` line, and the rest is the page. Hugo also takes TOML between `+++` lines. The
   ticket fixes the YAML form only.
 - **Astro's content collections** (from memory): each file's frontmatter is checked against the
-  collection's schema, and the body is left as Markdown. This is decision 0087's split: data on top,
+  collection's schema, and the body is left as Markdown. This is decision 1914's split: data on top,
   checked against a shape; free text below.
 - **Changesets** (from memory): a `---` block of data, then the free text summary.
 - **gray-matter** (from memory): splits on `---`, reads with js-yaml 3, which reads YAML 1.1 (a leading
   `0` is octal, `yes` is true), and gives `{}` for an empty block. Its readings differ from the `yaml`
-  package's, which is the 0087 reason for one package owning one reading.
+  package's, which is the 1914 reason for one package owning one reading.
 - **YAML 1.2's core schema** (from memory of the spec, and tried in the installed `yaml`): only `true`,
   `false`, `null`, `~` and plain numbers are typed; everything else is text. It is the `yaml`
   package's default and the reading closest to JSON, which JSON Schema shapes expect.
@@ -284,7 +284,7 @@ export const write: <S extends Schema.ConstraintEncoder<unknown>>(
 - **A Schema made from a JSON Schema file arrives as `Schema.Top`,** with services `unknown`, so it
   cannot be run as it is. Effect's own answer is `Schema.make<Schema.Codec<T>>(top.ast)`, which types
   it with no cast; law F10 does that, and Records will hold its shapes the same way.
-- **The data is a JSON object.** Decision 0087 makes a kind's shape a JSON Schema file, so the values
+- **The data is a JSON object.** Decision 1914 makes a kind's shape a JSON Schema file, so the values
   are JSON. A caller whose Schema's encoded side is not JSON (a `Date`, a bigint) passes
   `Schema.toCodecJson(itsSchema)`, which the README says.
 - **No `line` for a schema refusal.** The SchemaError names the path; mapping a path to its line needs
@@ -347,7 +347,7 @@ gives: that file has no `testFiles` key, so the package's own tests would be jud
 The three places the diagnostics plan found, each edited:
 
 - `kalfa/AGENTS.md`, the "No import cycles" bullet, gains one sentence: Markdown ranks below Records,
-  which reads and writes its records' frontmatter through it (decision 0087).
+  which reads and writes its records' frontmatter through it (decision 1914).
 - `layer-rules.json`: a `kalfa-markdown` row, `layer: 0`, `paths: ["kalfa/markdown/src"]`,
   `imports: []`, after the `next-vitest` row (a row with no `layer` ranks just under the ranked row
   above it, so a row placed after `kalfa-config` would push `next-id-test-support` below it), and
@@ -435,7 +435,7 @@ plant: a wrong rule in `Frontmatter.ts` that a generator without the group would
 | F13, reading prints nothing: reading a file whose frontmatter has a list as a key, and one with an unknown tag, fails with reason `value`, and neither `process.emitWarning` nor any `console` method is called                                                                                                                                                                                                                                                                                          | test                       | scenario: two files, with both printers watched by a vitest spy             | parse with yaml's default log level and `toJS` before the key walk: the warning fires, red                                                                                                                                                                                                                                                                                    | kalfa/markdown/src/Frontmatter.test.ts       |
 | T1, the types: `read(text, S)` is `Effect<{ readonly data: S["Type"]; readonly body: string }, NoFrontmatter \| BadFrontmatter, S["DecodingServices"]>`; `write` takes `data: S["Type"]` and answers `Result<string, BadFrontmatter>`; a `write` with data of another type, or with a Schema whose encode needs a service, does not compile; `split` answers `Split`; neither `split` nor `write` answers an Effect                                                                                      | type                       | type                                                                        | type `write`'s data as `unknown`: its `@ts-expect-error` is unused, red                                                                                                                                                                                                                                                                                                       | kalfa/markdown/src/Frontmatter.types.test.ts |
 | P1, the manifest: `kalfa/markdown/package.json` has `yaml` as its only dependency and `effect` as its only peer, names no `@kalfa/` or `@kampus/` package in any field, exports exactly `./Frontmatter` and `./package.json`, and gives `./Frontmatter` its `dist` pair                                                                                                                                                                                                                                  | test                       | scenario: the package's own manifest at head                                | add `@kampus/vitest` to its dev dependencies: red                                                                                                                                                                                                                                                                                                                             | kalfa/markdown/src/Package.test.ts           |
-| P2, nothing of this repo (decision 0047): no file git tracks under `kalfa/markdown/` holds `fabrika`, `kampus`, `kamp-us` or `.kalfa/` in any letter case, and no file under `kalfa/markdown/src/` but its tests holds the whole words `record`, `records`, `kind` or `decision` in any letter case                                                                                                                                                                                                      | test                       | scenario: the package's tracked files at head                               | write `a record's data` in a comment in `Frontmatter.ts`: red                                                                                                                                                                                                                                                                                                                 | kalfa/markdown/src/Package.test.ts           |
+| P2, nothing of this repo (decision 1712): no file git tracks under `kalfa/markdown/` holds `fabrika`, `kampus`, `kamp-us` or `.kalfa/` in any letter case, and no file under `kalfa/markdown/src/` but its tests holds the whole words `record`, `records`, `kind` or `decision` in any letter case                                                                                                                                                                                                      | test                       | scenario: the package's tracked files at head                               | write `a record's data` in a comment in `Frontmatter.ts`: red                                                                                                                                                                                                                                                                                                                 | kalfa/markdown/src/Package.test.ts           |
 | L1, no kalfa or repo package: an import of `@kalfa/config`, `@kalfa/config/App`, `@kampus/vitest`, `@tea-fabrika/x` or `../../config/src/App.ts` in a file under `kalfa/markdown/src/` but its tests is refused                                                                                                                                                                                                                                                                                          | lint                       | lint                                                                        | each of the five, one at a time, in `Frontmatter.ts`: lint red each time, then undone                                                                                                                                                                                                                                                                                         | .oxlintrc.json                               |
 | L2, no Node and no printing: `import "node:fs"`, `import "node:fs/promises"`, `import "fs"` (base `unicorn/prefer-node-protocol`), `@effect/platform-node`, `@effect/platform-node/NodeServices`, `console.log("x")`, `process.env.X`, `Buffer.from("a")` and `globalThis.process` are each refused there                                                                                                                                                                                                | lint                       | lint                                                                        | each of the nine, one at a time, in `Frontmatter.ts`: lint red each time                                                                                                                                                                                                                                                                                                      | .oxlintrc.json                               |
 | L3, no Telemetry: `@kalfa/telemetry`, `@opentelemetry/api` and `@effect/opentelemetry` are each refused there                                                                                                                                                                                                                                                                                                                                                                                            | lint                       | lint                                                                        | each of the three in `Frontmatter.ts`: lint red each time                                                                                                                                                                                                                                                                                                                     | .oxlintrc.json                               |
@@ -451,7 +451,7 @@ Electron app, a real OS process or socket, or a real signal, so none is host-onl
 owner's Mac. No law is a `*.integration.test.ts` file: P1 and P2 read the package's own files, which
 `fabrika/runs-from-depth` does not count as real IO. F9 and F10 are fixed inputs written in the test,
 labeled `pinned` and `scenario`; no fixture stands in for a tool's output. No secret flows through the
-package, so no law is a `[secrets]` law: F12 keeps file text out of the span, as decision 0063 keeps
+package, so no law is a `[secrets]` law: F12 keeps file text out of the span, as decision 1807 keeps
 message text out by default.
 
 ## What fact is lost if it is not recorded now
@@ -508,7 +508,7 @@ reads as), and the README and the pull request body record them now.
   and null fit; failsafe would give every integer as text). The cost: `0146` unquoted is 146. It is loud
   where a shape wants text (a refusal), and silent only where a shape wants a number. `yaml-1.1` would
   read it as 102 and `yes` as true, worse on both counts.
-- **The data is a JSON object, checked by `Schema.JsonObject` on both sides, 85%.** Decision 0087 makes
+- **The data is a JSON object, checked by `Schema.JsonObject` on both sides, 85%.** Decision 1914 makes
   shapes JSON Schema files, so the values are JSON. It refuses what the YAML tags would smuggle in (a
   `Set`, a `Date`, a `Buffer`) and what JSON has no word for (`NaN`, `undefined`), so read and write
   agree on one set of values. A top level that is a list or a text is refused too: every tool in "How
@@ -538,7 +538,7 @@ reads as), and the README and the pull request body record them now.
   review's findings.
 - **Is any of this a setting? No.** The YAML schema, the fence and the write options must be the same
   for every reader and writer of a file, or one tool writes what another reads differently, which is
-  the reason 0087 gives this package one reading. A setting would split them.
+  the reason 1914 gives this package one reading. A setting would split them.
 
 ## Validation
 
@@ -585,7 +585,7 @@ No new domain word: Frontmatter, Body and Document are in the glossary, and the 
   build. No new term.
 - `kalfa/AGENTS.md`'s one sentence on the rank, as above.
 - The README and the pull request body record the reading: YAML 1.2 core, and `0146` unquoted reads as
-  the number 146. No decision record: decision 0087 holds the ruling that one package owns one
+  the number 146. No decision record: decision 1914 holds the ruling that one package owns one
   reading, and this plan picks how. The lead may judge the YAML schema hard enough to undo, once
   records are written with it, to want its own decision.
 - No pattern doc yet: the first caller, Records, shows whether "read a frontmatter against a Schema"

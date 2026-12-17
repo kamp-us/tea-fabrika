@@ -64,11 +64,11 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
 
 ## Look first: what was read
 
-- `AGENTS.md`; the ticket and its two comments (decision 0110 overturns the Alchemy criterion; widen `labelled`); the
+- `AGENTS.md`; the ticket and its two comments (decision 3196 overturns the Alchemy criterion; widen `labelled`); the
   parent https://github.com/kamp-us/tea-fabrika/issues/1765 and its comments, with the owner's answers from
   https://github.com/kamp-us/tea-fabrika/issues/1900 and https://github.com/kamp-us/tea-fabrika/issues/1876; the
   design reference `.agents/skills/plan/references/design.md` (per AGENTS.md).
-- Decisions 0018, 0048, 0065, 0076, 0090, 0110. Pattern `.kalfa/patterns/durable-objects-sleep.md`. Glossaries
+- Decisions 0018, 1715, 1811, 1878, 0090, 3196. Pattern `.kalfa/patterns/durable-objects-sleep.md`. Glossaries
   `kalfa/program/GLOSSARY.md` and `kalfa/ledger/GLOSSARY.md` (Stub, Parked wait, Reader, Wake, Waker, Recheck).
 - https://github.com/kamp-us/tea-fabrika/issues/3334 and its comments: kalfa is a library, the app passes its
   admission policy, an app may run several ledgers, and the general "who may append" hook folds 2143's
@@ -106,7 +106,7 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
 - **Erlang/OTP, `erlang:hibernate/3`** (https://www.erlang.org/doc/apps/erts/erlang.html#hibernate/3): a process
   drops its stack and heap and is resumed by its next message, with the same pid. The runner's wake is that: the same
   pid across wakes, nothing kept but what is saved. OTP timers (`erlang:start_timer`) live in the runtime, which a
-  sleeping object does not have, so here the timers live in the journal (decision 0065) and the runtime's part is
+  sleeping object does not have, so here the timers live in the journal (decision 1811) and the runtime's part is
   one platform alarm.
 - **Orleans, timers vs reminders** (https://learn.microsoft.com/dotnet/orleans/grains/timers-and-reminders): a timer
   lives in the activation's memory and dies with it; a reminder is durable and reactivates the grain. Program's timer
@@ -539,7 +539,7 @@ The stored row and its hints are internal and get no glossary word.
 
 - Hosted processes are listed in the object's own KV storage, not on the Ledger (80%). Listing `processes/` and
   folding each stream on every wake costs a read per process on the whole Ledger; the row is the place's own list, as
-  a supervisor's child specs are OTP's. Decision 0076 keeps program state off the Ledger's class, not out of the
+  a supervisor's child specs are OTP's. Decision 1878 keeps program state off the Ledger's class, not out of the
   runner's own storage; the facts on the Ledger stay what every other place reads.
 - The inbox cursor is folded into the journal's Model with the message (85%), not kept in the row alone, because a
   step that is confirmed never runs twice (glossary, **Confirmed step**) and only one atomic record can promise it.

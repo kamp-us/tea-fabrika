@@ -233,7 +233,7 @@ it.effect.prop(
 // The live-device notice is a view, not a third control machine. A host passes ordinary
 // messages to the view's handler; none may write toward the brain.
 // Plant after build: add a cancel/not-me action or emit a Cmd for any notice message.
-it("not built: P36 / 0138 every generated message on the live-device notice yields no Cmd", (ctx) => {
+it("not built: P36 / 3595 every generated message on the live-device notice yields no Cmd", (ctx) => {
   started(ctx);
   fc.assert(
     fc.property(msg, (message) => {

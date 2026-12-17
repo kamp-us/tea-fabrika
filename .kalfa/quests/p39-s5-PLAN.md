@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0102, 0185, 0280, 0026; body c411af97c963
+Approved by the lead agent, builds 2638, 0185, 0280, 0026; body c411af97c963
 Plancheck-Version: 3
 
 ```ts
@@ -51,7 +51,7 @@ What "run a turn" means, from the notes:
 So the turn itself is a command the hands run that starts a harness. Its shape (what the command
 carries, which harness, whose login, where it runs) is piece 6's: S2 to S7 of the
 [summon guidelines](../../direction/summon-guidelines.md), the place a summoned agent runs, and the
-0517 against 0157 clash, all walks the owner has not done (`docs/plan/tier-1.md`, "The owner's
+0517 against 3674 clash, all walks the owner has not done (`docs/plan/tier-1.md`, "The owner's
 walks and decisions, by step", row 6). This slice builds every hands part a turn will stand on and
 that no walk decides: a real command layer, a key on disk, a crash-safe journal, and a launcher.
 
@@ -368,7 +368,7 @@ Product lines count additions and deletions.
 | Where the key file and the journal live      | No         | Both go in the fabrika home's `hands/` folder. The home is already the person's choice (`FABRIKA_HOME`), as `fabrika.toml`, `instance.json` and, by 0280, `brain.plist` are. A second path setting would let the key and the home drift apart. This changes 4a's lean, which said yes |
 | The output cap, 4096 bytes for `git_version` | No         | It is part of the closed command, as `needs` is (`jobs/Job.ts:43`): every hands must mean the same `output_limit` for one command. The number is a guess, about 200 times git's one line; C4's vector records the real length, and the cap is set again from it if it is far off      |
 | What the child's environment holds           | No         | `PATH` only, a security fact of the command, not a behavior a person picks                                                                                                                                                                                                            |
-| The hands' `has`                             | No         | Read from the host (C3), as 0102 says `has` is "can"                                                                                                                                                                                                                                  |
+| The hands' `has`                             | No         | Read from the host (C3), as 2638 says `has` is "can"                                                                                                                                                                                                                                  |
 | The brain's address                          | No new one | The existing `instance.port`                                                                                                                                                                                                                                                          |
 | The launcher's stdout lines                  | No         | A protocol between a parent and the launcher                                                                                                                                                                                                                                          |
 | The host's `os`                              | No         | A fact the platform reports                                                                                                                                                                                                                                                           |
@@ -466,7 +466,7 @@ Estimate: 6 steps, $16
    the hands side of the turn, and its walks gate both. What settles it: the owner's pick, then
    piece 6's plan.
 
-Searched first: `.decisions/` (0026, 0061, 0078, 0095, 0102, 0157, 0159, 0171, 0178, 0185, 0280,
+Searched first: `.decisions/` (0026, 1802, 1881, 0095, 2638, 3674, 3678, 0171, 0178, 0185, 0280,
 0325, 0326, 0419, 0536), `direction/talk-where-you-work.md`,
 `direction/summon-guidelines.md` (S5), `direction/brain-hands-window-agent.md`,
 `direction/tea-is-the-engine.md`, `docs/plan/tiers.md` (the Tier 5 laws, Tier 4 and Tier 5),

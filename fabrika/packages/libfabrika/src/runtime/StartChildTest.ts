@@ -1,7 +1,7 @@
 // P42 slice 1, fabrika/ (ticket 770): the built-in `start_child` and `exit` Cmds on real runners, laws
 // L5 to L8, L11 and L13, and no driver. A runner in the module that owns a driver calls
 // `StartChildTest.suite(open)`; `open` acquires real stores in a scope and gives them back when that
-// scope closes (0061, 0062).
+// scope closes (1802, 1805).
 //
 // The runner, ledger, process table, mailbox, program mail, start piece and test program are real.
 // The contract these laws pin, from the approved plan's Files table:

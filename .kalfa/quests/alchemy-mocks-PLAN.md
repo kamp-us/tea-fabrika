@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0042, 0054, 0555, 0574 and 0579; body f369090cd257
+Approved by the lead agent, builds 0042, 1787, 0555, 0574 and 0579; body f369090cd257
 Plancheck-Version: 3
 
 # Plan: the `cloudflare:workers` and Alchemy mocks go, so three folders' `vi` locks can land, in next/ (ticket 1067)
@@ -9,7 +9,7 @@ All of this is in `next/`. Today's version is not touched. It finishes the part 
 builds (no `vi.mock` or `vi.doMock`: a
 stand-in comes from the code's own design) and
 [0018](../../../.kalfa/decisions/0018-cloudflare-only-through-alchemy.md) (the platform only through
-Alchemy, amended by 0050 and 0054), follows
+Alchemy, amended by 1746 and 1787), follows
 (no list lets broken code pass,
 so each folder's lock lands whole) and
 (Alchemy's installed version
@@ -339,7 +339,7 @@ const isolates = Recorder.layer(Isolates, { open: (_key, _code) => Effect.succee
 `Cloudflare.WorkerLoader` for `env.LOADER`. Call, 70%. The doubt is whether Alchemy's
 `WorkerLoader` can be built from the brain's `env.LOADER` today, before 0042's port moves the
 brain onto Alchemy's Worker. If not, follow the source read, local patch and upstream issue steps
-in "Doubts" under 0042 and 0054. A direct edge needs proof that a patch cannot fit in reasonable
+in "Doubts" under 0042 and 1787. A direct edge needs proof that a patch cannot fit in reasonable
 size, its reason and issue link, and the lead's approved plan amendment. The law is unchanged.
 
 **What else it touches.** Five other test files call `workerLoader` with a hand-made platform

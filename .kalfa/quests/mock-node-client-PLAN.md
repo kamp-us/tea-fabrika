@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0054, 0555, 0579, 0584, 0589 and 0594; body 603450a7d3a1
+Approved by the lead agent, builds 1787, 0555, 0579, 0584, 0589 and 0594; body 603450a7d3a1
 Plancheck-Version: 3
 
 # Plan: the mock sweep in `libfabrika/src/node/client`, in next/ (ticket 1067)

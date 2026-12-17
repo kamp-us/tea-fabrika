@@ -1,4 +1,4 @@
-// Ticket 884, slice 1, fabrika/: rows, input ports and view. I2 runs through RunnerTest (0062).
+// Ticket 884, slice 1, fabrika/: rows, input ports and view. I2 runs through RunnerTest (1805).
 import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
@@ -13,7 +13,7 @@ const RUNS = 100;
 
 const load = () => import("./program.ts");
 
-// Independent shapes from the approved plan, pinned to the product's schemas in I4 (0135).
+// Independent shapes from the approved plan, pinned to the product's schemas in I4 (3592).
 const Fields = {
   id: Schema.NonEmptyString,
   fact: Schema.Struct({ stream: Schema.NonEmptyString, rev: Schema.Int }),
@@ -109,7 +109,7 @@ describe("ticket 884 the inbox program, slice 1", () => {
     ({ model }) =>
       Effect.gen(function* () {
         const { inbox, inboxView } = yield* Effect.promise(load);
-        // pinned: the exam's copied shapes must equal the product schemas (0135).
+        // pinned: the exam's copied shapes must equal the product schemas (3592).
         expectTypeOf<typeof Model.Type>().toEqualTypeOf<typeof inbox.state.schema.Type>();
         expectTypeOf<typeof Msg.Type>().toEqualTypeOf<typeof inbox.msg.Type>();
         expectTypeOf<typeof Row.Type>().toEqualTypeOf<(typeof inboxView.Type)["rows"][number]>();

@@ -499,7 +499,7 @@ sure of that (60%) than of sharing the rule (90%).
 - **Two claims in our own files I could not find a source for.** `heartbeat.ts`'s header says an outside dead-man switch
   is something "AGENTS.md rules out"; I found no such rule in `AGENTS.md` or `.kalfa/decisions/` (a search of the
   records for "paid service", "external monitoring" and "outside service" found none). And `heartbeat.ts` cites "0067"
-  for the dispatch-only rule, and #2340 says a cron would change decision 0067, while `.kalfa/decisions/0067-*` is about
+  for the dispatch-only rule, and #2340 says a cron would change decision 1816, while `.kalfa/decisions/0067-*` is about
   how agents talk, and no decision file mentions mutation.
 - **How the harness ends a background shell.** I do not know which signal reaches a `land.ts` command when a session
   ends or the shell is killed. That decides whether `SIGHUP` handling is needed.

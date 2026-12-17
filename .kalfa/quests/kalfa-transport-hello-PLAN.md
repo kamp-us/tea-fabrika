@@ -93,7 +93,7 @@ going against a decision already made (Effect's `Socket` as the socket, and Iden
   app's `make` failure.** RFC 6455 gives 1002 as "protocol error" (from memory, not fetched). Without this, a refused
   connection would stay open at the gateway until the caller's scope ends. What would settle it: 2067's `closed`
   handler, the first reader of the code.
-- **Each step of `connect` is a child span (75%).** Decision 0063 says every step is traced, with span names
+- **Each step of `connect` is a child span (75%).** Decision 1807 says every step is traced, with span names
   `<package>.<call>`. `connect` runs three steps, so it makes `transport.connect` with three children,
   `transport.connect.challenge`, `transport.connect.hello` and `transport.connect.answer`. The hello runs once per
   connection, so the span cost 2066 avoided on `encode` does not apply. The doubt is the three-part name; the other way
@@ -136,11 +136,11 @@ waiting connection (https://github.com/kamp-us/tea-fabrika/issues/2070), the law
   reads the trace a frame carries; 2069 puts the ping on the answer's interval and may add a wait for the first frame,
   as a setting; 2070 runs the stream on the socket `connect` leaves open after a waiting answer; 2071's laws need a
   socket that keeps Effect's reader contract, which the handed-on socket must keep too; 2072 reaches connections by id.
-- Decisions 0016, 0039, 0040, 0063, 0072, 0076, 0079 and 0081, `kalfa/AGENTS.md`, `kalfa/transport/GLOSSARY.md`,
+- Decisions 0016, 1691, 0040, 1807, 1853, 1878, 1882 and 1885, `kalfa/AGENTS.md`, `kalfa/transport/GLOSSARY.md`,
   `kalfa/identity/GLOSSARY.md`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the kalfa glossaries for
   "hello", "challenge", "protocol version|NoSharedVersion|no shared version", "features|has" and "handshake". Every hit
-  read: 0073 and 0077 name the hello only in passing (0077 leaves open whether a job token rides in it), Identity's
+  read: 1857 and 1879 name the hello only in passing (1879 leaves open whether a job token rides in it), Identity's
   glossary says sign-in avoids the word hello, and the pattern `effect-differences-say-why.md` notes that a challenge
   kept only in memory is lost when a Durable Object sleeps. Patterns read: `effect-errors-keep-their-cause.md`,
   `effect-pure-domain-returns-result.md`, `effect-swallowed-failures-leave-a-trace.md`, `durable-objects-sleep.md`.
@@ -392,7 +392,7 @@ someone adds one in Effect's shipped form.
 
 A step that is not reached leaves no span. Every span is made with Effect's own `Effect.withSpan` or `Effect.fn`, and no
 span holds the challenge, the proof or the answer. Under `Effect.withTracerEnabled(false)`, as the span log's own
-connection runs (decision 0079), none is made and the hello carries no trace.
+connection runs (decision 1882), none is made and the hello carries no trace.
 
 ## One value traced: a client is admitted, then reads a value that came with the answer
 
@@ -660,7 +660,7 @@ Estimate: 7 steps, $67
 - `Connected`, `Hello`, `Answer`, `socket` (on `Connected`), `proof` (the wire key), `client` and `gateway` (the two
   lists on `NoSharedVersion`): code names inside the package.
 - `kalfa.transport.version`, `kalfa.transport.versions`, `kalfa.transport.features`: span attributes in the
-  `kalfa.<package>.*` form decision 0063 names, since OpenTelemetry has no standard name for them.
+  `kalfa.<package>.*` form decision 1807 names, since OpenTelemetry has no standard name for them.
 - New domain words, for `kalfa/transport/GLOSSARY.md`:
   - **Challenge**: the gateway's first frame on a new connection, the app's one-time value that the client's hello
     answers. Transport carries it and never reads it. _Avoid_: nonce, greeting, banner.

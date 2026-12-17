@@ -64,7 +64,7 @@ expectTypeOf<MustBeNever<Leaks>>().toEqualTypeOf<never>(); // red, and the error
 `rg -il` over `.kalfa/decisions`, `.kalfa/patterns`, `.kalfa/glossary`, `.kalfa/runbooks` for "fill the proof",
 "provideService", "proof key", "type-level", "types law", "variance", "Layer.succeed", "capabilit", "permission
 check". Hits read: `.kalfa/patterns/effect-state-and-time.md` and `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md`
-use `Layer.succeed` in run-time code, nothing on type laws. Decisions 0057 and 0104 are why a proof is
+use `Layer.succeed` in run-time code, nothing on type laws. Decisions 1796 and 2731 are why a proof is
 `{ object, actions }`; unchanged. `kalfa/codehost/GLOSSARY.md` (lines 211, 243-257) already says only the app "can
 fill" its key: "fill" is the glossary's word, so the plan uses it. No note rules on how a type law walks a module.
 

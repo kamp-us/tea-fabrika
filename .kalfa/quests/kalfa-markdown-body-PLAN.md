@@ -1,4 +1,4 @@
-Approved by the lead agent, builds issues 1909, 1928, 0087, 0063; body d7666870a2a3
+Approved by the lead agent, builds issues 1909, 1928, 1914, 1807; body d7666870a2a3
 Plancheck-Version: 3
 
 # Plan: @kalfa/markdown, read a body into a document (ticket 1928)
@@ -64,7 +64,7 @@ request body copies that rule. Out of scope: writing a document back to text (th
 
 - The ticket whole; the answer on https://github.com/kamp-us/tea-fabrika/issues/1909 (its sketch:
   `Markdown.parse(text: string): Document`, "any text is valid Markdown, so no error"); decisions
-  0087 and 0063 whole.
+  1914 and 1807 whole.
 - The package as built on main: `kalfa/markdown/src/Frontmatter.ts`, its test support, its laws, its
   type laws and `Package.test.ts`; the README, the glossary and the manifest. The approved plans
   `.kalfa/quests/kalfa-markdown-frontmatter-PLAN.md` (on main) and `.kalfa/quests/kalfa-markdown-set-PLAN.md`
@@ -75,7 +75,7 @@ request body copies that rule. Out of scope: writing a document back to text (th
   its frontmatter"), `kalfa/diagnostics/GLOSSARY.md` (Place: "a line and column when known", counted
   from 1, with no rule for line endings) and `.kalfa/glossary/GLOSSARY-MAP.md`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns` and `.kalfa/runbooks` for
-  "mdast", "markdown", "commonmark|micromark|gfm" and "heading|title". Only 0087 and the glossaries
+  "mdast", "markdown", "commonmark|micromark|gfm" and "heading|title". Only 1914 and the glossaries
   touch this; none settles which Markdown reading, or how a line maps.
 - The two readers the repo has today: `kalfa/records/src/Markdown.ts` (micromark with GFM, flattened
   to prose blocks and links, inside Records) and `programs/markdown/src/root.ts` (today's frozen
@@ -137,14 +137,14 @@ with `--conditions=development`. Nothing in the repo ran or changed. Each fact i
 - **remark** (from memory, not fetched): `remark-parse` is `mdast-util-from-markdown` inside unified,
   and `remark-gfm` adds `micromark-extension-gfm` and `mdast-util-gfm`, the same pair this plan uses
   without unified. Astro's content collections read a body with remark and its frontmatter apart,
-  which is 0087's split.
+  which is 1914's split.
 - **GitHub** (from memory): cmark-gfm, CommonMark plus the GFM extensions, with task-list items as an
   extension of their own. This plan keeps GFM's reading and leaves that one extension off.
 - **unist** (from memory of the spec): a point is a line and a column from 1 and an offset from 0,
   and a node that was made, not read, has no position. So the link-literal step's parts are allowed.
 - **Elm** (from memory): `dillonkearns/elm-markdown` parses into a list of blocks and answers a
   `Result`, with dead ends for what it cannot read. CommonMark has no such case: any text is a
-  document, so `parse` answers the tree alone, as decision 0087's sketch says. Nothing here runs,
+  document, so `parse` answers the tree alone, as decision 1914's sketch says. Nothing here runs,
   waits or is supervised, so no Erlang/OTP answer applies.
 - **Effect** (read in the installed 4.1.3): it has no Markdown reader. A plain function is the house
   rule for code that cannot fail and needs no service (`.kalfa/patterns/effect-pure-domain-returns-result.md`
@@ -185,7 +185,7 @@ export const parse = (body: string): Document => fromMarkdown(body, READ);
 - **A body, not a file.** `parse` cuts nothing. A caller with a whole file passes
   `Frontmatter.split(text).body`. Law M2 shows why: a whole file read as Markdown turns its
   frontmatter into a thematic break and a level-two heading.
-- **No call for the first heading.** Decision 0087: what a record is stays Records'. The README shows
+- **No call for the first heading.** Decision 1914: what a record is stays Records'. The README shows
   the one line a caller writes, `document.children.find(...)` for the first `heading` of depth 1
   among the document's own children, and law M5 shows it finds the right one.
 - **The types are mdast's.** `@types/mdast` is a dependency, not a dev dependency, because the
@@ -372,9 +372,9 @@ knows why it was off. The trials' inputs (`-\n[ ] a`) go into M1's class (b), so
   `checked` field. The ticket's list (headings, paragraphs, lists, links, code and tables) does not
   name checks, and no caller needs them. The fallback, when a caller does: turn it back on behind a
   guard for the empty-item case, or after an upstream fix.
-- **`parse` answers the tree alone, with no `Result` and no Effect, 90%.** The ticket and 0087's
+- **`parse` answers the tree alone, with no `Result` and no Effect, 90%.** The ticket and 1914's
   sketch say it cannot fail; with the check off, 60,000 random bodies and law M1 agree. No span, as
-  the ticket says (0063, as in 1926).
+  the ticket says (1807, as in 1926).
 - **`Document` is mdast's `Root` as it is, 85%.** The ticket says "in mdast, the standard tree". A
   narrower type with every position required would be a second tree to keep in step with mdast, and
   the link-literal parts have none anyway.
@@ -384,14 +384,14 @@ knows why it was off. The trials' inputs (`-\n[ ] a`) go into M1's class (b), so
   M2.
 - **The first level-one heading is the first depth-1 `heading` among the root's own children, 80%.**
   A heading inside a block quote or a list item is not a file's title. M5 holds it, and the README
-  says it. The package gives no call for it (0087).
+  says it. The package gives no call for it (1914).
 - **One options object for every call, 80%.** The trial shows no state carries over, and it saves
   building the extensions on every call.
 - **The dependencies come from the catalog, 90%.** The same versions Records reads with, already
   locked, so the install adds no package to the store.
 - **Is any of this a setting? No.** The reading (which Markdown, which parts off) must be the same for
-  every caller, or two tools read one body two ways, the reason 0087 gives this package one reading.
-  No setting is declared, so decision 0089 does not apply.
+  every caller, or two tools read one body two ways, the reason 1914 gives this package one reading.
+  No setting is declared, so decision 1981 does not apply.
 
 ## Validation
 
@@ -424,7 +424,7 @@ Estimate: 4 steps, $22
 
 ## New names
 
-- `Markdown.parse`: the ticket's and 0087's sketch's.
+- `Markdown.parse`: the ticket's and 1914's sketch's.
 - `Markdown.Document`: the glossary's word, as the type.
 - `@kalfa/markdown/Markdown`: the module, beside `./Frontmatter`, as the 1926 plan foresaw.
 - `READ`: a constant inside `Markdown.ts`, not exported, not a domain word.
@@ -437,7 +437,7 @@ No new domain word: Body and Document are in the glossary, and the plan coins no
   where each part sits", in the build. No new term.
 - `kalfa/markdown/README.md`: the call, the reading, the task-list check and why it is off, and the
   rule for a part's line, in the build. The pull request body copies that rule, as the ticket asks.
-- No decision record: decision 0087 holds that this package owns the Markdown reading, and this plan
+- No decision record: decision 1914 holds that this package owns the Markdown reading, and this plan
   picks how. The lead may judge "GFM less the task-list check" worth its own decision once Records
   reads with it.
 - No pattern doc: Records is the first caller.

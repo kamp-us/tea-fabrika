@@ -1,6 +1,6 @@
 # Every container in the tree is a room, and an entry is a name, a kind and an id
 
-kalfa (0162; this line said fabOS) shows everything in a project on one tree of paths (0122). We decided that every container on that tree is a room,
+kalfa (3688; this line said fabOS) shows everything in a project on one tree of paths (3577). We decided that every container on that tree is a room,
 the system's own included (`/bin`, `/proc` and `/users/ada` are rooms), and that a room's entry is a name, a kind and
 the id of the thing it points at, and nothing else. Everything else lives with the thing. We chose this because it is
 how Unix does it (a name and an inode number), how Erlang does it (a registered name points at a process id) and how
@@ -29,7 +29,7 @@ Seven top rooms sit under the root:
   container, and there is one.
 - `/work`, then a name each project could set, as the place for the rooms people make: dropped for `/public`.
 - A program as a file with a mark, as Unix has its execute bit: not taken, so that nobody can make a file runnable by
-  hand. That keeps 0114 true by shape: a pack nobody lists does not load.
+  hand. That keeps 3430 true by shape: a pack nobody lists does not load.
 - `/proc` listed by name, and then by the id of one life: dropped. It is listed by the process's id, which a restart
   keeps.
 

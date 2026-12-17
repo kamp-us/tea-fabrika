@@ -5,8 +5,8 @@ _Words since 2026-12-05: tell and ask are Program's send and call, and Agents' d
 The Agent Client Protocol has nothing for one agent reaching another, so that part is ours. An agent acts only through
 tools, and every agent already takes prompts as messages to its process, so two agents talk through two lent tools:
 `tell` sends a prompt and returns, and `ask` sends one and waits for the other agent's answer. A subagent is a summon
-made by an agent: a child process (0065) linked to its parent, named under it (`<human>/<agent>/<subagent>`) and
-acting for the same human. Whether an agent may summon is a permission in the app's model (0056), closed until the app
+made by an agent: a child process (1811) linked to its parent, named under it (`<human>/<agent>/<subagent>`) and
+acting for the same human. Whether an agent may summon is a permission in the app's model (1793), closed until the app
 opens it, so today only a human summons and opening it later changes no protocol.
 
 ## Considered Options

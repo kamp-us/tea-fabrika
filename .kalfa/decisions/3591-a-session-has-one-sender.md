@@ -10,7 +10,7 @@ through an agent's memory must not be possible.
 
 - Agreed in direction: an input from anyone else never enters a session. A mention from another person goes to that
   person's own session with the agent. An agent step inside a flow is one process with one memory, so an input from
-  someone else waits there as a question until the session's sender answers it (0139).
+  someone else waits there as a question until the session's sender answers it (3606).
 - The agent's person pays for every session on it, since they let the other person in.
 - The room is the shared memory. An agent learns what others wrote by reading the room, as its sender.
 - The cost: more sessions, each starting cold, and an agent does not carry what it learned across people or rooms. What

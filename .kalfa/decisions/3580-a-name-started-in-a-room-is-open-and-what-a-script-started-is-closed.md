@@ -4,7 +4,7 @@ A room and a script both start processes and give them names. The first rule was
 said of every flow. Said that widely, it would also have closed a name a person started at a room's prompt, which a line
 that starts with `@name` sends a typed input to. We decided: you send to a name in the place where it was given, never
 through a name to what it started. A name started at a room's prompt is reached by whoever holds `use` on that room
-(0124). A script's steps take inputs only from that script, and people use the script's `inputs` line. The check sits at
+(3579). A script's steps take inputs only from that script, and people use the script's `inputs` line. The check sits at
 the receiving process and goes by id, so `@`, `/proc` and the `kalfa` command give the same answer. We chose this
 because a flow is a program and takes its own inputs: a script says which inputs it takes and where each one goes
 inside.

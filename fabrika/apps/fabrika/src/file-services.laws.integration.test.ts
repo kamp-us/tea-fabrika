@@ -745,7 +745,7 @@ it("L11: no failed settings load reaches the instance write, the build or the in
       Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
-            // The temp folder and the process state this law changes are given back by its scope (0061).
+            // The temp folder and the process state this law changes are given back by its scope (1802).
             const folder = yield* disk.makeTempDirectoryScoped({ prefix: "t664-dev-load-" });
 
             const argv = process.argv;

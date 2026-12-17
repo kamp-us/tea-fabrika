@@ -33,7 +33,7 @@ after    forceKillAfter: Settings.killWait(...)  [limits] kill = "5 seconds"   (
   the stand-in spawner's test support, `src/ProcessRepository.test.ts` (the two P3 laws), `src/Values.test.ts` (G5),
   `src/Values.types.test.ts`, `src/Package.test.ts` (K1 to K4), `src/History.test-support.ts` (`limitsArb`),
   `src/RepositoryTest.ts` (`settings`).
-- Decisions: 0047 (each kalfa package usable alone, so `@kalfa/git` keeps no dependency, which K1 checks) and 0089 (a
+- Decisions: 1712 (each kalfa package usable alone, so `@kalfa/git` keeps no dependency, which K1 checks) and 1981 (a
   setting's value is plain data: a duration is text, checked with `Schema.DurationFromString` and decoded where it is
   read).
 - `@kalfa/config`: `kalfa/config/README.md` ("A setting's value is plain data") and how `@kalfa/github` declares its

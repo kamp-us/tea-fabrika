@@ -1,6 +1,6 @@
 # Access is read, write and use on a room, checked by the room's id, as Discord does it
 
-Every container in kalfa's tree (0162; this line said fabOS's) is a room (0123), and people, agents and programs meet in rooms. We decided that
+Every container in kalfa's tree (3688; this line said fabOS's) is a room (3578), and people, agents and programs meet in rooms. We decided that
 permissions follow Discord: a room's permission lives with the room, a room can be limited where it sits, and a move
 keeps the room's own permission. Access is three words on a room: `read` (see the room, read its talk and its files),
 `write` (post, save files, change its settings) and `use` (send an input to a process that carries this room, or to the
@@ -27,7 +27,7 @@ and Discord's channels already answer who reads, who posts and who may use a com
 - A child room follows its parent's access until someone gives it its own, as a Discord channel stays synced with its
   category. A room named `public` inside a private room is as limited as its parent.
 - A process is used by whoever holds `use` on its room.
-- Only a room's owner changes its access, and no agent does at the start. 0149 replaced the line that an agent never
+- Only a room's owner changes its access, and no agent does at the start. 3630 replaced the line that an agent never
   does: it is a permission an owner can turn on for an agent in that room. By default only an agent's person may use
   it, and someone let in to use an agent can use it, not change it.
 - For agents, programs and bots, things work by id. Names are mostly for people, and the names typed after `@` are the

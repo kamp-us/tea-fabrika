@@ -4,7 +4,7 @@
 session of prompts, turns and updates, in that protocol's own words. No package owns "the agent". A summoned agent is
 three settled pieces joined in the entry point `@kalfa/agents/program`: Identity's join, a process Program starts
 under the name `<human>/<agent>`, and a session that process opens. We chose this because a harness session is useful
-to any repo as it is, while a summoned agent needs Program and Identity, which a core may not import (0048), and
+to any repo as it is, while a summoned agent needs Program and Identity, which a core may not import (1715), and
 because a second list of agents beside Program's registry would drift from it.
 
 ## Considered Options

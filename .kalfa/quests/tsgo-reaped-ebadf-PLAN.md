@@ -100,7 +100,7 @@ Installed (`pnpm-lock.yaml`): `@demlik/code-graph@0.15.0` (patch hash `4daf7f29.
 
 Settled notes searched (`rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`) for
 "tsgo|EBADF|code-graph" and "file descriptor|child process|reap". Hits: `.kalfa/patterns/effect-reach-for-what-ships.md`
-(Effect's `ChildProcess`, not this) and decision 0067 (agents as child processes, not this). Nothing settled on fd reuse.
+(Effect's `ChildProcess`, not this) and decision 1816 (agents as child processes, not this). Nothing settled on fd reuse.
 The patch rules are [0046](../decisions/0046-we-build-on-kampus-libraries.md), as in the 2758 plan.
 
 ## The shape

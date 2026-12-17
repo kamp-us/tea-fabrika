@@ -1,4 +1,4 @@
-// P34c slice 1, L1, L2, L3, L6 and L7 on a real store (0062): the laws, and no driver. A runner in
+// P34c slice 1, L1, L2, L3, L6 and L7 on a real store (1805): the laws, and no driver. A runner in
 // the module that owns a driver calls `ExitReasonTest.suite(open)`; `open` acquires one store in a
 // scope and gives it back when that scope closes.
 import { describe, expect, it } from "@effect/vitest";

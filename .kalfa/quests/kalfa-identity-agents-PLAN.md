@@ -33,8 +33,8 @@ project.agentsFor(h1)       // [ ...h1's keyed agents whose key is in, { _tag: "
 - The plans of 2110 to 2115 in `.kalfa/quests/kalfa-identity-{keys,membership,sign-in,invite,recovery,rotate}-PLAN.md`,
   mainly sign-in's agent grant (`AgentKnown`, `NameTaken`, `Agent.key` an `Option` "so 2116 adds agents with none"),
   invite's "How 2116 slots in" and its Finding 4, and rotate's "Which kinds may rotate".
-- Decisions 0053 (humans and agents join the same way), 0054 (a summoned agent holds no key), 0069 (a subagent's join
-  and leave carry the brain's stamp: 2132, not here), 0070 (a revoke takes out the agents its key summoned), 0091 (the
+- Decisions 1786 (humans and agents join the same way), 1787 (a summoned agent holds no key), 1827 (a subagent's join
+  and leave carry the brain's stamp: 2132, not here), 1830 (a revoke takes out the agents its key summoned), 0091 (the
   core imports from the Ledger only its three failures). `rg -il "summon"`, `"joined|leave|left"` and
   `"agent.*leave"` over decisions, glossary, patterns and runbooks; every hit read. Identity's `GLOSSARY.md` whole.
 - The code on main at 2f01934: all of `kalfa/identity/src`, mainly `Project.ts`, `Change.ts`, `Key.ts`, `Ids.ts`,
@@ -184,7 +184,7 @@ every agent and call `#present`, so a grant meets a summoned agent's id and name
 
 1. An agent with this id, else `UnknownAgent`.
 2. It is summoned, else `NotSummoned`. A keyed agent goes out when its key is revoked; a `left` never touches a key.
-3. Its human is the signer's, else `OtherHuman` (the reason 2113 made for another human's own key; 0070: an owner or
+3. Its human is the signer's, else `OtherHuman` (the reason 2113 made for another human's own key; 1830: an owner or
    admin never dismisses my agent).
 4. It is here, else `AgentLeft`: it left already, or the key that summoned it is out.
 5. `leftBy` becomes `some(signer.id)`. Any in key of kind `human` of the agent's own human may sign it, not only the
@@ -374,7 +374,7 @@ The Leave entry already names every way out; it gains nothing. The Change entry'
 
 ## Open questions
 
-None for the owner: each call picks how the code does what 1818's ruling and 0053, 0054 and 0070 already say.
+None for the owner: each call picks how the code does what 1818's ruling and 1786, 1787 and 1830 already say.
 
 Unresolved, short:
 

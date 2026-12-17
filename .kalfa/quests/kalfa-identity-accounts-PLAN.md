@@ -15,10 +15,10 @@ nor today's app). Branch `fabrikalfa/kalfa-identity-accounts`, off main at a27f2
   key's own `accepted`. Links kept before that rule would not say they were checked. The owner can say no without
   going against any decision, so this is the owner's call. My lean is this design.
 - **A link goes out with the key that made it (85%).** A link is here while the key that signed its `linked` is in.
-  This is decision 0070's rule ("a stolen device's agents go with the device") applied to links. Without it, a thief
+  This is decision 1830's rule ("a stolen device's agents go with the device") applied to links. Without it, a thief
   with a stolen device links the thief's own chat account to the victim, keeps speaking as the victim after the revoke,
   and nothing can unlink it, since this ticket has no unlink. With it, a revoke, a start-over and a recovery all drop
-  that key's links with no code of their own. That gives 2296's "a link removed" and 0080's "a human whose link is
+  that key's links with no code of their own. That gives 2296's "a link removed" and 1883's "a human whose link is
   gone" a real meaning. The cost: an old device's good links go with it, and the human links again from another
   device.
 
@@ -40,11 +40,11 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
 
 - `AGENTS.md`, the design reference, the ticket and its one lane comment, Effect's own `AGENTS.md` (4.1.3 in
   `pnpm-lock.yaml`).
-- 1766 and every comment, mainly the first ruling (ADR 0055's line, the entry point table: `/github` gives `Accounts`;
+- 1766 and every comment, mainly the first ruling (ADR 1788's line, the entry point table: `/github` gives `Accounts`;
   `/memory`, `/test` give `MembershipLog` and `Accounts` in memory and the laws) and answer 8 (`project.accounts`).
 - 1894's answer (a speaker is a human; an agent gets no link), 1896's answer (Delivery's author comes from the host
-  account linked to the human; none is refused), decision 0055, decision 0080 (a step holds a human; the lookup that
-  Identity's links fill; "a human whose link is gone"), decision 0070.
+  account linked to the human; none is refused), decision 1788, decision 1883 (a step holds a human; the lookup that
+  Identity's links fill; "a human whose link is gone"), decision 1830.
 - The tickets that use this one: 2121 (`/github` over `Login.deviceFlow`; GitHub's errors become Identity's own; no
   token or device code in a span), 2185 (Chat's `Speakers`, by provider and numeric id), 2296 (Incidents' lookup from
   `project.accounts`, "a link removed after the rule was set gives none"), 1958 (`Login.deviceFlow` is a `Stream` of
@@ -62,8 +62,8 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
   `kalfa/git`'s `./test/History` second test entry.
 - `kalfa/ledger/src/EntryId.ts` (`child(name, parent)`), read for 2118's id source only.
 - `rg -il "outside account|linked account|device flow|\blinked\b"` and `"OutsideAccount"` over decisions, glossary,
-  patterns, runbooks and `kalfa/`: the hits are 0055, 0058, 0063, 0067, the glossary map and Identity's glossary. Only
-  0055 and the glossary speak to this; 0063 is the span rule.
+  patterns, runbooks and `kalfa/`: the hits are 1788, 1797, 1807, 1816, the glossary map and Identity's glossary. Only
+  1788 and the glossary speak to this; 1807 is the span rule.
 
 ## How others do it
 
@@ -74,10 +74,10 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
 - **OpenID Connect Core, section 5.7** (from memory): only `sub` (with the issuer) is a stable id for a user; an
   email or a username can change and be reused. GitHub's docs say the same of `login` against `id`. So a link holds
   `{ site, id }` and never a login name, as the glossary already says.
-- **GitHub's Slack app and ADR 0055:** the person authorizes the app, the app keeps the account id beside its own user
+- **GitHub's Slack app and ADR 1788:** the person authorizes the app, the app keeps the account id beside its own user
   and keeps no more than it needs. Here Identity keeps no token at all: the adapter drops it before the port answers.
 - **Erlang/OTP links** (from memory; erlang.org not read in this session): what a process made goes when it goes. Here,
-  as with summoned agents (0070), a link is here while the key that made it is in.
+  as with summoned agents (1830), a link is here while the key that made it is in.
 - **Elm, derive, don't store:** whether a link is here is worked out from its key's state, never stored, as
   `#present` does for agents.
 - **Ports and adapters in this repo:** `Context.Service` for the port, an adapter layer per site, the core's `make`
@@ -430,7 +430,7 @@ About 345 product lines and 9 new test files; about 4 to 6 agent hours. Each sli
 ## Calls, each with how sure I am
 
 - The device signs `linked` with its key of kind `human`; Identity cannot check the site (70%, the first doubt).
-- A link goes with its key, by 0070's rule (85%).
+- A link goes with its key, by 1830's rule (85%).
 - A second `linked` for an account that is here is `AccountKnown`, never a replace (85%).
 - One account per site per human; a second is `SiteLinked` (75%).
 - The token is dropped inside the adapter; no port type has one; `make` rebuilds the account (90%).
@@ -464,11 +464,11 @@ Unresolved, short:
 
 ## Findings
 
-1. **2296 and decision 0080 expect links to go, and no ticket says how.** 2296's criterion "A link removed after the
-   rule was set gives none at the next lookup" and 0080's step 4 "A human whose link is gone" need a way out. 2117 has
+1. **2296 and decision 1883 expect links to go, and no ticket says how.** 2296's criterion "A link removed after the
+   rule was set gives none at the next lookup" and 1883's step 4 "A human whose link is gone" need a way out. 2117 has
    no unlink, and no open Identity ticket adds one (the Identity issue list on 2026-11-30). This plan gives one way, a
    link going with its key; a plain unlink is still unticketed. Proof:
-   https://github.com/kamp-us/tea-fabrika/issues/2296, `.kalfa/decisions/0080-a-paging-rule-is-a-ledger-fact-set-from-the-app.md`.
+   https://github.com/kamp-us/tea-fabrika/issues/2296, `.kalfa/decisions/1883-a-paging-rule-is-a-ledger-fact-set-from-the-app.md`.
 2. **No ticket builds the command that links.** 2121 builds `/github` only; 2124 is `accept`, 2125 is `rotate`. Someone
    must run `authorize`, show the code, and sign `linked` with the device's key of kind `human`. Proof: the open
    Identity tickets, https://github.com/kamp-us/tea-fabrika/issues/2121.

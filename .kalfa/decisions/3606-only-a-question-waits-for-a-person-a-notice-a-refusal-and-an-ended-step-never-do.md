@@ -1,7 +1,7 @@
 # Only a question waits for a person: a notice, a refusal and an ended step never do
 
 The flow answers called four different things a hole, and the room printed all four the same way, with `-> ?`. Under
-the take that an agent's input is refused while one is open (0133), a ticket that finished with no line for `done`
+the take that an agent's input is refused while one is open (3590), a ticket that finished with no line for `done`
 would have locked every agent out of its room. We decided that the word hole is retired and that each of the four has
 its own word, under one rule: only a question waits for a person. A question is what a flow puts to a person who can
 answer it, and a script writes it `-> ?`. A notice is an event that no edge took: a plain line in the room. A refusal is
@@ -24,7 +24,7 @@ Four lines the prototype printed. Only the first needs a person, and after this 
   step all looked like a question, and none of the three had an answer.
 - The word hole kept for the question alone: not taken. It has meant four things, and Tracker's glossary already has
   Question for the same idea on a ticket.
-- A flow that emits `refused` for the room to print, as the prototype did: dropped. 0138 already showed a clash only to
+- A flow that emits `refused` for the room to print, as the prototype did: dropped. 3595 already showed a clash only to
   the one who lost it, and every refusal now goes that way.
 - A gone step with no line for it waits for a person, as the prototype answer had it: replaced. No input reaches a gone
   step, so the only answer was `stop`, and a question with one answer is not a question. An OTP supervisor whose
@@ -34,10 +34,10 @@ Four lines the prototype printed. Only the first needs a person, and after this 
 ## Consequences
 
 - A question: the answer is an input to the flow, the flow shows who answered, and answering starts closed to agents
-  (0133; 0149 replaced the line that it is closed for good). None of that changes. Two waits decided earlier are
-  questions in these words: what an agent wires in ask mode waits for its person's yes (0133), and an input from
-  someone else waits for the session's sender (0134, which called it a hole).
-- A notice gets no `?` and blocks no one. 0136 already prints an event of a room's step that no edge takes. bash waits
+  (3590; 3630 replaced the line that it is closed for good). None of that changes. Two waits decided earlier are
+  questions in these words: what an agent wires in ask mode waits for its person's yes (3590), and an input from
+  someone else waits for the session's sender (3591, which called it a hole).
+- A notice gets no `?` and blocks no one. 3593 already prints an event of a room's step that no edge takes. bash waits
   until its next prompt to tell a person that a job changed state, and Discord's docs speak of guild notices, such as
   welcome messages. The cost: in a room built one line at a time, an event that matters, such as `stuck`, passes as
   plain news unless someone types `@builder: stuck -> ?`, and a chatty program fills the room.
@@ -51,10 +51,10 @@ Four lines the prototype printed. Only the first needs a person, and after this 
   writes `@builder: ended -> ?`. In a room's flow, which no script wrote, it is a notice, and a room never stops. The
   cost: the flow loses its place and its used caps, and there is still no way to bring a dead step back inside a running
   script.
-- The lines on this in 0131, 0132, 0133, 0134 and 0135 now use these words and point here. The three posted answers
+- The lines on this in 3588, 3589, 3590, 3591 and 3592 now use these words and point here. The three posted answers
   keep the word hole as written.
 - Still a proposal: an edge that sends to a gone step shows a notice, and the event is kept.
-- [0164](0164-a-script-must-leave-a-way-to-answer-each-question.md) settles when the checker refuses a script
+- [3684](3684-a-script-must-leave-a-way-to-answer-each-question.md) settles when the checker refuses a script
   over a missing answer to `-> ?`.
 - Not decided here: how each of the four looks on the screen. That is [How is fabsh drawn on the
   screen?](https://github.com/kamp-us/tea-fabrika/issues/3570).

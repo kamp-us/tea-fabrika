@@ -6,8 +6,8 @@ https://github.com/kamp-us/tea-fabrika/pull/2721 (plan `.kalfa/quests/kalfa-iden
 https://github.com/kamp-us/tea-fabrika/pull/2745 (plan `.kalfa/quests/kalfa-identity-membership-PLAN.md`) and 2112 in
 https://github.com/kamp-us/tea-fabrika/pull/2794 (plan `.kalfa/quests/kalfa-identity-sign-in-PLAN.md`). The parent is
 https://github.com/kamp-us/tea-fabrika/issues/1766 with the owner's answers
-(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 0053, 0054, 0070, 0085,
-0086, 0090 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2113`. It touches only
+(https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950). Decisions 0022, 1786, 1787, 1830, 1911,
+1912, 0090 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2113`. It touches only
 `kalfa/identity`. It imports nothing new: the Ledger only through the three error classes `Errors.ts` already takes,
 and nothing from `@kalfa/secrets`.
 
@@ -53,7 +53,7 @@ Each is a call under 80% that this plan builds on. None blocks the build. Each i
   door and trust every kept change on replay (loses when an accept happened, and puts the rule in two places), or let
   the signer write its own time (an untrusted clock, and a skew number with no source). Cost: every `apply` call in
   the tests changes, which meets the lane on https://github.com/kamp-us/tea-fabrika/issues/2812 in `Project.test.ts`.
-- **The day bounds the accept, not the grant (70%).** Decision 0053 says the link is good for one day, and a link is
+- **The day bounds the accept, not the grant (70%).** Decision 1786 says the link is good for one day, and a link is
   used to accept. An `accepted` kept more than one day after its `invited` is `InviteExpired`. A grant of a key that
   accepted in time lands whenever a human gets to it. The other way refuses a late grant, so a granter away for a day
   makes the invitee start again.
@@ -66,7 +66,7 @@ Each is a call under 80% that this plan builds on. None blocks the build. Each i
   app's and 2124's.
 - **A key of kind `human` may revoke another human's key, as on main (70%).** 2110's plan, Finding 2, asked this ticket
   to add "a key of kind `human` revokes only its own human's keys". That was a plan's suggestion, not a decision.
-  Decision 0070 reasons about "a human whose every key was revoked", which only another human can do, since no key
+  Decision 1830 reasons about "a human whose every key was revoked", which only another human can do, since no key
   revokes itself. And the ticket puts who may act on whom in the app's Permissions rule. So Identity adds no
   same-human check on a revoke, and law R3 pins that. If the lead wants the check, it is one `if` and one reason.
 - **An own invite brings a key of kind `human`, `window`, `hands` or `command`, never `agent` (70%).** The ticket names a
@@ -106,7 +106,7 @@ Each is a call under 80% that this plan builds on. None blocks the build. Each i
 
 - Ticket 2113 and its comment, 1766 and all its comments, and the sibling tickets 2114, 2115, 2116, 2118, 2123, 2124,
   Transport's 2070 and the test-speed ticket 2812.
-- Decisions 0022, 0023, 0053, 0054, 0070, 0075, 0085, 0086, 0090 and 0091, read whole. `rg -il` over
+- Decisions 0022, 0023, 1786, 1787, 1830, 1874, 1911, 1912, 0090 and 0091, read whole. `rg -il` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`, `.kalfa/research` and every
   `kalfa/*/GLOSSARY.md` for "invite|invitation", "same human|start.* over|full reset", "one day|expir|ttl" and
   "clock|arrivedAt|now()". Every hit in a decision, glossary or pattern was read. None fixes what a link holds, where
@@ -328,7 +328,7 @@ exists, is taken or is out of time, as 2112 checks a sign-in's signature before 
    `UnknownHuman`. Its own key: the human is the signer's human, else `OtherHuman`.
 
 Then the invite is open, with `invitedBy` the signer and `invitedAt` the `keptAt`. Who may invite, and who may invite
-whom as the same human (the owner included), is the app's Permissions rule (the ticket; decision 0086, point 6).
+whom as the same human (the owner included), is the app's Permissions rule (the ticket; decision 1912, point 6).
 
 **`granted` with an `invite`**, signed by a key of kind `human` that is in:
 
@@ -520,16 +520,16 @@ The invite walker must draw accepts that fail both `NoSheet` and `KeyKnown`, or 
 
 ## Is this a setting?
 
-- One day: no. Decision 0053 fixes it, and a setting would let one app keep an invite open longer than it says.
+- One day: no. Decision 1786 fixes it, and a setting would let one app keep an invite open longer than it says.
 - The accept text, the order of the checks, the kinds an own invite may bring: no. They are the contract between
   every client and every app.
-- The span names: no (decision 0063).
+- The span names: no (decision 1807).
 
 ## What fact is lost if it is not recorded now
 
 - **When each change was kept.** Without `keptAt`, nobody can tell later when an invite was made or accepted, and the
   day cannot be checked again on a replay. This is the one fact this plan adds to every change.
-- **Who invited and who granted each human, for every join.** 0053 and the ticket: it cannot be rebuilt.
+- **Who invited and who granted each human, for every join.** 1786 and the ticket: it cannot be rebuilt.
 - **Why a key went out.** `startedOver` with the grant's signer and the invite, beside a revoke's `out`.
 - **The kind a key came in as, from an own invite,** on the accept and the grant both, so a reader sees what was asked
   and what was let in.
@@ -625,7 +625,7 @@ this lane's `apply` edits a mechanical rebase.
   signed by the new key, carrying the invite key's signature, the kind, and for a human the new sheet. Grant: a grant
   may name an invite. Change: lists `invited` and `accepted`. Revoke: unchanged.
 - `kalfa/identity/README.md`: as in `## Files`.
-- No decision record. Each call picks how the code does what 0053, 0086 and the ticket say. If the owner overturns the
+- No decision record. Each call picks how the code does what 1786, 1912 and the ticket say. If the owner overturns the
   cross-human revoke or the grant's day, that is a rule flipped, still no decision, unless the owner wants it recorded.
 
 ## New names
@@ -659,7 +659,7 @@ this lane's `apply` edits a mechanical rebase.
 
 ## Open questions
 
-For the owner: none. Each doubt picks how the code does what 0053, 0086 or the ticket says, and each flips with one
+For the owner: none. Each doubt picks how the code does what 1786, 1912 or the ticket says, and each flips with one
 rule and a few laws. If the lead wants one asked anyway, the cross-human revoke is the one: it is the only call that
 leaves a power open rather than closed.
 

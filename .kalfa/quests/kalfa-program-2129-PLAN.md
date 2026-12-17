@@ -85,7 +85,7 @@ defect there and not at start. A new entry point, `@kalfa/program/test`, holds t
 
 - **Erlang/OTP.** A `gen_server` keeps its state in memory; a crash restarts it from `init`, and the message that
   crashed it is gone. Durable state is the author's job (`dets`, Mnesia). Program goes further than OTP here, as decision
-  0068 already says: a step cut off runs again from the saved values. It follows OTP in what "again" means: a supervisor
+  1825 already says: a step cut off runs again from the saved values. It follows OTP in what "again" means: a supervisor
   restart reruns the unfinished step, and a deterministic defect then stops it again, until the restart policy runs out
   and a person looks.
 - **Elm.** No persistence in the language. The Elm debugger exports and imports the message history and folds it again.
@@ -111,9 +111,9 @@ defect there and not at start. A new entry point, `@kalfa/program/test`, holds t
 
 - `rg -il "recover|journal|conformance|laws every|/test"` over `.kalfa/decisions`, `.kalfa/glossary`,
   `.kalfa/patterns`, `.kalfa/runbooks`. Read: 0052 (a defect leaves the step unconfirmed; tea's `owed()` and
-  `answerTo` underneath), 0065 (OTP's model and words), 0068 (a step cut by a crash runs again from saved values; a
+  `answerTo` underneath), 1811 (OTP's model and words), 1825 (a step cut by a crash runs again from saved values; a
   saved value that no longer fits is a defect at its first read; a test runs one step from states it names), 0090 (the
-  ledger journal's read, decide, append). 0009 and 0048 name the entry points. No note settles how the laws are
+  ledger journal's read, decide, append). 0009 and 1715 name the entry points. No note settles how the laws are
   shaped; the Ledger's `/test` is the nearest pattern.
 - Helpers: Effect's own `Arbitrary.checkEffect` and `it.effect.prop` (installed `@effect/vitest`), tea's
   `eventSourcedStore` and `memoryJournal`. Nothing new from npm.
@@ -229,7 +229,7 @@ export const runLife = (parts, options, opened, input): Stream.Stream<unknown, u
 ### The step (`kalfa/program/src/internal/step.ts`) and the parts (`kalfa/program/src/Program.ts`)
 
 - `StepBuffer.encoded` writes `Schema.toCodecJson(state.schema)`'s encoded form, and `current` decodes with the same
-  codec. Decoding stays at the first read (decision 0068), with `Effect.orDie`, as today.
+  codec. Decoding stays at the first read (decision 1825), with `Effect.orDie`, as today.
 - `runStep` takes a `recovered` flag for its span, and the message's JSON form, which it decodes inside the step.
 - `Parts` gains `input: Schema.Top | undefined`: `Program.inputs` keeps the schema it is handed (today `_schema`).
 - The `parts` WeakMap moves from `Program.ts` to a new `internal/parts.ts`, with `register` and `partsOf`, so

@@ -57,8 +57,8 @@ that refuses work.
 - **Erlang/OTP.** The programming rules say "Do not program defensively": code trusts its inputs and lets a real
   break crash (https://www.erlang.se/doc/programming_rules.shtml, section 5.4). A `gen_statem` caller never re-reads
   the state to check the transition it just asked for.
-- **This repo.** The 2899 review left begin's dead `idle` clause with a note rather than a law, and 0065 says the
-  supervisor decides and the runner reports (`.kalfa/decisions/0065-program-processes-follow-otp.md`). A check in the
+- **This repo.** The 2899 review left begin's dead `idle` clause with a note rather than a law, and 1811 says the
+  supervisor decides and the runner reports (`.kalfa/decisions/1811-program-processes-follow-otp.md`). A check in the
   runner that the supervisor did its job is the runner deciding twice.
 
 ## The shape

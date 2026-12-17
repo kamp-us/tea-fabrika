@@ -54,7 +54,7 @@ type Row = SpanRow;
 
 /** A folder of its own, and every part file opened in it. `RecordManager.sql` asks for a part's
  *  file with a plain call, so each file is opened into the scope that asked for the folder: that
- *  scope closes each one, last opened first, then removes the folder (0061). */
+ *  scope closes each one, last opened first, then removes the folder (1802). */
 const folder = Effect.gen(function* () {
   const scope = yield* Effect.scope;
 

@@ -9,9 +9,9 @@ one assignee without having to know which kinds of work can run together.
 - For example, two flows try to reserve landing ticket 7 in the same project. One gets the reservation. The other
   stops before spending anything and can identify the first flow where permissions allow.
   Translating ticket 7 can start independently.
-- A reservation belongs to the [flow's id](0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md).
+- A reservation belongs to the [flow's id](3609-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md).
   A restart, a budget wait or a question keeps it. It ends when the
-  [flow ends for good](0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md).
+  [flow ends for good](3610-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md).
   Even a killed flow that sends no last message must leave the work available again.
 - Starting a step and starting its work are separate. The builder waits for the reservation. Accept a paid turn only
   while the flow holds that reservation. This includes fixes and turns held for a budget answer.

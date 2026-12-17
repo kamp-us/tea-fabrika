@@ -8,7 +8,7 @@ or the root. We chose a plain program because an OTP supervisor is the same: it 
 
 ## Considered Options
 
-- A flow at the top: not taken. A flow hears its steps, so a top flow would collect a notice (0139) for every event of
+- A flow at the top: not taken. A flow hears its steps, so a top flow would collect a notice (3606) for every event of
   every long-lived process, with no room to print them.
 
 ## Consequences
@@ -18,7 +18,7 @@ or the root. We chose a plain program because an OTP supervisor is the same: it 
 - `summon` is quiet when the same program already holds the name, like `mkdir -p`, so a profile read at every login does
   not fail on day two. A different program under that name is refused.
 - `summon` has no undo of its own. `stop` or `kill` ends a summoned process for good, and only a crash is restarted
-  (0141).
+  (3610).
 - Not verified: that the runner can record the root as a parent. Today a process the app started has no parent on record
   (`kalfa/program/src/internal/registry.ts`).
 - Supervision on the Cloudflare runner is missing: `kalfa/program/src/cloudflare/RunnerObject.ts` refuses a supervised

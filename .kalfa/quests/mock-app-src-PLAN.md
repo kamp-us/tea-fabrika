@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0042, 0054, 0524, 0538, 0555, 0579, 0589, 0594; body 086af7416e9d
+Approved by the lead agent, builds 0042, 1787, 0524, 0538, 0555, 0579, 0589, 0594; body 086af7416e9d
 Plancheck-Version: 3
 
 # Plan: the mock sweep in `next/apps/fabrika/src`, in next/: 5 `vi.fn`, 14 `toHaveBeenCalled*` and 23 `vi.spyOn` go, in five slices on the sweep's one pull request

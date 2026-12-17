@@ -8,7 +8,7 @@ whether to admit a fresh send. That gives a retry the first receipt even after t
 The retry must carry the same sender, send id, target's exact id and message. Reusing the send id with a different
 message cannot claim the first receipt. The receipt says only that the inbox kept the message. Returning it adds no
 message. Fresh sends go through admission and permission checks. As in
-[0140](0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md), a typed name is looked
+[3609](3609-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md), a typed name is looked
 up once. A send with no earlier acceptance is refused if that target is gone, even if another process now has its name.
 
 Ada types `@t7 fix`. The old process's inbox keeps it, but the reply is lost. The old process ends and Noor starts a
@@ -24,7 +24,7 @@ type and JSON body [before checking fresh admission](../../kalfa/ledger/src/inte
 [keeps the first metadata](../../kalfa/ledger/src/laws/stamps.test-support.ts#L551) even if the retry brings different
 metadata.
 
-[Decision 0130](0130-the-kernel-saves-a-steps-states-events-and-sends-together.md) calls for the kernel to save
+[Decision 3585](3585-the-kernel-saves-a-steps-states-events-and-sends-together.md) calls for the kernel to save
 pending sends with a step's state and events so it can try them again.
 [`Process.send`](../../kalfa/program/src/Process.ts#L156) returns void on success today. The receipt describes what
 that success means.

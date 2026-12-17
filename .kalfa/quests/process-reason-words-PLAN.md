@@ -33,7 +33,7 @@ const NewDown = DownRecord.mapFields((fields) => ({ ...fields, reason: CrashPhas
   for a fresh decision describes what the supervisor can choose. No second state machine or custom decoder.
 - [Erlang/OTP supervisor principles](https://www.erlang.org/doc/system/sup_princ.html#restart-strategy) distinguish
   normal from abnormal exits and bound restart intensity. Follow the exit and the supervisor's decision, as in
-  [0065](../decisions/0065-program-processes-follow-otp.md); do not borrow OTP's atoms as new words here.
+  [1811](../decisions/1811-program-processes-follow-otp.md); do not borrow OTP's atoms as new words here.
 - tea's [installed migration guide](../../node_modules/@demlik/tea/docs/how-to/migrate-a-saved-state.md) keeps old
   saves loadable when a model changes. We do not change the saved shape, so no version bump or `schemaMigrate`.
   Its slot for pending work stays the one the runner already resumes. [0009](../decisions/0009-ledger-is-the-storage.md)

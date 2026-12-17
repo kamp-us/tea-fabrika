@@ -1,6 +1,6 @@
 // P39 slice 3 (ticket 1040), fabrika/: the hands laws on node:sqlite at `:memory:`, on the merge line
 // (0536). This module owns the driver, so it opens each database in a scope and the scope closes it
-// (0061). A reopen here keeps the same in-memory database and builds the whole host again over it, as
+// (1802). A reopen here keeps the same in-memory database and builds the whole host again over it, as
 // a restarted brain would: the durable half of a reopen is the file twin's,
 // `RunnerHands.integration.test.ts`, on the schedule.
 import { DatabaseSync } from "node:sqlite";

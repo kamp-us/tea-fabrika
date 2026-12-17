@@ -3,7 +3,7 @@
 // input and receipt are name+letter lookups.
 // No test implements recovery or supplies a fake store. SQL corruption is planted after save.
 // Ticket 921 slice 1: the store fails with its own `RecoveryStoreError`, whose tagged reason keeps
-// the fault from below (0043 rule 12, 0055, 0119). This file names no ledger file.
+// the fault from below (0043 rule 12, 1788, 3519). This file names no ledger file.
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import type * as Context from "effect/Context";

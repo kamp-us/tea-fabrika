@@ -5,7 +5,7 @@ today's app, plus record files under `.kalfa/`. Branch `fabrikalfa/records-list-
 `2aa0a7962` (https://github.com/kamp-us/tea-fabrika/pull/3473 merged). Installed: effect 4.2.0 (what
 `kalfa/records` resolves), vitest and fast-check from the catalog. Parent: https://github.com/kamp-us/tea-fabrika/issues/1761
 (closed), with the owner's answers in
-https://github.com/kamp-us/tea-fabrika/issues/1761#issuecomment-7084069179 and decision 0087.
+https://github.com/kamp-us/tea-fabrika/issues/1761#issuecomment-7084069179 and decision 1914.
 
 **Blocker first (sure).** This ticket is blocked by https://github.com/kamp-us/tea-fabrika/issues/2268, still open.
 2268 builds the `Records` service (`kinds`, `list`), the `[records]` setting group and the summary rule; none of that
@@ -49,10 +49,10 @@ $ echo $?
 | 7   | Listing on stdout through `Console`, diagnostics on stderr, `--format json` changes only diagnostics | `kalfa` prints diagnostics on stderr (`kalfa/cli/src/internal/print.ts`). No `--format` flag on main                                                                                          | Listing through `Console` (L1, L2, L12). The `--format json` half no longer fits here: CLI's       |
 | 8   | `kalfa.cli` field back, pointing at `./cli`, which exports `subcommand`                              | **Met** by https://github.com/kamp-us/tea-fabrika/pull/3406 (`kalfa/records/package.json`)                                                                                                    | Nothing                                                                                            |
 | 9   | Pass the `records` setting group to `Subcommand.make`                                                | **No longer fits**: `Subcommand.make` takes only `layer` and `diagnostics` (`kalfa/cli/src/Subcommand.ts`); the `settings` option is https://github.com/kamp-us/tea-fabrika/issues/2081, open | Exports the group from 2268's module so 2081 can pass it; passes nothing now                       |
-| 10  | Both verbs only read, stay local, no `--direct` (0072, 0081)                                         | n/a                                                                                                                                                                                           | L9                                                                                                 |
+| 10  | Both verbs only read, stay local, no `--direct` (1853, 1885)                                         | n/a                                                                                                                                                                                           | L9                                                                                                 |
 | 11  | Tests use `TestDiagnostics.layer` over Records' test Layer                                           | Today's tests use `TestDiagnostics`; Records' test Layer comes from 2268                                                                                                                      | Uses both                                                                                          |
 | 12  | `pnpm lint`'s two old parts run as before                                                            | **Met**: `lint:records` and `lint:runbooks` run `kalfa records check` and `kalfa records check runbook`                                                                                       | Keeps it (L10)                                                                                     |
-| 13  | Spans `records.kinds`, `records.list`; to the app's span log; no Telemetry (0063, 0079)              | The two spans are 2268's. No package on main has a `kalfa.spans` field, so `kalfa` sends spans nowhere today                                                                                  | The verbs call the service, so its spans show (L16). The span-log half is CLI's, not this PR's     |
+| 13  | Spans `records.kinds`, `records.list`; to the app's span log; no Telemetry (1807, 1882)              | The two spans are 2268's. No package on main has a `kalfa.spans` field, so `kalfa` sends spans nowhere today                                                                                  | The verbs call the service, so its spans show (L16). The span-log half is CLI's, not this PR's     |
 | 14  | Imports only config, markdown, diagnostics, cli (for `Subcommand`); nothing in kalfa imports Records | `boundary-rules.json` allows cli, config, diagnostics; only the root `package.json` lists `@kalfa/records`                                                                                    | 2268 adds `kalfa-markdown`; L13 keeps the list                                                     |
 
 The ticket's "What to build" also says `check` runs "through its old edge": the old `bin.ts` is gone since 3406, and
@@ -163,7 +163,7 @@ Calls I made, each the code's "how", not a new rule:
 - **Each field is escaped** with `escape` (80%). A prompt or a frontmatter summary can hold a tab or a line break, and
   a file name can hold a control character that rewrites a terminal, the same risk `kalfa`'s own printer guards. The
   escape is copied from `kalfa/cli/src/internal/print.ts` (it is not exported, and Records may import `@kalfa/cli`
-  only for `Subcommand`, decision 0084). See Findings.
+  only for `Subcommand`, decision 1906). See Findings.
 - **Places.** `no-summary` at the record's path; `no-folder` at the kind's folder with its trailing `/` dropped
   (`Diagnostic.Place` refuses a trailing `/`); `unknown-kind` at `.`, the whole repo, since no file is wrong. A kind's
   folder always fits `Place` once its `/` is dropped: 2268's folder rule refuses `./`, a leading `/` and `..`, and

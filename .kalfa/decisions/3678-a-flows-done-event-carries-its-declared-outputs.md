@@ -2,19 +2,19 @@
 
 A caller can hear a flow succeed and still have no way to tell what it accomplished. We decided that a script can
 name its outputs and that every `done!` must supply them to the existing `done` event. This gives callers the
-[same four parts as any program](0156-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
+[same four parts as any program](3654-a-programs-declaration-is-four-maps-from-a-name-to-a-plain-schema.md)
 and lets the checker catch a missing field before anyone starts the flow.
 
 ## Consequences
 
-- [Outputs show what is true now. Events tell what happened.](0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)
+- [Outputs show what is true now. Events tell what happened.](3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)
   The finished flow keeps the values it gave `done`. A caller gets them in that event, even if the ticket has since
   changed. A script with no `outputs` line still emits `done` with no fields. A `stopped` ending promises none.
 - The checker takes each output's type from all events that can lead to `done!`, including a cap's last arrow.
   Adding a way to succeed can break a caller that only handles the old case.
 - For example, a flow may succeed when Tracker records a close or reports work remaining. A caller that requires
   a recorded close cannot use that flow's decision. If work remaining leads to `stopped!`, the caller can rely on
-  the close. [The ticket may since have reopened](0158-tracker-reports-a-close-when-the-ledger-keeps-it.md).
+  the close. [The ticket may since have reopened](3676-tracker-reports-a-close-when-the-ledger-keeps-it.md).
 
 ## Considered options
 

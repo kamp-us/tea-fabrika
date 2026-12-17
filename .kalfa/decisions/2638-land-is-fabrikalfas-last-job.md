@@ -1,6 +1,6 @@
 # Land is fabrikalfa's last job
 
-Decision 0101 put land second, because Delivery is the hub that watch main and freeze read. We moved land last:
+Decision 2626 put land second, because Delivery is the hub that watch main and freeze read. We moved land last:
 watch main and freeze need only Delivery's interface (read landings, take a hold), not its landing, so that interface
 ships with watch main with a small GitHub stand-in behind it, and land's pull request replaces the stand-in. We chose
 this because GitHub's merge queue already lands well, and land, the one job that writes to main, should come after
@@ -8,7 +8,7 @@ the jobs that catch a bad landing.
 
 ## Considered Options
 
-- Land second (decision 0101's order): rejected. It cuts the deepest tie to GitHub first, but builds the riskiest job
+- Land second (decision 2626's order): rejected. It cuts the deepest tie to GitHub first, but builds the riskiest job
   before anything watches main.
 - Land right after freeze: kept as the fallback if the stand-in turns out not to be small.
 

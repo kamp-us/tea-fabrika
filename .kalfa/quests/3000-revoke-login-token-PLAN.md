@@ -80,11 +80,11 @@ Effect.flatMap((issued) =>
 `rg -il "revoke"`, `rg -il "installation token|auth-app"`, `rg -il "leak|token.*live"` over `.kalfa/decisions`, `.kalfa/glossary`,
 `.kalfa/patterns`, `.kalfa/runbooks`. Bearing on this:
 
-- **0103** (the App logs in with `@octokit/auth-app`): auth-app asks and keeps the token; we only answer its `request`. Kept: the revoke
+- **2655** (the App logs in with `@octokit/auth-app`): auth-app asks and keeps the token; we only answer its `request`. Kept: the revoke
   sits inside that `request`, and auth-app is not changed or wrapped.
-- **0050** (a vendor client is its own package): `@kalfa/github` speaks GitHub's words. `RevokeToken` is GitHub's word.
+- **1746** (a vendor client is its own package): `@kalfa/github` speaks GitHub's words. `RevokeToken` is GitHub's word.
 - **GLOSSARY-MAP** ("GitHub is not a context ... The client names no operation"): see call 1's doubt.
-- 0022, 0070, 0072, 0085 use "revoke" for Identity's keys, another context. No conflict.
+- 0022, 1830, 1853, 1911 use "revoke" for Identity's keys, another context. No conflict.
 
 ## How others do it
 

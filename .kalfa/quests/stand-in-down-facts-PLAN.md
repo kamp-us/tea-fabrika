@@ -23,7 +23,7 @@ const down = {
 what the simulated brain feeds the window, not the window's update or its commands. [Erlang/OTP supervisor
 principles](https://www.erlang.org/doc/system/sup_princ.html#max_intensity) count restarts within a period and treat
 abnormal exits separately from normal exits. Use the existing words and per-name process identity
-([0065](../decisions/0065-program-processes-follow-otp.md)); use this repo's brake and deadline, not OTP's escalation
+([1811](../decisions/1811-program-processes-follow-otp.md)); use this repo's brake and deadline, not OTP's escalation
 behavior or the older Schedule design in [0007](../decisions/0007-otp-supervision-per-program.md). Old entries stay as
 written ([0009](../decisions/0009-ledger-is-the-storage.md)). The distinction between new actions and saved work is
 already built by [#3100](https://github.com/kamp-us/tea-fabrika/pull/3100) and explained in

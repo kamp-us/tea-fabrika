@@ -8,10 +8,10 @@ fact with any provider and choose separately whether to wait for the provider to
 
 - Tracker still owes the provider update after the flow ends. Pending work must survive a restart. Waiting for the
   provider inside `closed` would tie every caller to its availability, including callers that only need the Ledger.
-- An [event](0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md) says what happened. A later reopen
+- An [event](3588-a-program-emits-events-and-a-flow-hears-each-one-in-order.md) says what happened. A later reopen
   leaves the earlier close in the history. A flow that needs the ticket to be closed now must check again when it acts.
 - A delayed copy of the original change cannot close a reopened ticket. Changes to independent fields can both stand.
-  When conflicting edits cannot be put in order, a flow asks [one question](0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)
+  When conflicting edits cannot be put in order, a flow asks [one question](3606-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)
   about the competing edits. This costs someone a decision, but keeps either edit from silently replacing the other.
 
 For example, the Ledger keeps a close at revision 2, but the caller loses the reply. A member reopens a criterion,

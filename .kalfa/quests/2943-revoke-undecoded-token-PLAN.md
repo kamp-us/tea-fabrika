@@ -77,12 +77,12 @@ return yield* Effect.gen(function* () {
 `rg -il "undecod|decode.*token|token.*decode|installation token"` and `rg -il "revoke|partial decod|RawMessage"` over
 `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Bearing on this:
 
-- **0050** (a vendor client is its own package): `@kalfa/github` speaks GitHub's words and keeps no token. `Issued` and `read` are in
+- **1746** (a vendor client is its own package): `@kalfa/github` speaks GitHub's words and keeps no token. `Issued` and `read` are in
   GitHub's words; the token becomes a grant only in `@kalfa/codehost/github`. No conflict.
 - **GLOSSARY-MAP** ("GitHub is not a context"): `@kalfa/github` has no glossary, so `Issued` gets no entry. Its doc comment and README
   say what it is.
 - **2711's plan**, call 10: the revoke route stays in `kalfa/codehost/src/github/Routes.ts`. Kept.
-- 0022, 0070, 0072, 0085 use "revoke" for Identity's keys, another context. No conflict.
+- 0022, 1830, 1853, 1911 use "revoke" for Identity's keys, another context. No conflict.
 
 ## How others do it
 

@@ -5,7 +5,7 @@ build, so `@kalfa/ci` keeps its own record. Each thing that happens (a build req
 cancel was sent, the host said a build ended, the floor was set) is one entry on a Ledger stream, and one pure value
 reads those entries and says what to start and what to cancel on the host. We chose this because a restart replays
 the entries, every build stays on record with its ending, and CI chooses and records inside one Ledger transaction (one read and one conditional append since decision 0090), so
-two copies of CI cannot both start builds (decision 0083).
+two copies of CI cannot both start builds (decision 1889).
 
 ## Considered Options
 

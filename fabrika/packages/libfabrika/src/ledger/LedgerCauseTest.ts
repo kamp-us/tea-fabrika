@@ -1,6 +1,6 @@
 // T695, fabrika/. The ledger's translated errors keep the failure they wrap (decision 0043 rule 12,
 // `.kalfa/patterns/effect-errors-keep-their-cause.md`). A suite on any `Sql`, read through its module as
-// `LedgerCauseTest.suite(law, fresh, corrupt)`; the module that owns the driver runs it (0062).
+// `LedgerCauseTest.suite(law, fresh, corrupt)`; the module that owns the driver runs it (1805).
 //
 // Audit sites: `Ledger.ts:86` (a rejected stub call), `Ledger.ts:91` (an answer that does not
 // decode), both now in `LedgerRemote.ts` (0095), `internal/ledgerStore.ts:192` (a throw in the atomic step, and its pass-through branch).

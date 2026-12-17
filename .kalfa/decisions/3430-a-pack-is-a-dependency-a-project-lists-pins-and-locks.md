@@ -12,13 +12,13 @@ https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
 ## Decision
 
 - **Every program is in a pack,** named `<pack>/<program>`, except the programs in `/bin`, which the system installs
-  (0129). The core pack is `fabrika`; libfabrika is never called the core.
+  (3584). The core pack is `fabrika`; libfabrika is never called the core.
 - **A project lists each pack in one `[pack.<name>]` table** in the repo configuration, or in the user configuration
   for a pack one person wants. A pack nobody lists does not load, whatever folder it sits in. When both files list one
   pack, the repo's pin wins.
 - **A leading dot in `source` means a path pack:** a path from the folder of the file that lists it, which may lead
   anywhere on the machine. A path pack has no `ref` and no lock line. Anything else in `source` is a remote pack, which
-  needs a `ref`. A table that fits neither shape fails to load. The key was named `from` until 0127 left that word to
+  needs a `ref`. A table that fits neither shape fails to load. The key was named `from` until 3582 left that word to
   scripts.
 - **`fabrika.lock` sits beside the repo configuration, committed.** It records each remote pack's commit and the hash
   of its built code, checked at load.
@@ -40,7 +40,7 @@ https://github.com/kamp-us/tea-fabrika/issues/3374, and the words are in
 
 - Decision 0019 stays as the short form. The full old records are at commit
   [8b99762](https://github.com/kamp-us/tea-fabrika/tree/8b997623af4d6f52f15872c474bb0fcb78b7c3d1/.decisions):
-  0083, 0084, 0085, 0132 and 0148, with the direction notes "one fabrika.toml per repo" and "add-on packs are programs".
+  1889, 1906, 1911, 3589 and 3629, with the direction notes "one fabrika.toml per repo" and "add-on packs are programs".
 - None of this is built in `next/` beyond the `pack/program` name. The program list is still one table in the app's
   source.
 - Still open, as in 2026-11: whether a pin may name a branch; how a pinned pack learns a newer one exists; how a pack's

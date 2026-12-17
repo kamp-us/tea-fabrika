@@ -186,11 +186,11 @@ export default mergeConfig(base, { test: { globalSetup: ["./e2e/run-root.global-
 Calls I made, each from a note or the code:
 
 - **The globalSetup lives in `next/apps/fabrika/e2e/`, wired in the package's own `vitest.config.ts`**
-  ([0098](../decisions/0098-each-package-owns-its-own-parts.md): a package owns its test config and test support;
+  ([2563](../decisions/2563-each-package-owns-its-own-parts.md): a package owns its test config and test support;
   the shared base stays settings only). About 90% sure.
 - **`e2e/vitest.config.ts` re-exports the package config** rather than L16 passing `--config` (about 70% sure). It
   keeps L16 word for word, as asked. The cost: a second config file in one package, which a reviewer may read
-  against 0098. It holds no settings of its own, so the package still has one config. The other way, one line in
+  against 2563. It holds no settings of its own, so the package still has one config. The other way, one line in
   L16's spawn arguments, is a change to the law file's code, not its checks; the lead can pick it instead.
 - **A missing root fails loudly.** `runFolder` fails with `RunRootMissing` when `inject("runRoot")` is empty, so a
   config that loses the globalSetup cannot fall back to a bare `/tmp` home that nobody sweeps.

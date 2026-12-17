@@ -42,11 +42,11 @@ host already shows Closed. The GitHub adapter and the Worker use this contract i
   each kind so an app can record its writes and a layer only offers the kinds it can perform. The current
   `CommitWriter`, `CommentWriter` and `writerOf` follow that design. The two new writer tags follow it too, so this
   pull request can land before the GitHub adapter.
-  [Protocol](https://github.com/kamp-us/tea-fabrika/issues/1755) · [Protected write plan](codehost-unforgeable-writes-PLAN.md) · [Recording a write](../../kalfa/codehost/README.md#recording-a-write) · [Adapter decision 0048](../decisions/0048-each-adapter-is-an-entry-point.md)
+  [Protocol](https://github.com/kamp-us/tea-fabrika/issues/1755) · [Protected write plan](codehost-unforgeable-writes-PLAN.md) · [Recording a write](../../kalfa/codehost/README.md#recording-a-write) · [Adapter decision 1715](../decisions/1715-each-adapter-is-an-entry-point.md)
 - Delivery moves branches and main through git. A host can mark a change request Merged on its own. Ruling 10 keeps
-  `close(ref, note)` as Delivery's only call for the fallback. Decision 0082, step 5, also uses it for an already
+  `close(ref, note)` as Delivery's only call for the fallback. Decision 1888, step 5, also uses it for an already
   Closed request. The memory host needs a control to stand in for the host marking it Merged.
-  [0060](../decisions/0060-delivery-lands-with-git.md) · [0071](../decisions/0071-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md) · [0082](../decisions/0082-deliverys-wait-for-the-host-never-blocks-a-landing.md) · [Ruling 10](https://github.com/kamp-us/tea-fabrika/issues/1820) · [Memory ruling](https://github.com/kamp-us/tea-fabrika/issues/1892)
+  [1799](../decisions/1799-delivery-lands-with-git.md) · [1833](../decisions/1833-delivery-moves-a-change-requests-branch-so-the-host-shows-it-merged.md) · [1888](../decisions/1888-deliverys-wait-for-the-host-never-blocks-a-landing.md) · [Ruling 10](https://github.com/kamp-us/tea-fabrika/issues/1820) · [Memory ruling](https://github.com/kamp-us/tea-fabrika/issues/1892)
 
 ## Contract
 
@@ -174,7 +174,7 @@ also depends on the check contract.
 as on the current writers. Success adds the resulting id and state. Keep the title, description, note, author,
 hidden causes and secrets out of attributes and events on all three calls. The package's imports stay free
 of Telemetry.
-[VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) · [0063](../decisions/0063-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) · [0079](../decisions/0079-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
+[VCS attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/) · [1807](../decisions/1807-every-kalfa-package-traces-every-step-and-spans-live-on-their-own-ledger-log.md) · [1882](../decisions/1882-spans-made-outside-the-app-reach-the-span-log-two-ways.md)
 
 ## One run
 

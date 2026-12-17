@@ -1,7 +1,7 @@
 # A diagnostic's place says what kind of place it is
 
 A diagnostic's place was a path from the repo root, with `.` for the whole repo (the first answer on CLI's protocol,
-https://github.com/kamp-us/tea-fabrika/issues/1751, written for CLI's own diagnostics before decision 0084 let
+https://github.com/kamp-us/tea-fabrika/issues/1751, written for CLI's own diagnostics before decision 1906 let
 Configuration's errors carry one). A bad value in the user's file under the home folder, in an environment variable or
 in a flag has no place in the repo, and the place check would read `~/.demo/demo.toml` as a folder named `~`. We decided
 that a place says what kind of place it is: a file in the repo (a path from the repo root, with a line and column when
@@ -14,7 +14,7 @@ its origin types (https://git-scm.com/docs/git-config#Documentation/git-config.t
 https://github.com/kamp-us/tea-fabrika/issues/1929.
 
 This narrows the first answer on issue 1751: a repo-relative path is now the first kind of place, not the only one.
-Decision 0084 says nothing about a place, so it stands as written.
+Decision 1906 says nothing about a place, so it stands as written.
 
 ## Considered Options
 

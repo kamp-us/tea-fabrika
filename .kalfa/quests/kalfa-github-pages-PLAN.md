@@ -5,7 +5,7 @@ Plancheck-Version: 3
 
 This is the kalfa packages (`kalfa/`), new work: not today's frozen version. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/1946, a build ticket of the protocol
-https://github.com/kamp-us/tea-fabrika/issues/1753 (decision 0058 names `pages` as one of the client's three calls). Its
+https://github.com/kamp-us/tea-fabrika/issues/1753 (decision 1797 names `pages` as one of the client's three calls). Its
 one blocker, https://github.com/kamp-us/tea-fabrika/issues/1944, is closed, and ticket 1945 landed the live Layer
 (plan `.kalfa/quests/kalfa-github-token-PLAN.md`). Three open tickets wait on this one:
 https://github.com/kamp-us/tea-fabrika/issues/1969, https://github.com/kamp-us/tea-fabrika/issues/2164 and
@@ -78,8 +78,8 @@ of pages and writes GitHub's `link` header on each.
   `.kalfa/patterns` and `.kalfa/runbooks`. One hit: `.kalfa/patterns/effect-reach-for-what-ships.md` names
   `Stream.paginate` as the way to read a paged read as a stream, used in
   `next/packages/libfabrika/src/ledger/internal/ledgerPages.ts`. Followed.
-- Decision 0058 (`pages` is one of three calls, and paging sits behind it), decision 0063 (span names
-  `<package>.<call>`, OpenTelemetry names first, `kalfa.<package>.*` only where none exists), decision 0092 (the types
+- Decision 1797 (`pages` is one of three calls, and paging sits behind it), decision 1807 (span names
+  `<package>.<call>`, OpenTelemetry names first, `kalfa.<package>.*` only where none exists), decision 2039 (the types
   are `@octokit/openapi-types` 29.0.1). The protocol ticket's comments: `pages(op, input)` is
   `Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>`, one element per page. Ruling 7's settings list
   has no page setting.
@@ -445,7 +445,7 @@ imports.
 - **`pages` takes no `options.token`, 80%.** The protocol's sketch has `pages(op, input)` with none, and no caller asks
   for one. Adding it later is a widening that breaks no caller.
 - **Each page's span is `github.call`, a child of `github.pages`, with `kalfa.github.page`, 75%.** At the top, item 1.
-  `kalfa.github.page` is ours, since OpenTelemetry names no page attribute (decision 0063).
+  `kalfa.github.page` is ours, since OpenTelemetry names no page attribute (decision 1807).
 - **The fake picks a page by the `page` query and writes GitHub's own link form, 80%.** It is how GitHub's page-numbered
   lists answer, so a caller's test sees the header it will see live. A cursor list is faked by page numbers too, which
   `pages` cannot tell apart, since it never reads the query.
@@ -482,7 +482,7 @@ Estimate: 4 steps, $40
 ## New names
 
 - `pages`, `github.pages`: the protocol ticket's and this ticket's.
-- `kalfa.github.page`: a span attribute, `kalfa.github.*` by decision 0063.
+- `kalfa.github.page`: a span attribute, `kalfa.github.*` by decision 1807.
 - `Pageable`, `prepare`, `read`, `following`, `nextQuery`, `queryKey`, `GitHubTest.pages`: code names inside the
   package, not domain words.
 - `link`, `rel`, `next`, `prev`, `first`, `last`: RFC 8288's and GitHub's words. `per_page`, `page`, `before`, `after`:

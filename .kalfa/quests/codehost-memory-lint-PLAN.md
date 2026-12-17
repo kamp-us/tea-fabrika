@@ -120,7 +120,7 @@ The freeze is not run yet; its laws are below and the build step sees them red f
   (`lint-block-gaps-PLAN.md`, lines 59 to 60), and PR 2808 uses the bare `no-restricted-properties`.
 - **No test that reads `.oxlintrc.json` (80%).** The design reference says a check on the shape of code is a lint
   rule, and the rule is the law. The proof is by hand, as PR 2808 does it: each plant below seen red, then removed.
-  A `kalfa/codehost` test that read the root config would reach outside its package (0098).
+  A `kalfa/codehost` test that read the root config would reach outside its package (2563).
 - **Freeze inside `writerOf`, not in each layer (95%).** Every writer of every host is made by `writerOf`
   (`MemoryHost.ts:613` and `:620`; `github/CodeHostGitHub.ts:206`, `:210`, `:367` and `:371`), so one
   `Object.freeze` there reaches GitHub's writers without touching `src/github/`.
@@ -327,7 +327,7 @@ No new domain words: "frozen" is the language's, and "test tool" is the README's
   product file that imports a test file is its own smell, and no rule here stops it.
 - **A file named like a test is trusted as one.** `FooTest.ts` with product code in it may import `/memory`. Review
   holds that line, as it does for 2808.
-- **The rule is this repo's.** Another repo that uses `@kalfa/codehost` (0047, each kalfa package usable alone) gets
+- **The rule is this repo's.** Another repo that uses `@kalfa/codehost` (1712, each kalfa package usable alone) gets
   no lint from it; the README says the entry point is the test tool, and that is all it gets.
 - **Any later `no-restricted-imports` ban is off in test files** through the same override. The override's comment
   says so.

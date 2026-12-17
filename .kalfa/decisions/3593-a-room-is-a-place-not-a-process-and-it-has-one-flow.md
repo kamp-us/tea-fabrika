@@ -10,13 +10,13 @@ Unix, Erlang and Discord each do, and here Unix gives where a room is and Discor
 ## Consequences
 
 - 0037's sentence that each room is one process is replaced. Its part about a message's words living apart stands.
-- A process carries its room's id, so a rename changes nothing for it (0123).
-- A name lives in a flow or at the top, never in a room (0137).
+- A process carries its room's id, so a rename changes nothing for it (3578).
+- A name lives in a flow or at the top, never in a room (3594).
 - A person is a program like any other: their flow, started at login and filled by their profile. Others wire onto what
   it emits.
-- A `#` line makes a post in the room (0163; this line said a message to the room), and an `@name` inside it is a
+- A `#` line makes a post in the room (3689; this line said a message to the room), and an `@name` inside it is a
   mention. A process hears a mention only if its declared inputs take `mention`.
-- Where a room is, who can read it and who hears it are three separate things. Access is 0124's, and a member is someone
+- Where a room is, who can read it and who hears it are three separate things. Access is 3579's, and a member is someone
   who joined and so gets the room's updates.
 - A flow tells the room something by emitting an event: an event of a room's step that no edge takes is printed in the
   room.

@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * The messaging names are OpenTelemetry's, written as text since the package imports no telemetry; the `kalfa.ledger.*` ones follow decision 0063's form. An
+ * The messaging names are OpenTelemetry's, written as text since the package imports no telemetry; the `kalfa.ledger.*` ones follow decision 1807's form. An
  * attribute is set only once the check for its value has passed, so a refused stream name or id never reaches a span, and a body, metadata or slot never does.
  * Every provider names its spans with these.
  */

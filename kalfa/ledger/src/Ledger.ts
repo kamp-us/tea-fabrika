@@ -1,6 +1,6 @@
 /**
  * The Ledger service: append an entry, read a stream back, wait for a stream to grow, follow a stream, list the streams, and run a step of reads and appends as one
- * transaction. The `RemoteLedger` is the same Ledger without the transaction, as a client reaches it over a connection (decision 0076).
+ * transaction. The `RemoteLedger` is the same Ledger without the transaction, as a client reaches it over a connection (decision 1878).
  *
  * **Details**
  *
@@ -74,7 +74,7 @@ export interface Head {
 /**
  * What a transaction's step may do. Each call answers at once, from the log as the step has left it so far, so the step sees its own appends. The handle works
  * only while the step runs: a call after the step returned throws an `Error` naming the call. A read answers one page: a step that needs more reads again
- * after the page's `next`, and each read sees the step's appends made before it (decision 0112). A read whose `after`, `types`, `limit` or `options` is
+ * after the page's `next`, and each read sees the step's appends made before it (decision 3423). A read whose `after`, `types`, `limit` or `options` is
  * bad throws an `Error` naming it; an id no append would take gets none.
  * `append` answers a `Result`, so a refused append is a value the step reads; a step that must keep none of its appends throws, as the Ledger's `transaction` says.
  *
@@ -100,7 +100,7 @@ export interface Transaction {
 export type Step<A> = (tx: Transaction) => A extends PromiseLike<unknown> ? never : A;
 
 /**
- * The Ledger as a client reaches it over a connection: append, read, wait, follow and streams, and no transaction (decision 0076). A package's read code asks for this,
+ * The Ledger as a client reaches it over a connection: append, read, wait, follow and streams, and no transaction (decision 1878). A package's read code asks for this,
  * so it runs the same in the app and in a command. A layer that gives the Ledger gives this too, as the same ledger.
  *
  * @category services

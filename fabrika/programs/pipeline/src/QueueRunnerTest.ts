@@ -409,7 +409,7 @@ export const suite = (driver: Driver) =>
       "scenario: QR3 main moves while checks run, so the new head is checked before merge",
       () =>
         Effect.gen(function* () {
-          // This is the clash of 0146: checks on the old main cannot authorize a later landing.
+          // This is the clash of 3627: checks on the old main cannot authorize a later landing.
           const h = yield* driver.open();
           yield* h.enqueue(1, "first");
           yield* h.enqueue(2, "clash");

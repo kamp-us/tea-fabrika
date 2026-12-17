@@ -71,7 +71,7 @@ type Props = {
   readonly state?: (tile: Tile) => State;
   /** The tile whose close waits on y or n, which its state slot asks. */
   readonly asking?: TileId | null;
-  /** Where DOM focus last sat in a tile (0165), the window's `lastCursor`, whose null means at the
+  /** Where DOM focus last sat in a tile (3694), the window's `lastCursor`, whose null means at the
    *  tile's top; without it, the cursor tezgah's view gives the tile. */
   readonly cursor?: (tile: Tile) => string | null;
   /** The area the parts are laid out in, inside the main's padding, in CSS pixels, once the page
@@ -88,7 +88,7 @@ const FOCUSABLE =
   'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 /**
- * Where DOM focus lands in a tile's `region` (0165, the plan's L28): the element its `cursor` key
+ * Where DOM focus lands in a tile's `region` (3694, the plan's L28): the element its `cursor` key
  * names, when it is there, else the top of the tile, its first control, or the region itself while
  * it has none.
  */

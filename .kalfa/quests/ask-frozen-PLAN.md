@@ -70,9 +70,9 @@ Reflect.set(ask, "repository", other); // false, nothing changed
 ### Settled notes searched
 
 `rg -il "frozen|freeze"`, `rg -il "object\.freeze|immutable"` and `rg -il "unforgeable|tamper"` over `.kalfa/decisions`,
-`.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. The one that bears on this is decision 0089
-(`.kalfa/decisions/0089-a-settings-value-is-plain-data.md`): close the whole kind of fault with `Object.freeze`, not a
-limit written on paper. The other hits (0038, 0051, 0100, 0101, 0102, the pipeline runbook) use "frozen" for today's
+`.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. The one that bears on this is decision 1981
+(`.kalfa/decisions/1981-a-settings-value-is-plain-data.md`): close the whole kind of fault with `Object.freeze`, not a
+limit written on paper. The other hits (0038, 0051, 2602, 2626, 2638, the pipeline runbook) use "frozen" for today's
 app being frozen, not for values.
 
 ## How others do it
@@ -90,7 +90,7 @@ app being frozen, not for values.
 - **Effect 4.1.3:** its Schema classes and `Data` do not freeze; Effect trusts `readonly`. `annotateCurrentSpan` copies
   values into the span, so a frozen array there is safe.
 - **This repo:** `internal/write.ts` (the five freezes and the decode in the constructor) and `kalfa/config`
-  (decision 0089).
+  (decision 1981).
 
 ## The shape
 
@@ -227,7 +227,7 @@ No new word. "Ask" is already in `kalfa/codehost/GLOSSARY.md`, and "frozen" is u
 - The ticket says fabrikalfa is safe because its asks never leave `fabrikalfa/src/Grant.ts`. That file is not on main;
   it lives on the unmerged `fabrikalfa/app-login-grants` branch. I did not read it, so I cannot say how it holds asks.
 - A program that holds the app's own proof key can still ask for any repository it likes by a plain `AccessGrant.ask`.
-  The freeze only stops changing an ask after the guard checked it; who may hold the key is decision 0057's, not this.
+  The freeze only stops changing an ask after the guard checked it; who may hold the key is decision 1796's, not this.
 
 ## Open questions
 

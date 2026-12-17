@@ -5,7 +5,7 @@ today's app, plus `.kalfa/kalfa.toml`. Branch `fabrikalfa/records-service-2268`,
 `5e138b115`. Installed: effect 4.2.0 (what `kalfa/records`, `kalfa/config` and `kalfa/markdown` resolve),
 `mdast-util-to-string` 4.0.0 (in the lockfile today only as a dependency of `mdast-util-from-markdown`). Parent:
 https://github.com/kamp-us/tea-fabrika/issues/1761 (closed), its gaps answer
-https://github.com/kamp-us/tea-fabrika/issues/1761#issuecomment-7084069179, and decision 0087. Its three blockers
+https://github.com/kamp-us/tea-fabrika/issues/1761#issuecomment-7084069179, and decision 1914. Its three blockers
 (https://github.com/kamp-us/tea-fabrika/issues/1839, https://github.com/kamp-us/tea-fabrika/issues/1926,
 https://github.com/kamp-us/tea-fabrika/issues/1928) are closed. The next ticket's plan,
 `records-list-2272-PLAN.md` on branch `fabrikalfa/records-list-2272`, builds on this one; where the two differ is in

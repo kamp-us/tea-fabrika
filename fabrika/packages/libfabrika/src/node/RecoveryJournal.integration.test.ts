@@ -1,5 +1,5 @@
-// P34c slice 2: the runtime module's recovery journal laws on node:sqlite (0062). This module owns the
-// driver, so it acquires each store in a scope and the scope gives the file back (0061). It also owns
+// P34c slice 2: the runtime module's recovery journal laws on node:sqlite (1805). This module owns the
+// driver, so it acquires each store in a scope and the scope gives the file back (1802). It also owns
 // the ledger wiring the laws run over, and reads committed entries back for them.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

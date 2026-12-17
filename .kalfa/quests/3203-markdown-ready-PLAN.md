@@ -85,11 +85,11 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 - **Ticket, bar and the pattern.** 3203; 3181's answer and both notes after 3199; 3199's plan, ticket comments,
   3240's body and its four review comments; `kalfa/diagnostics/{tsdown.config.ts,package.json,tsconfig.json}` and
   `src/Package.test.ts` (D12's `readable`).
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md),
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md). `rg -il` over decisions, glossaries, patterns and
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md). `rg -il` over decisions, glossaries, patterns and
   runbooks for "licen", "publish" and "range / exact pin / caret": no license or dependency-range ruling exists. The
-  publish hits (0110, 0092, 0058, 0039, pattern docs) are about other things. `kalfa/GLOSSARY.md` already has
+  publish hits (3196, 2039, 1797, 1691, pattern docs) are about other things. `kalfa/GLOSSARY.md` already has
   "Published package" from 3199.
 - **The package.** `package.json`, `rslib.config.ts`, both tsconfigs, `src/Frontmatter.ts`, `src/Markdown.ts`, the
   imports of both test-support files, `Package.test.ts`, `README.md`, `GLOSSARY.md`, `docs/` (the tutorial's install
@@ -266,7 +266,7 @@ place an account name may appear).
 | Law                                                                                               | Fate                                   | Why                                                                                               |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | P1 (the dependency list, one peer, no sibling package, the export lists, publishConfig's objects) | **Deleted**, with `QUALITY`, `devOnly` | Bar line 8, as 3199 deleted D11. It also fails on the string exports (M13).                       |
-| P2 (no file names this repo; no source holds Records' words)                                      | Stays, narrowed                        | 0047's rule. It skips the manifest's `repository` and the license's copyright line, nothing else. |
+| P2 (no file names this repo; no source holds Records' words)                                      | Stays, narrowed                        | 1712's rule. It skips the manifest's `repository` and the license's copyright line, nothing else. |
 | P3 (docs' code blocks compile)                                                                    | Stays                                  | Docs, not the manifest.                                                                           |
 | P4 (four kinds, README links, `docs` in `files`)                                                  | Stays                                  | 3199's doubt 3: no tsdown check sees `docs/`. `Manifest` shrinks to `{ files }`.                  |
 
@@ -414,5 +414,5 @@ None for the owner. The license is picked; every other call is above, with how s
 3. **The repo itself has no license.** Each published package now carries MIT in its tarball, but the public repo's
    other code still has no reuse grant. That is the owner's call, apart from this ticket.
 4. **P1 took the "no sibling package in dependencies" check with it,** as D11 did in diagnostics. `onlyImport` lets any
-   listed dependency through, a `@kalfa/*` one included, so 0047's "usable alone" has no check on markdown's
+   listed dependency through, a `@kalfa/*` one included, so 1712's "usable alone" has no check on markdown's
    dependency list now. Nothing adds one today; markdown has none.

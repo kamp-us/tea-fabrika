@@ -2,12 +2,12 @@
 
 A run names two agents: `land --ticket 7 --builder @forge --reviewer @scout`. `review` refuses to start with an agent that
 already builds in that room for that person. The owner's reason: any agent and any model can fill either seat. We also
-chose this because it keeps 0096's reviewer an agent that wrote none of the code, and it leaves 0134 as it is. On
+chose this because it keeps 0096's reviewer an agent that wrote none of the code, and it leaves 3591 as it is. On
 GitHub, one agent on both the commit and the review check reads as self-review.
 
 ## Considered Options
 
-- One agent with a new session per step: not taken. It needs 0134 to become one session per step.
+- One agent with a new session per step: not taken. It needs 3591 to become one session per step.
 
 ## Consequences
 

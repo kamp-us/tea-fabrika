@@ -200,7 +200,7 @@ export class ProbeSpinner extends DurableObject<unknown> {
   }
 }
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (0058)
+// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (1797)
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);

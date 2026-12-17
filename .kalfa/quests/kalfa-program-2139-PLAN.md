@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not today's frozen version and not `next/`.
 The ticket is https://github.com/kamp-us/tea-fabrika/issues/2139. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP). The branch
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP). The branch
 `umut/t2139-links` stacks on 2136's `umut/t2136-process-registry` (https://github.com/kamp-us/tea-fabrika/pull/3274,
 in the merge queue). Lanes 2137 (send), 2138 (monitors), 2141 (timers) and 2144 (facts) touch the same package.
 
@@ -38,7 +38,7 @@ const boss = Program.make("boss").pipe(
 The owner is away. Each is a lane call the lead can take or flip in the build brief.
 
 1. **`Process.Exit.pid` is optional: absent when the app sent the signal (60%).** Erlang's trapped message is
-   `{'EXIT', From, Reason}`, and every sender there is a process. Here the app sends signals too (decision 0065: "a
+   `{'EXIT', From, Reason}`, and every sender there is a process. Here the app sends signals too (decision 1811: "a
    program in another place is stopped with an exit signal"), and the app has no pid. The other ways: the plain
    `exit` needs a caller (the app could no longer stop anything), or a `from` union of `pid | app` (one more tag in
    every trapping step).
@@ -95,16 +95,16 @@ still owns the old parent's children, "until links, 2139, exist".
   traps exits. `terminate_child` is `exit(Child, shutdown)`, then `kill` after the shutdown time; the child ends
   `shutdown` or `killed`.
 - **Effect**: a fiber forked with `Effect.forkChild` is interrupted when its parent ends, its structured end-together.
-  That is a scope, not a link: it has no trap and no reason. This package keeps OTP's words (decision 0065).
+  That is a scope, not a link: it has no trap and no reason. This package keeps OTP's words (decision 1811).
 - **Elm** has no processes; the Elm answer does not reach here.
-- **Decision 0065**, the differences from OTP that bind this plan: no `trap_exit` flag, a trap is listing the exit
+- **Decision 1811**, the differences from OTP that bind this plan: no `trap_exit` flag, a trap is listing the exit
   message among the inputs; a takeover keeps the pid, so no link sees it; nothing in the core checks who may link or
   signal.
 
 ## Searched first
 
 `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for `trap.?exit`, `exit
-signal`, `exit reason`, `process.exit`, `link`, `monitor`, `noproc`, `taken_over`: hits in decision 0065 (read
+signal`, `exit reason`, `process.exit`, `link`, `monitor`, `noproc`, `taken_over`: hits in decision 1811 (read
 whole), 0066 (agents; no rule on links), `GLOSSARY-MAP.md`, and `durable-objects-sleep.md` (unrelated). Also read:
 decision 0007, `kalfa/program/GLOSSARY.md` (Exit reason, Exit signal, Link, Monitor, Child), the README's
 "Processes", 2136's plan and PR body, 2136/2137/2138's issues and comments, and the exit reason shape agreed at
@@ -248,7 +248,7 @@ export const traps = (input: Schema.Top | undefined): boolean;
 - **`exit(pid, signal, options)`**: first answer by caller and id; a pid not in `pids` is nothing; else `land`.
 - **A restart drops the links.** The dead pid leaves `pids` with its links at `exited`; the next life's pid starts
   with an empty set.
-- `taken_over` is never made in memory; decision 0065 says no link sees a takeover.
+- `taken_over` is never made in memory; decision 1811 says no link sees a takeover.
 
 ## One value traced
 

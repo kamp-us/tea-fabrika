@@ -47,7 +47,7 @@ const handlers = serve({
   closed: (connection, event) => Effect.log(event.code), // optional; runs once, with Effect's Socket.CloseEvent
 }).pipe(Layer.provide([Format.layerJsonRpc, Hibernation.layer]));
 
-// Any Durable Object class mounts it: the app's gateway class, the Ledger's own class (decision 0076).
+// Any Durable Object class mounts it: the app's gateway class, the Ledger's own class (decision 1878).
 export class AppGateway extends Cloudflare.DurableObject<AppGateway>()(
   "AppGateway",
   Effect.gen(function* () {
@@ -145,7 +145,7 @@ real workerd, with the design built to hold either answer.
   event comes after a server close and whether the attachment is still there in it; the stand-in copies what R0 sees,
   and G7 holds `closed` to exactly once in both cases.
 - **Which span call for a connection that carries spans?** Answered under "Spans, and the connection that carries
-  spans" below: every step still leaves a span; only frames of a span-carrying connection make none, as decision 0079
+  spans" below: every step still leaves a span; only frames of a span-carrying connection make none, as decision 1882
   and the ticket's last criterion require, and they are counted on the connection's `closed` span (85%).
 
 ## What changes, in one paragraph
@@ -200,7 +200,7 @@ Slice 1 lands first because slice 2's laws run on the stand-in slice 1 proves; t
 - **PartyServer** (Cloudflare's own Durable Object server library, from memory, not fetched): `onConnect`, `onMessage`,
   `onClose`, a random `connection.id`, and `connection.setState` kept in the attachment. Same three handlers, same note.
 - **OpenTelemetry messaging** (from memory, not fetched): the consumer makes its own span with the producer's context as
-  parent or link. 1767 rules the child; decision 0063 says a reader links by default and is a child "only on request",
+  parent or link. 1767 rules the child; decision 1807 says a reader links by default and is a child "only on request",
   and this is that request.
 
 ## The shape
@@ -383,11 +383,11 @@ What each slot does, in order:
 
 Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, with the attributes
 `kalfa.transport.event` (`open`, `frame`, `closed` or `refused`) and `kalfa.transport.connection` (the id); the `closed`
-span adds `kalfa.transport.frames`, the number of frames the connection handled (decision 0063's names: OpenTelemetry
+span adds `kalfa.transport.frames`, the number of frames the connection handled (decision 1807's names: OpenTelemetry
 has none for these). A frame's span is a child of the trace the frame carries.
 
 One kind of connection is different: the one the `kalfa` command uses to append its spans to the span log (decision
-0079: "The span log's own write runs with the tracer off, so saving a span never makes a span"). Its `frame` handler is
+1882: "The span log's own write runs with the tracer off, so saving a span never makes a span"). Its `frame` handler is
 that write. The ticket's last criterion says such a connection "gets no `transport.serve` span and joins no trace for
 its frames". So the call, at 85%:
 
@@ -398,14 +398,14 @@ its frames". So the call, at 85%:
   the attachment (one integer, written as part of the step that adds the frame), so the record says how many span
   writes the connection did.
 - **Why not sampling or batching.** The worry is not span volume; it is that a span made while saving spans is the loop
-  decision 0079 rules out. A sampled-in frame span is still a span made by a span write, and sampling is Telemetry's
-  setting (decision 0063: "a setting lowers the share"), not Transport's. Batching changes when spans are saved, not
+  decision 1882 rules out. A sampled-in frame span is still a span made by a span write, and sampling is Telemetry's
+  setting (decision 1807: "a setting lowers the share"), not Transport's. Batching changes when spans are saved, not
   whether a write makes one.
 - **Why not one span per connection with frames as events.** A span lives in memory, and the object sleeps between
   frames, so a span opened at `open` is gone before the next frame arrives (the sleep settled above). Its events would
   also be data made by the span write, the same loop. The count on `closed` keeps the measure with neither cost.
 - **How the app says so.** `gateway.upgrade({ traceFrames: false })`, from the app's route, saved with the connection
-  before `open` runs (85%). Decision 0079's sketch has the command pick its log when it builds its socket Layer,
+  before `open` runs (85%). Decision 1882's sketch has the command pick its log when it builds its socket Layer,
   `layer(log: "app" | "spans")`, before any frame, and the URL is the one thing a browser or a Node client sets at
   connect, so the route knows it at upgrade. Nothing in the hello (2068) carries a log name.
 
@@ -643,7 +643,7 @@ field named `cause` is what the second asks for. Slice 2's Worker fixture takes 
 - The attachment limit (16,384 bytes) and the frame limit (32 MiB): the platform's, not ours, so not settings; the
   stand-in copies the first.
 - Whether a connection's frames are traced: a choice per connection, made by the app's route at `upgrade`, not a file
-  setting. How many traced spans are kept is Telemetry's sampling setting (decision 0063).
+  setting. How many traced spans are kept is Telemetry's sampling setting (decision 1807).
 - The idle wait in the real runs (at most 20 s): a test's bound on a platform's timer, not a product choice.
 
 ## What fact is lost if it is not recorded now
@@ -815,13 +815,13 @@ Estimate: 4 steps, $56
   calls a gateway uses. Not domain words.
 - `CloseCode`, `CloseReason`: RFC 6455's words. `NoteError`: a code name. `traceFrames`: a code name for the option.
 - `kalfa.transport.event`, `kalfa.transport.connection`, `kalfa.transport.frames`, and the span events
-  `transport.send.dropped` and `transport.close.after`: under decision 0063's names.
+  `transport.send.dropped` and `transport.close.after`: under decision 1807's names.
 - `CloseOrigin`, `kalfa.transport.close.code`, `kalfa.transport.close.origin` (added 2026-11-28, from the build): the type that
   says who started the end of a connection (`app`, `failure`, `client` or `error`), and the two attributes of the `closed`
-  span that carry the close code and that origin, under decision 0063's names. The word is **Close origin** in
+  span that carry the close code and that origin, under decision 1807's names. The word is **Close origin** in
   `kalfa/transport/GLOSSARY.md`.
 - `MemoryGateway`, `make`, `connect`, `sleep`, `stranger`: the stand-in's code names.
-- `drop`: the stand-in's one call the platform has no word for, which says the platform reports a socket broken (an error event, and the client's end closes with 1006). `transport.upgrade`: the span of `Hibernation.upgrade`, made by `Hibernation.layer` and by the stand-in alike, under decision 0063's `<package>.<call>` name.
+- `drop`: the stand-in's one call the platform has no word for, which says the platform reports a socket broken (an error event, and the client's end closes with 1006). `transport.upgrade`: the span of `Hibernation.upgrade`, made by `Hibernation.layer` and by the stand-in alike, under decision 1807's `<package>.<call>` name.
 
 ## Records
 
@@ -858,7 +858,7 @@ Estimate: 4 steps, $56
 
 None.
 
-Every call above picks how the code does what 1767's answers and decisions 0018, 0063, 0076 and 0079 already say, and
+Every call above picks how the code does what 1767's answers and decisions 0018, 1807, 1878 and 1882 already say, and
 the ticket gives the two open types (`serve`'s and the note's) and the frame-span switch to this plan, so none goes to
 the owner.
 
@@ -866,7 +866,7 @@ the owner.
 
 - Two slices, as planned: the seam and the stand-in first, then `serve`.
 - A sleep after 10 s with no event, and a server-started close that runs `closed` in the same wake, are accepted at 90%. Law R0 is slice 1's first law, a CI probe on real workerd. If R0 shows otherwise, the tests step stops and reports before any other law.
-- The span call is accepted: `open`, `closed` and refusals keep their spans. Only frames on a span-carrying connection run untraced, per decision 0079, with the frame count on `closed`. The switch is `upgrade({ traceFrames: false })`.
+- The span call is accepted: `open`, `closed` and refusals keep their spans. Only frames on a span-carrying connection run untraced, per decision 1882, with the frame count on `closed`. The switch is `upgrade({ traceFrames: false })`.
 - Trial: one agent writes the laws and then the code.
 
 ## Findings
@@ -877,7 +877,7 @@ the owner.
    it, so the app writes `Stream.make(frame).pipe(Transport.decode(S), Stream.runHead)`. 2068's `accept` decodes the
    hello on its own; a small `Transport.read(schema)(frame)` beside `decode` would serve every handler. Proof: the
    core's exports in `kalfa/transport/src/Transport.ts`.
-3. **The gateway's spans have no lock-wait or size measures.** Decision 0063's "record wide" would put the lock wait and
+3. **The gateway's spans have no lock-wait or size measures.** Decision 1807's "record wide" would put the lock wait and
    the frame size on `transport.serve`; the ticket asks for neither. A later Transport ticket can add them; before
    v0.0.0 no data is lost by waiting.
 

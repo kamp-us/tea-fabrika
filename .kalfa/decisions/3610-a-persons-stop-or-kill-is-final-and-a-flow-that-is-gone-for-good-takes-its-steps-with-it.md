@@ -1,22 +1,22 @@
 # A person's `stop` or `kill` is final, and a flow that is gone for good takes its steps with it
 
-0135 left as a take that `stop` or `kill` on a summoned process ends it and the root starts it again, so only `dismiss`
+3592 left as a take that `stop` or `kill` on a summoned process ends it and the root starts it again, so only `dismiss`
 meant gone for good, and no record said when a flow's steps end. We decided that `stop` and `kill` are final for every
 process, a step or a summoned one, and that a flow's steps end when the flow is gone for good and never on a restart. We
-chose final because a restart keeps the state (0140), so it brings back the same stuck process.
+chose final because a restart keeps the state (3609), so it brings back the same stuck process.
 
 ## Considered Options
 
-- `stop` or `kill` on a summoned process ends it and the root starts it again (0135's take): dropped, for the reason
+- `stop` or `kill` on a summoned process ends it and the root starts it again (3592's take): dropped, for the reason
   above.
-- `dismiss` as its own word for gone for good (0135, 0138): dropped. `stop` and `kill` now mean that, so fabsh knows
+- `dismiss` as its own word for gone for good (3592, 3595): dropped. `stop` and `kill` now mean that, so fabsh knows
   six words.
 
 ## Consequences
 
 - A flow is gone for good on `done!`, `stopped!`, `stop` and `kill`. Its steps end then: each is asked first and then
   killed, last started first.
-- A restart leaves the steps alone. The restarted flow has the same id and state (0140) and still needs them.
+- A restart leaves the steps alone. The restarted flow has the same id and state (3609) and still needs them.
 - A crash still restarts a process, with its id and state.
 - fabsh's six words are `ps`, `summon`, `stop`, `kill`, `help` and `exit`.
 - The cost of ending the steps: a builder in the middle of a push is cut off after a short wait, and a step can never

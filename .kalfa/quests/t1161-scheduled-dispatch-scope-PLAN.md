@@ -486,7 +486,7 @@ Pull request 1567 handed `scheduled.yaml` to this ticket, so it has no other wri
 
 ## Is this a setting?
 
-- **The default `changed`: not a setting, 90%.** 0069's test is "a pick between paths the code
+- **The default `changed`: not a setting, 90%.** 1827's test is "a pick between paths the code
   already has and tests", and both paths exist, but the default is 0590's ruling, "a branch's proof
   run runs only the tests its change reaches". A default of `full` would undo that for every start
   that gives no `-f`, so changing it is a decision, not an edit, and SC21 holds it the way SC16

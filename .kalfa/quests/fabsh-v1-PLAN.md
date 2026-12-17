@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0586, 0275, 0069, 0579, 0587 and 0594; body 85d87d3bf1a7
+Approved by the lead agent, builds 0586, 0275, 1827, 0579, 0587 and 0594; body 85d87d3bf1a7
 Plancheck-Version: 3
 
 # Plan: fabsh v1, today's terminal in a tile of next/, with its line editor, tsh's grammar, syntax highlighting and [terminal] settings in Ghostty's key names (ticket 1078)
@@ -170,10 +170,10 @@ Read in today's code: `apps/fabrika/src/window/terminal.ts`, `apps/fabrika/src/e
 
 ## What it builds on
 
-Each read whole: 0586 and 0159; 0275 (the shell is a regular program); 0276 (a tile shows one
+Each read whole: 0586 and 3678; 0275 (the shell is a regular program); 0276 (a tile shows one
 process); 0278 (each window runs its own prefix); 0170 (a start is checked against its sender);
-0256 (a program is one `Program.make`); 0069 (choices are settings) and
-[settings](../../direction/settings.md); 0109, 0549, 0550 and 0553 (pipes, for the fit check only);
+0256 (a program is one `Program.make`); 1827 (choices are settings) and
+[settings](../../direction/settings.md); 3173, 0549, 0550 and 0553 (pipes, for the fit check only);
 0583 (rooms, for the `#room` role only); 0460 (mono only for typed words: a terminal is typed text,
 so all mono is right here); 0456 (the design package is shared); 0579 (property laws with
 `it.prop` and Schemas); 0536 and 0581 (where real-resource tests run); the
@@ -311,7 +311,7 @@ A person in a browser tab types `countr` and Tab in tile `tile_01k`, which runs 
   history, OTP's `pg`; 70%. The doubt: a second shape, each `fabsh` process reading the history
   process's view, may fit better once a process can watch a view. That would not change a law).
 - A line that starts with `#` is a room line, so join's `#bug-17 <text>` reads; a `#` later in a line
-  is still a comment, as in tsh (0159's lines, 0586's join section; 85%).
+  is still a comment, as in tsh (3678's lines, 0586's join section; 85%).
 - A word still being typed is never the error role; it is judged once a space, an operator or Enter
   ends it (fish's behavior; 80%).
 - `cursor-style-blink` defaults to `false`, today's choice, where Ghostty blinks (today's

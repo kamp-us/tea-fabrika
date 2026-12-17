@@ -7,17 +7,17 @@ that exact message.
 
 ## Consequences
 
-- Tracker can report a comment as an event ([0144](0144-power-no-person-has-is-granted-to-one-program-and-a-process-nobody-started-has-only-its-programs-lines.md)).
+- Tracker can report a comment as an event ([3618](3618-power-no-person-has-is-granted-to-one-program-and-a-process-nobody-started-has-only-its-programs-lines.md)).
   Only a clear answer to the particular open question can become the flow's input. Ordinary discussion stays on the
   ticket. A comment gives Tracker no general right to send commands.
-- Identity looks up [the site's account id](0055-an-outside-account-is-linked-by-authorizing-our-app.md) and its
+- Identity looks up [the site's account id](1788-an-outside-account-is-linked-by-authorizing-our-app.md) and its
   current link. A name in the text proves nothing. The member must still belong to the project and may answer only
-  where permitted. Everyone known to be behind the message still counts (0143, 0149).
+  where permitted. Everyone known to be behind the message still counts (3617, 3630).
 - Only the first valid answer settles that question. A late answer from GitHub cannot answer a later question,
   even if the flow name is the same.
-- A [passkey proof covers one message](0085-a-passkey-only-approves-and-its-approval-covers-the-body.md). Linking
+- A [passkey proof covers one message](1911-a-passkey-only-approves-and-its-approval-covers-the-body.md). Linking
   an account supplies no such proof and admits no client key. A comment alone cannot supply the person's review
-  required for changes to CI (0145, 0147).
+  required for changes to CI (3625, 3628).
 
 For example, a member picks a camera view on the issue. If a pick in fabsh already settled that question, the
 second pick changes nothing. If the action requires a passkey proof, the comment alone leaves the question open.

@@ -5,7 +5,7 @@ decided that a bare first word means exactly one program, looked up in this orde
 `from` (the person's `profile.fab` included), then `/bin`, then every pack. In the packs exactly one match starts, and
 two or more are refused with both paths shown. There is no search order among packs and no path setting. A script brings
 every outside name in with `from <room> use <names>`, programs in `/bin` included. We chose this because programs exist
-only in `/bin` and `/packs` (0123), so the rooms to search are known, and because three earlier builds here refuse a
+only in `/bin` and `/packs` (3578), so the rooms to search are known, and because three earlier builds here refuse a
 duplicate name and never order one, while Unix orders and shadowing is its known trap.
 
 ## Considered Options
@@ -42,7 +42,7 @@ duplicate name and never order one, while Unix orders and shadowing is its known
 - Two people in one room can mean different things by the same bare word, because a `use` line belongs to the person's
   session.
 - The config key that says where a pack comes from is renamed from `from` to `source`, so the script's `from` is the
-  only `from`. 0114 now says `source`. Nothing built reads the key yet.
+  only `from`. 3430 now says `source`. Nothing built reads the key yet.
 
 The full answer, with its traces, is in [What is fabsh's folder tree, and how does a bare name resolve at the
 prompt?](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706).

@@ -83,7 +83,7 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   new record says in its context what it changed. The status is a Schema, not Markdown links in a
   string.
 - **Why:** MADR's status is "proposed | rejected | accepted | deprecated | … | superseded by
-  ADR-0123" ([MADR](https://adr.github.io/madr/)); Nygard's reversed record is kept and you "mark
+  ADR-3578" ([MADR](https://adr.github.io/madr/)); Nygard's reversed record is kept and you "mark
   it as superseded" ([Nygard](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)).
 - **Example:** `a pull request lands only on ci that saw main:4`, a whole
   reversal: `status: superseded by [0162](0162-no-friction-before-a-merge.md)`.

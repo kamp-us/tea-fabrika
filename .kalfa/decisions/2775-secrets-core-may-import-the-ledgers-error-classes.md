@@ -30,6 +30,6 @@ stands as written, and the status above stays `proposed`.
   `kalfa/secrets/src/Package.test.ts` reads every core file's imports and holds that line, as Permissions' L1 does,
   until per-package lint (https://github.com/kamp-us/tea-fabrika/issues/2544) can hold it as a rule.
 - `@kalfa/secrets/ledger` (`src/LedgerSlots.ts`) imports the Ledger's root whole. The stores import no Ledger.
-- Secrets' core now ranks above the Ledger in the import order (decision 0049). The Ledger's core imports no kalfa
+- Secrets' core now ranks above the Ledger in the import order (decision 1724). The Ledger's core imports no kalfa
   package but diagnostics, so no cycle forms.
 - A change to one of those six classes now reaches Secrets too.

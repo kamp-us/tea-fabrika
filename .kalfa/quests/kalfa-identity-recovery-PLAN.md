@@ -8,7 +8,7 @@ ticket is https://github.com/kamp-us/tea-fabrika/issues/2114. It builds on four 
 (https://github.com/kamp-us/tea-fabrika/pull/2836, `kalfa-identity-invite-PLAN.md`). The parent is
 https://github.com/kamp-us/tea-fabrika/issues/1766 with the owner's answers
 (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950, answers 5 and 9). Decisions 0023, 0024,
-0047, 0063, 0086, 0090 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2114`. It
+1712, 1807, 1912, 0090 and 0091 apply. Words: `kalfa/identity/GLOSSARY.md`. One pull request, `Closes #2114`. It
 touches only `kalfa/identity`. It adds two outside dependencies, `@noble/hashes` and `@scure/bip39`, both at 2.4.0, and
 imports nothing new from this repository: not `@kalfa/secrets`, and the Ledger still only through `Errors.ts`.
 
@@ -40,7 +40,7 @@ Each is a call under 80% that this plan builds on. None blocks the build: each i
   recovery will take out", and the glossary says a recovery is for a human who lost every device. So the lost devices,
   their client keys, keyed agents and any passkey go out (`recovered { sheet }`), and the sheet is `spent`. Why: a
   thief who holds a lost laptop is put out by the same step, and a leaked sheet used once is loud, since every device of
-  that human stops (decision 0086's reason for a one-use sheet). The other way is `next/`'s: the signed `added` names a
+  that human stops (decision 1912's reason for a one-use sheet). The other way is `next/`'s: the signed `added` names a
   `drops` list the human picks (`next/packages/libfabrika/src/access/Access.ts`, `Add.drops` and `AddSaw.old`). The
   industry leans that way: Keybase's paper key and Apple's recovery key let a new device in and leave the old ones for
   the human to revoke. That costs a list, two more reasons (a drop of another human's key, a drop of the signer) and a
@@ -86,7 +86,7 @@ Each is a call under 80% that this plan builds on. None blocks the build: each i
   that the key is a plain `ssh-ed25519` key: OpenSSH loads it, signs with it, and the signature checks against the
   public key Identity keeps. That is the law (Z1, Z2).
 - **Keybase paper keys** (Keybase's docs, from memory). A paper key is a device key printed as words; it provisions a
-  new device and is kept. Here the sheet is spent and replaced in the same change (0023, 0086), which shows a leaked
+  new device and is kept. Here the sheet is spent and replaced in the same change (0023, 1912), which shows a leaked
   sheet the first time it is used.
 - **Optimistic concurrency** (HTTP's `If-Match`, RFC 9110 13.1.1; event stores' expected version). A write names the
   version it read, and a newer version refuses it. 0090 does this for the whole log; `seen` does it for one human's
@@ -106,9 +106,9 @@ Each is a call under 80% that this plan builds on. None blocks the build: each i
 
 - Ticket 2114 and its comment; 1766 and every comment; 2113's, 2112's, 2111's and 2110's plans whole; 2123, 2124, 2118
   and 2812.
-- Decisions 0023, 0024 and 0086, read whole; 0047 (no kalfa code says the app's name), 0063 (spans).
+- Decisions 0023, 0024 and 1912, read whole; 1712 (no kalfa code says the app's name), 1807 (spans).
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` and every `kalfa/*/GLOSSARY.md`
-  for "recovery|sheet", "mnemonic|bip39|words", "hkdf|label" and "seen|expected revision". Only 0023, 0024, 0086 and
+  for "recovery|sheet", "mnemonic|bip39|words", "hkdf|label" and "seen|expected revision". Only 0023, 0024, 1912 and
   Identity's glossary speak to this.
 - The label: `rg -i "fabrika-recovery|hkdf|bip39|mnemonic"` outside `node_modules` finds the value
   `fabrika-recovery-v1` only in decision 0024. No code in today's app, `next/` or `kalfa/` holds it or derives a key
@@ -421,7 +421,7 @@ The recovery walker must draw a `seen` that is both past the head and before a c
 ## What fact is lost if it is not recorded now
 
 - **Which sheet let which device in, and which key replaced which sheet**: `spent { device }`, `replaced { replacedBy,
-  sheet }`, `added { addedBy }`. A leaked sheet's use must be traceable from the first time (0086).
+  sheet }`, `added { addedBy }`. A leaked sheet's use must be traceable from the first time (1912).
 - **The revision the device read**: `seen`, inside the signed text, kept forever in the log.
 - **Why each key went out**: `recovered { sheet }` beside `out` and `startedOver`.
 - Derived things wait: when a human's keys last changed rebuilds from the log, so `#keysAt` stays private.
@@ -510,7 +510,7 @@ laws-and-build (about 4 agent hours, most of it the recovery walker, its model a
   of kind `human` can make a new one, which replaces it. Recovery: by the sheet, every key of the human that was in goes
   out. Created: unchanged.
 - `kalfa/identity/README.md`: as in `## Files`.
-- No decision record. Each call picks how the code does what 0023, 0024, 0086 and answer 5 say. If the owner picks a
+- No decision record. Each call picks how the code does what 0023, 0024, 1912 and answer 5 say. If the owner picks a
   signed drops list over "every key goes out", that changes 0023's meaning of "what the recovery will drop" and earns
   a short decision then.
 

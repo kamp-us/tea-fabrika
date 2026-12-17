@@ -103,7 +103,7 @@ the change past the ticket. Listed in Findings.
 
 - `rg -il "restart reason|crash word|crashWord|down reason|stand-in"` and `rg -il "test-support|satisfies"` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`: no note rules on these words. Hits read:
-  `0102-land-is-fabrikalfas-last-job.md` (a GitHub stand-in, unrelated), `a-law-watches-calls-with-a-recorder.md`
+  `2638-land-is-fabrikalfas-last-job.md` (a GitHub stand-in, unrelated), `a-law-watches-calls-with-a-recorder.md`
   (a platform stand-in, unrelated), `effect-reach-for-what-ships.md` (use what effect ships: the `phase` literals).
 - `.kalfa/quests/follow-restart-reason-PLAN.md`: this plan follows its Calls 4, 5 and 7.
 - Open issues: `restart reason` and `again Start reason` searches find only this ticket.

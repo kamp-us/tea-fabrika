@@ -31,7 +31,7 @@ import { Referee } from "./Referee.ts";
 import * as RefereeSql from "./RefereeSql.ts";
 
 // Every ledger is a fresh node:sqlite file in its own temp folder. The test's scope closes the
-// connection, then removes the folder (0061).
+// connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p6-rings-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

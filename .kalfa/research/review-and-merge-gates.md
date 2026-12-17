@@ -42,7 +42,7 @@ Nothing here is a decision. It feeds the lead's pick.
    and the **patch id** of the change's own diff. The gate that enforces it is a step inside `ci-required`, which already runs
    on `merge_group`; it reads the record and re-checks the patch id when the queue builds. Set the queue to
    `ALLGREEN`. On a merge of main into the branch (no new code), the lead posts a second `review` run on the new head that says
-   "carried, same patch id". This matches the repo's own decision on the carry rule (`.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`).
+   "carried, same patch id". This matches the repo's own decision on the carry rule (`.kalfa/decisions/1819-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`).
 5. **Cost.** One more GitHub App to create and keep a key for. The gate lives in a workflow file that a pull request can
    edit. An admin merge still skips the gate, though it now shows up in GitHub's rule insights. A PR enqueued by hand without a
    verdict fails at the end of its queue run, not before.
@@ -65,7 +65,7 @@ Nothing here is a decision. It feeds the lead's pick.
 - **`ci-required` already runs on `merge_group`.** `.github/workflows/check.yaml` has `merge_group: types: [checks_requested]`.
   Its `changes` job already skips tests for a group whose tree and base tree a green pull request run already tested. That is
   the same idea as Gerrit's "same diff, new parent" rule, done on trees.
-- **The repo already settled the carry rule.** `.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`
+- **The repo already settled the carry rule.** `.kalfa/decisions/1819-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`
   says an approval covers a new change set "when its changes are the same, which is Gerrit's way", not GitHub's "always". The plan
   `.kalfa/quests/kalfa-git-diff-PLAN.md` (ticket https://github.com/kamp-us/tea-fabrika/issues/1933) builds the piece that
   decides it: `rangePatchId({ upstream, commit })`, compared between the approved tip and the new tip.
@@ -623,7 +623,7 @@ Read on 2026-11-26. Code and config were read at the commit named.
   `.agents/skills/lead/scripts/pr/PullRequestsGh.ts`, `.agents/skills/lead/scripts/botpush.mjs`,
   `.agents/skills/lead/scripts/ci-speed.test.ts`, `.github/workflows/check.yaml`,
   `.kalfa/decisions/0034-fabrika-owns-the-merge-queue.md`,
-  `.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`,
+  `.kalfa/decisions/1819-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`,
   `.kalfa/quests/kalfa-git-diff-PLAN.md`; the earlier research on the branch `research/merge-queue-defaults`
   (`.kalfa/research/merge-queue-defaults.md`); the pull request histories read through GraphQL on 2026-11-26.
   2026-12-04: the earlier research is now on main, at [merge-queue-defaults.md](./merge-queue-defaults.md).

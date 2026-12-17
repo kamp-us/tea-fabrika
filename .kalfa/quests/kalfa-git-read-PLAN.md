@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0047, 0048, 0049, 0063, 0076, 0079, 0089; body 10ecca308519
+Approved by the lead agent, builds 1712, 1715, 1724, 1807, 1878, 1882, 1981; body 10ecca308519
 Plancheck-Version: 3
 
 # Plan: @kalfa/git, read commits and refs from a repository, in memory and with the git binary (ticket 1932)
@@ -70,8 +70,8 @@ fetch and the credential slot (1938), the push plan and the pre-push hook (1939)
   later one wins), and the siblings 1933 to 1940 whole, so this plan leaves them their calls.
 - `kalfa/git/GLOSSARY.md`, `kalfa/AGENTS.md`, `.kalfa/glossary/GLOSSARY-MAP.md`, and the Identity
   glossary's words (for the author type's name).
-- Decisions 0047, 0048, 0049, 0050, 0063 and 0075 to 0088. Only 0063 (span form), 0079 (the commit id as
-  `vcs.ref.head.revision`; where spans go) and 0076 (the Ledger's own failure names) touch this package.
+- Decisions 1712, 1715, 1724, 1746, 1807 and 1874 to 1931. Only 1807 (span form), 1882 (the commit id as
+  `vcs.ref.head.revision`; where spans go) and 1878 (the Ledger's own failure names) touch this package.
   Issue https://github.com/kamp-us/tea-fabrika/issues/1870 holds the rule on failure names:
   `<Package>Unavailable` with a tagged `reason`, and plain `Unreachable` belongs to the Ledger alone.
 - The callers' protocols and gap answers: Delivery
@@ -207,7 +207,7 @@ kalfa/git/
 
 No `dependencies`, no `@kampus/vitest`, no `fast-check`: generators use Effect's own `Arbitrary`, so `/test`
 needs nothing but Effect and `@effect/vitest`. `@effect/vitest` is an optional peer, needed only by
-`/test`, as decision 0048 makes a vendor SDK an optional peer of the entry point that uses it. No build
+`/test`, as decision 1715 makes a vendor SDK an optional peer of the entry point that uses it. No build
 step and no `publishConfig` (call below): `kalfa/ci`, `kalfa/quality` and `kalfa/records` ship none.
 
 ### The values
@@ -345,7 +345,7 @@ What each call answers:
 - **Limits**: a walk or a merge-base answer past `limits.commits`, or a refs answer past `limits.refs`,
   fails with `TooMany`; a commit object past `limits.bytes` fails with `TooLarge`. Never a cut answer.
 
-### The spans (decision 0063)
+### The spans (decision 1807)
 
 `make` wraps each call in `Effect.fn("git.<call>")`. Attributes: OpenTelemetry's first, `kalfa.git.*` only
 where the registry has no name.
@@ -359,9 +359,9 @@ where the registry has no name.
 | isAncestor             | `git.isAncestor` | `vcs.ref.base.revision` = ancestor, `vcs.ref.head.revision` = of, `kalfa.git.ancestor` = the answer |
 | `/process` layer build | `git.open`       | `kalfa.git.version` = the version git printed                                                       |
 
-No message, name or email is ever an attribute (0063 keeps message text out), and the repository path is
+No message, name or email is ever an attribute (1807 keeps message text out), and the repository path is
 not either: it can hold a login name. The package imports no Telemetry, so the spans go wherever the
-running program's tracer sends them (decisions 0063 and 0079).
+running program's tracer sends them (decisions 1807 and 1882).
 
 ### /memory
 
@@ -481,7 +481,7 @@ ticket.
 | Delivery: after a crash, does main already hold the candidate                                                                  | `isAncestor(candidate, main)`                          | here             |
 | Delivery ruling 17: a queued change request main already holds; main moved by another hand, or backward                        | `readRefs`, `isAncestor`                               | here             |
 | Delivery: the base a change request's branch sits on                                                                           | `mergeBases(branch, main)`                             | here             |
-| Delivery: the branch's own commits, whether one is a merge commit, their authors in order (squash's co-authors, decision 0071) | `walk` (Commits with parents and author, oldest first) | here             |
+| Delivery: the branch's own commits, whether one is a merge commit, their authors in order (squash's co-authors, decision 1833) | `walk` (Commits with parents and author, oldest first) | here             |
 | Delivery: the carry rule                                                                                                       | patch id of a range                                    | 1933             |
 | Delivery: a merge commit candidate, its conflict files                                                                         | merge trees, write a commit, move a ref                | 1934             |
 | Delivery: rebase and stacked candidates; squash                                                                                | rebase; squash                                         | 1936; 1937       |
@@ -608,7 +608,7 @@ fails loudly. Each class has a plant that a generator without it would let pass.
 | I3, refs git makes that memory does not: a real annotated tag and a symbolic ref (`git symbolic-ref`) under the asked name fail `readRefs` with `RefNotCommit`, `points` `tag` and `symbolic`                                                                                                                                                                                                                                                                                                           | test                       | scenario: one tag and one symbolic ref, the two kinds `for-each-ref` reports                                   | skip refs that are not commits: red                                                                                                                                                                                                                                                                                                                                         | kalfa/git/src/ProcessRepository.integration.test.ts |
 | I4, opening: the layer opens on a real bare repository and puts the version in `git.open`; on a folder that is not a repository it fails with `NoRepository`                                                                                                                                                                                                                                                                                                                                            | test                       | scenario: one bare repository and one empty folder                                                             | let `rev-parse` find a repository above the path (no `--git-dir`): the empty folder inside a checkout opens, red                                                                                                                                                                                                                                                            | kalfa/git/src/ProcessRepository.integration.test.ts |
 | K1, the manifest: `kalfa/git/package.json` names no `@kalfa/`, `@kampus/` or `@tea-fabrika/` package, has no `dependencies`, has `effect` as its one required peer and `@effect/vitest` and `vitest` as optional peers, and exports exactly the list in the sketch                                                                                                                                                                                                                                      | test                       | scenario: the package's own manifest at head                                                                   | add `@kampus/vitest` to the dev dependencies: red                                                                                                                                                                                                                                                                                                                           | kalfa/git/src/Package.test.ts                       |
-| K2, nothing of this repo (decision 0047): no file git tracks under `kalfa/git/` holds `fabrika`, `kampus`, `kamp-us` or `.kalfa/`, in any letter case                                                                                                                                                                                                                                                                                                                                                   | test                       | scenario: the package's tracked files at head                                                                  | write `tea-fabrika` in the README: red                                                                                                                                                                                                                                                                                                                                      | kalfa/git/src/Package.test.ts                       |
+| K2, nothing of this repo (decision 1712): no file git tracks under `kalfa/git/` holds `fabrika`, `kampus`, `kamp-us` or `.kalfa/`, in any letter case                                                                                                                                                                                                                                                                                                                                                   | test                       | scenario: the package's tracked files at head                                                                  | write `tea-fabrika` in the README: red                                                                                                                                                                                                                                                                                                                                      | kalfa/git/src/Package.test.ts                       |
 | L1, no other package: an import of `@kalfa/*`, `@kampus/*`, `@tea-fabrika/*`, `next/` or a path out of the package, in any product file under `kalfa/git/src/`, is refused                                                                                                                                                                                                                                                                                                                              | lint                       | lint                                                                                                           | import `@kalfa/config/App` in `Repository.ts`: red                                                                                                                                                                                                                                                                                                                          | .oxlintrc.json                                      |
 | L2, no Node and no globals: in every product file, `ProcessRepository.ts` included, each line below is refused, one at a time, then undone                                                                                                                                                                                                                                                                                                                                                              | lint                       | lint                                                                                                           | `import { spawn } from "node:child_process"`; `import cp from "child_process"`; `import fs from "node:fs/promises"` (a two-part path, which a `/*` pattern misses); `import { NodeServices } from "@effect/platform-node"` in `ProcessRepository.ts`; `import { it } from "@effect/vitest"` in `Repository.ts`; `globalThis.process.env.PATH`; `console.log("x")`: each red | .oxlintrc.json                                      |
 | L3, only `/process` spawns: `import { ChildProcess } from "effect/process"` in `MemoryRepository.ts` or `Repository.ts` is refused; in `ProcessRepository.ts` it passes                                                                                                                                                                                                                                                                                                                                 | lint                       | lint                                                                                                           | the import in `MemoryRepository.ts`: red                                                                                                                                                                                                                                                                                                                                    | .oxlintrc.json                                      |
@@ -719,7 +719,7 @@ marks for the ids, and writes git's `shallow` file for a shallow history.
   and no caller here reads a tree. 1934 adds `tree` and `TreeId`; before the first release no saved data
   changes, and only this package's own tests build stores.
 - **`walk` answers whole commits, oldest first, 80%.** Delivery needs each commit's parents (a merge
-  commit fails a rebase) and authors in order (squash's co-authors, decision 0071), and the push plan
+  commit fails a rebase) and authors in order (squash's co-authors, decision 1833), and the push plan
   (1939) needs messages. One walk then costs two git processes, not one per commit. Oldest first is the
   order rebase replays and squash names authors in.
 - **A shallow repository fails every call that reads history, 80%.** The owner's line on 1750 is "a

@@ -14,7 +14,7 @@
 //   `sign` makes a hello the door admits.
 //
 // Each open builds the layer again over the same disk, as a new hands process would. The walk is
-// fast-check's `fc.commands`: each step is picked from the steps the state it reached allows (0093),
+// fast-check's `fc.commands`: each step is picked from the steps the state it reached allows (2350),
 // and the model is the oracle.
 //
 // Plants, each run once and undone (recorded in the tests step's field row): K1, make a new key when

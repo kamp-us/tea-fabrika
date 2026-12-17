@@ -1,14 +1,14 @@
 # Power no person has is granted to one program, and a process nobody started has only its program's lines
 
-0133 kept a program's own outside power, such as pushing as the code host's bot, as its own check with the process as
+3590 kept a program's own outside power, such as pushing as the code host's bot, as its own check with the process as
 asker, and it left open how that process is named. We decided the subject is the program. A line in the settings file
 grants the power to one program, never to a process name or to the app as a whole, and a process nobody started acts as
 its program and has only what such lines give it. We chose the program because a name is free the moment its process is
-gone (0140), and the whole app would put the bot's power within reach of a bug in any process.
+gone (3609), and the whole app would put the bot's power within reach of a bug in any process.
 
 ## Considered Options
 
-- A process name as the subject: not taken. A name is free the moment its process is gone (0140), so anyone could take
+- A process name as the subject: not taken. A name is free the moment its process is gone (3609), so anyone could take
   it.
 - The app as a whole as the subject, as the planned line with `app:fabrikalfa` as the pusher had it: not taken. A bug in
   any process, or text that fools an agent inside one, would reach the bot's power.
@@ -19,7 +19,7 @@ gone (0140), and the whole app would put the bot's power within reach of a bug i
 
 - The line's subject is the program, such as `program:fabrikalfa/merger`.
 - Both checks run: the input against its sender, then the outside act against the program.
-- A process nobody started may always emit events, since an event carries no power (0133). Anything more needs a line.
+- A process nobody started may always emit events, since an event carries no power (3590). Anything more needs a line.
   There is no all-powerful sender for the app.
 - Two cases, traced by hand:
 
@@ -37,7 +37,7 @@ gone (0140), and the whole app would put the bot's power within reach of a bug i
 - This names the asker that [How does a fabrikalfa program push a commit as the GitHub
   bot?](https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737) left open, and replaces its planned
   line.
-- [0157](0157-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md) answers the linked account question
+- [3674](3674-a-reply-from-a-linked-github-account-can-answer-a-flow-question.md) answers the linked account question
   for a reply to a flow's question on a ticket.
 - Checked on the makers' own pages: Linux's execve(2) page says that when the set-user-ID bit is set on the program
   file, the effective user ID of the calling process is changed to that of the owner of the program file. Left out,

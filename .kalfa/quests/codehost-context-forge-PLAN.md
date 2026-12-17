@@ -97,7 +97,7 @@ hold the line for every package, not just this one, and it lives in `kalfa/quali
 Finding.
 
 **Call 5, 80%: no ADR.** `.kalfa/kalfa.toml` says a ruling that a check enforces gets no ADR, its why sits beside the
-enforcement. F8's comment and the README carry the why. Like 0074 ("a laptop key is held, not locked in"), it names
+enforcement. F8's comment and the README carry the why. Like 1873 ("a laptop key is held, not locked in"), it names
 what the boundary is rather than building a wall that cannot hold.
 
 ## How others do it
@@ -134,7 +134,7 @@ what the boundary is rather than building a wall that cannot hold.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and the package's
   `GLOSSARY.md` for "mapUnsafe|context map", "trusted boundary|trust boundary|trusted code", "forge|forged|unforgeable",
   "lockdown|SES|hardened", "Context.empty|runtime context". The first two and the last find nothing. The "forge" hits
-  (0063, 0065, 0070, 0074, 0075, 0078, 0093) are about keys, admissions and verdicts; 0074 is the nearest in spirit
+  (1807, 1811, 1830, 1873, 1874, 1881, 2350) are about keys, admissions and verdicts; 1873 is the nearest in spirit
   (it names a boundary instead of building a wall that cannot hold). The "SES" hits in `.kalfa/patterns` are the word
   "uses" and similar, not SES. No note rules on Effect's context.
 - `.kalfa/quests/codehost-unforgeable-writes-PLAN.md` (2703) and `.kalfa/quests/codehost-memory-controls-PLAN.md`

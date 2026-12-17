@@ -37,14 +37,14 @@ and `Infinity`, and has an exact JSON Schema form. `config.watch.debounce` loses
 `DurationText`, so it refuses zero, negatives and both infinities; its refusal now says "a length of time above zero"
 and the rule in DurationText's words. `LongestWait` becomes a union: a whole zero with a unit (`0 seconds`, never wait)
 or `DurationText`, branded as today. Each value stays plain text and is decoded with `Schema.DurationFromString` where
-it is read, as decision 0089 says; no reader changes (`GitHubLive.ts:70,122`, `internal/start.ts:93`).
+it is read, as decision 1981 says; no reader changes (`GitHubLive.ts:70,122`, `internal/start.ts:93`).
 
 ## Searched first
 
 - The ticket (no comments). The brief: stay in `kalfa/github` plus `config.watch.debounce`; keep `PollInterval`
   branded; check `LongestWait` from https://github.com/kamp-us/tea-fabrika/pull/2730.
 - `rg -il "duration|length of time|poll|debounce|quiet window"` over `.kalfa/decisions`, `.kalfa/glossary`,
-  `.kalfa/patterns`, `.kalfa/runbooks` and each `GLOSSARY.md`: decision 0089 (a duration is text, decoded where it is
+  `.kalfa/patterns`, `.kalfa/runbooks` and each `GLOSSARY.md`: decision 1981 (a duration is text, decoded where it is
   read); `kalfa/config/GLOSSARY.md` "Duration text" (the word this plan uses); patterns `effect-state-and-time`,
   `effect-reach-for-what-ships`, `doc-comments`, `effect-tests-run-in-it-effect` (none rules on setting text).
   `kalfa/github` has no glossary.
@@ -105,7 +105,7 @@ and `Values` stay as they are. `PollInterval.Type` stays `string & Brand<"@kalfa
 import * as Setting from "../Declaration.ts";
 import { DurationText } from "./duration.ts";
 
-/** The setting itself. A length of time is duration text, as decision 0089 says, and is decoded to a `Duration` where the follower builds its window. */
+/** The setting itself. A length of time is duration text, as decision 1981 says, and is decoded to a `Duration` where the follower builds its window. */
 export const debounce = Setting.make("config.watch.debounce", DurationText).pipe(
   Setting.withDefault("100 millis"),
   Setting.withDescription(/* as today */),

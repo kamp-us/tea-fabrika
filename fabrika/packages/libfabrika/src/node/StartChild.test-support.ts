@@ -1,6 +1,6 @@
-// P42 slice 1 (ticket 770): the store `start_child` and `exit` run on, on node:sqlite (0062). This
+// P42 slice 1 (ticket 770): the store `start_child` and `exit` run on, on node:sqlite (1805). This
 // module owns the driver, so it acquires the folder and every database in a scope, and the scope
-// gives each file and handle back (0061). `probe.open` counts the handles still open, for L13.
+// gives each file and handle back (1802). `probe.open` counts the handles still open, for L13.
 // StartChild*.integration.test.ts run the laws over it, a part each, so CI can run the parts on
 // different machines.
 // Edge: Effect has no node:sqlite driver.

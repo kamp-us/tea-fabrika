@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // L1 (ticket 3221, decision 0110): the package's product files reach Cloudflare through the platform's own module and
+  // L1 (ticket 3221, decision 3196): the package's product files reach Cloudflare through the platform's own module and
   // types, never Alchemy. Its tests and test support may still deploy through Alchemy.
   // L2 (ticket 3205): one product file imports the platform's module, `cloudflare:workers`. The build lets any file
   // import it, since workerd gives it and no package does, so this rule keeps it from `/sqlite` or `/memory`, which run
@@ -12,7 +12,7 @@
         "patterns": [
           {
             "regex": "^(@alchemy\\.run/|alchemy(/|$))",
-            "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 0110). Only a test or test support file may deploy through Alchemy."
+            "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 3196). Only a test or test support file may deploy through Alchemy."
           },
           {
             "regex": "^cloudflare:",
@@ -39,7 +39,7 @@
             "patterns": [
               {
                 "regex": "^(@alchemy\\.run/|alchemy(/|$))",
-                "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 0110). Only a test or test support file may deploy through Alchemy."
+                "message": "@kalfa/ledger reaches Cloudflare through the platform's own module and types, never Alchemy (decision 3196). Only a test or test support file may deploy through Alchemy."
               }
             ]
           }

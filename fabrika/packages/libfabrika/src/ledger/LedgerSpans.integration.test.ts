@@ -48,7 +48,7 @@ import * as RefereeSql from "./RefereeSql.ts";
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 
 // Every ledger is a fresh node:sqlite file in its own temp folder. The scope it is opened in closes
-// the connection, then removes the folder (0061).
+// the connection, then removes the folder (1802).
 const folder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(join(tmpdir(), "p6-spans-"))),
   (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),

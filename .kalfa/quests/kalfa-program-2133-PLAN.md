@@ -191,7 +191,7 @@ export declare function answerOf<M extends { _tag: string }>(
 
 - `rg -il "tool|idempot|activity|toLayer|key"` and `rg -il "outside work|saved answer"` over `.kalfa/decisions`,
   `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/*/GLOSSARY.md`. Read: 0052 (the Tool's shape, key,
-  no `toLayer`, a defect leaves the step unconfirmed), 0046 (patch tea, file upstream the same day), 0065, 0068, 0090.
+  no `toLayer`, a defect leaves the step unconfirmed), 0046 (patch tea, file upstream the same day), 1811, 1825, 0090.
   Program's glossary (Tool, Deferred tool, Delivery id, whose _Avoid_ already reserves "key (a tool's)"). The Ledger's
   glossary (Entry id, Child id).
 - The protocol's comments on 1765 (Tool ruled, typed `Effect<Comment, ThreadLocked, Conversation>`, on "tea 0.30's

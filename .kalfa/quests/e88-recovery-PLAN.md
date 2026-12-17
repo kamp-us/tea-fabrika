@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0054, 0178, 0565, 0577, 0587, 0589; body 7c592decdaae
+Approved by the lead agent, builds 1787, 0178, 0565, 0577, 0587, 0589; body 7c592decdaae
 Plancheck-Version: 3
 
 # E88 recovery: reuse SSHSIG test support and restore test behavior
@@ -210,7 +210,7 @@ export const signedByHand = (
    sealed program's denial and hit-count assertions.
 8. Add the fix record, fresh-review record and evidence accounting below.
 
-The patch follows 0054 and patch-upstream-locally. Its gap was verified against
+The patch follows 1787 and patch-upstream-locally. Its gap was verified against
 installed source. First prove the address assertion red without the patch, then
 green with it. The lead files one upstream issue with that repro and patch, and
 records its full URL. Remove the patch when a release includes the fix.

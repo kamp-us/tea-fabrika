@@ -434,7 +434,7 @@ Estimate: 4 steps, $24
 
 ## Answered questions
 
-1. Is the journal mode a setting? No, by 0069's own test: nobody picks it, and a second value only
+1. Is the journal mode a setting? No, by 1827's own test: nobody picks it, and a second value only
    lets a test lean on the disk again. The lead's call, not the owner's.
 2. Should the 11 WAL files keep WAL? No: one value is the point of the ticket, and nothing in them
    needs WAL (each reopen closes first). The A5 re-timing checks the cost.

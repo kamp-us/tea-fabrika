@@ -188,7 +188,7 @@ it.effect.prop(
   INTEGRATION,
 );
 
-// P36.17 is kept. Its timing changes with 0138: no timer or alarm is needed.
+// P36.17 is kept. Its timing changes with 3595: no timer or alarm is needed.
 // Plant after build: leave a removed device's live connection open.
 it.effect.prop(
   "not built: P36 / P36.17 the added closes removed connections with 4003 and admits the new window through Gateway",

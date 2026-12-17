@@ -44,7 +44,7 @@ it at 32.5 s.
   provide another." The memory adapter already asks for `Digest.Digest` and never picks a layer
   (`kalfa/git/src/MemoryRepository.ts:789`), so the swap is the test edge choosing, as the pattern says.
 - `kalfa/git/src/Package.test.ts`: K1 refuses any repo package in the manifest but `@kalfa/quality` (the owner's yes of
-  2026-11-28, decisions 0047 and 0098). K4 pins `/test` to exactly `FetchTest`, `settings`, `suite`. Both shape this plan.
+  2026-11-28, decisions 1712 and 2563). K4 pins `/test` to exactly `FetchTest`, `settings`, `suite`. Both shape this plan.
 - `.kalfa/quests/kalfa-markdown-frontmatter-PLAN.md:201`: "Laws run in memory, so a literal `numRuns` passes
   `fabrika/runs-from-depth`." The depth rule is for real IO; an in-memory law may keep a literal count.
 - Ticket https://github.com/kamp-us/tea-fabrika/issues/2235 (open): moves tests outside `next/` to

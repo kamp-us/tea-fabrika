@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not today's frozen version and not `next/`. The
 ticket is https://github.com/kamp-us/tea-fabrika/issues/2137. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP). The branch stacks on 2136's
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP). The branch stacks on 2136's
 branch `umut/t2136-process-registry` (https://github.com/kamp-us/tea-fabrika/pull/3274, in the merge queue), whose
 registry is `kalfa/program/src/internal/registry.ts` and whose public face is `kalfa/program/src/Process.ts`. Delivery
 stays in memory; https://github.com/kamp-us/tea-fabrika/issues/2143 appends to the inbox on the ledger. It lands as one
@@ -99,7 +99,7 @@ until its first ready life. Each send is one `program.send` span. Nothing in the
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065 takes its words). `Name ! Msg` and `erlang:send/2` to a registered name nobody holds
+- **Erlang/OTP** (decision 1811 takes its words). `Name ! Msg` and `erlang:send/2` to a registered name nobody holds
   raise `badarg`; to a pid that died, the message is dropped with no error. Messages from one process to another arrive
   in the order sent; there is no order across senders. A supervisor's restart registers the name again on the new pid,
   and a send in between fails. `gen_server` registers the name before `init/1` runs. (From
@@ -125,7 +125,7 @@ until its first ready life. Each send is one `program.send` span. Nothing in the
 
 - `rg -il "Process\.send|NoProcess|no_process|noproc"`, `"restart owed|restart is owed"`, `"mailbox|inbox"` over
   `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/program`. Read: decisions 0009,
-  0020, 0065; the Program glossary (**Tool**, **Restart owed**, **Delivery id**, **Key**, **Input**).
+  0020, 1811; the Program glossary (**Tool**, **Restart owed**, **Delivery id**, **Key**, **Input**).
 - 2136's issue calls (journal key `<name>#<random id>` per start, saved answers forgotten when a name starts again, a new
   parent under a reused name owns the old children) and its plan's hand-off to 2137; 2133's U10; 1900's answers.
 - `unreachable-ledger.json`: `registryOf` is listed as read only by the laws until this send.

@@ -1,6 +1,6 @@
 # A revoke takes out the agents its key summoned
 
-Only an agent's own human may make it leave (0069), so a human whose every key was revoked would keep agents that
+Only an agent's own human may make it leave (1827), so a human whose every key was revoked would keep agents that
 nobody can dismiss, still running on that human's bill. An agent's join is signed by one key of kind `human`, and a
 revoke already takes a key out together with every key it let in. We decided the same rule holds for agents: revoking
 a key makes every agent that key summoned leave, and their subagents with them. A stolen device's agents go with the

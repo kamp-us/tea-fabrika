@@ -42,7 +42,7 @@ in-sample. The next three scheduled runs' time tables are the real check.
    repo** (90%). This is the repo's own pattern: `nextSamples`, `integrationSamples` and
    `e2eSamples` copy the observations into the test, and L5 holds each row to `row(samples)`.
    A new constant `fullSamples` does the same for `full`, with new law F3. One generator script,
-   kept in the lead's scratch folder and never committed (0113 bans shell and Python; a committed
+   kept in the lead's scratch folder and never committed (3427 bans shell and Python; a committed
    .ts would be a tool nobody runs again, since F3 already checks the numbers), writes both the
    JSON and the `fullSamples` block from the parsed job logs. No number is typed by hand.
 2. **Tooling rows go into `full`** (80%). The 23 tooling rows hardly change the two scheduled

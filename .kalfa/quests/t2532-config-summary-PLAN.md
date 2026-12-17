@@ -57,7 +57,7 @@ report(resolved);
   returns (https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run).
 - **Canonical log lines** (Stripe): one line per fact, with a fixed prefix so a plain `grep` finds it. gate.mjs already
   prefixes its line `gate: `; config.mjs's lines take `config: `.
-- **Twelve-factor config, ADR 0099**: one JSON repository variable, checked against a schema in the repo. This ticket
+- **Twelve-factor config, ADR 2523**: one JSON repository variable, checked against a schema in the repo. This ticket
   only shows what was resolved; it changes no rule of that decision.
 - **The in-repo shape to copy**: gate.mjs's `main()` returns `{ code, output, summary, line }` and its run block only
   appends to `$GITHUB_OUTPUT` and `$GITHUB_STEP_SUMMARY` (`.github/ci/gate.mjs`, the end of the file). `report()` is the

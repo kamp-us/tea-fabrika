@@ -604,7 +604,7 @@ const respondPlaced = ({ at, answer }: Placed): cf.Response => {
   return response;
 };
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (0058)
+// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (1797)
 export default {
   async fetch(request: cf.Request, env: Env): Promise<cf.Response> {
     const [, route, name, target, object, method] = new URL(request.url).pathname.split("/");

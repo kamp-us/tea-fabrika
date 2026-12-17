@@ -21,6 +21,6 @@ never enters the app's memory" was never a real reason to sign by hand.
 - The check that decides what the bot may do, and the record of it, belong to the grant step
   (https://github.com/kamp-us/tea-fabrika/issues/1967). A grant is still narrowed to the repositories and actions asked
   (https://github.com/kamp-us/tea-fabrika/issues/1954).
-- This amends decision 0050's line that Secrets' signing key signs the App login.
+- This amends decision 1746's line that Secrets' signing key signs the App login.
 - Not tried yet: `auth-app` inside a Cloudflare Worker. A spike runs it there before any build that depends on it. If
   it does not run there, this decision is opened again.

@@ -1,4 +1,4 @@
-Approved by the lead agent, builds decision 0099
+Approved by the lead agent, builds decision 2523
 
 # Plan: ticket 2504, monorepo M8: delete the custom test selection; turbo `--affected` drives CI
 
@@ -28,12 +28,12 @@ The lead weighs these before signing. Each lean is taken.
    `.github/ci/workflow-lint/config.ts` skips 0 and 1 everywhere ("switches aside"), so `fetch-depth: 0` and
    `TURBO_TELEMETRY_DISABLED: "1"` pass. That also passes `timeout-minutes: 1`, `retention-days: 1` and
    `max-parallel: 1`, which are counts, not switches. Main's old check.yaml had `retention-days: 1` on an upload.
-   Decision 0099 says a workflow file holds no tunable number. My lean: the build narrows the exemption, so
+   Decision 2523 says a workflow file holds no tunable number. My lean: the build narrows the exemption, so
    `timeout-minutes`, `max-parallel` and the `retention-days` input refuse every number, 0 and 1 included, and the
    exemption stays only for env values and other action inputs. The law gets class (n) below. The doubt: an input
    that is truly a count but not named here would still slip by, and the full fix (a list of switch places) is wider.
 2. **`ci-required` reads no review verdict, though the ticket's "Done when" asks for it (lean 90%).** Decision 0095
-   says that half of decision 0093 was never built, and no script writes a `review` status. A `ci-required` that
+   says that half of decision 2350 was never built, and no script writes a `review` status. A `ci-required` that
    required one would fail every queue entry. The brief puts it out of scope as ticket 2339, so this plan drops that
    line of the ticket. The ticket body should say so when M8 lands.
 3. **`config` and `ci-required` set no `timeout-minutes` (lean 85%).** The deleted `jobs` lint family held every job
@@ -45,7 +45,7 @@ The lead weighs these before signing. Each lean is taken.
 
 M8 deletes the repo's own test selection: the change classifier, the shard tables and their sequencer, the selection
 of related tests, and the legs that split the next project. Turbo's `--affected` and its cache do that job now
-(decision 0099). `check.yaml` becomes three jobs: `config`, `turbo` and `ci-required`. Every number the turbo job uses
+(decision 2523). `check.yaml` becomes three jobs: `config`, `turbo` and `ci-required`. Every number the turbo job uses
 comes from the `CI_CONFIG` repository variable, resolved by `.github/ci/config.mjs` with a default beside each key.
 The step that canceled the whole run when a job went red is gone, since it made a real failure read as "cancelled".
 
@@ -53,11 +53,11 @@ The step that canceled the whole run when a job went red is gone, since it made 
 
 - **Turborepo:** `turbo run <task> --affected` picks the packages a change reaches from git's diff against
   `TURBO_SCM_BASE`, plus the packages that depend on them, and replays a task whose hash matches from the cache
-  (turbo.build docs, "Running tasks" and "Caching"; not fetched in this step, read through decision 0099).
+  (turbo.build docs, "Running tasks" and "Caching"; not fetched in this step, read through decision 2523).
 - **GitHub Actions:** a required check that is skipped counts as passed, so the one required job runs with
   `if: always()` and judges `needs` itself. That is the common "all green" job pattern (GitHub docs on required
   status checks; not fetched in this step, the reason is written in `check.yaml`'s own comment).
-- **Twelve-factor config:** a value that is tuned comes from the environment, not from the code. Decision 0099 applies
+- **Twelve-factor config:** a value that is tuned comes from the environment, not from the code. Decision 2523 applies
   it as one JSON repository variable, `CI_CONFIG`, so tuning needs no commit.
 
 ## What M8 deletes and what it adds
@@ -77,7 +77,7 @@ deleted. By kind:
 (283) and `vitest.shards.full.json` (381); `.github/ci/shard-rows.ts` (131) and its test (404), with its partition
 law. The workflow-lint families of the removed jobs and their tests: changes, classify, record, typecheck-job,
 next-job, related, fail-fast, jobs, token and the old check-job. The broad-run refusal in `vitest.hostrun.ts` goes
-too (decision 0099's D4: `TURBO_CONCURRENCY` caps the laptop instead); the refusal of an `.integration.` file on the
+too (decision 2523's D4: `TURBO_CONCURRENCY` caps the laptop instead); the refusal of an `.integration.` file on the
 laptop stays. The root's last internal dependency, `@kampus/vitest`, leaves the root `package.json`.
 
 **Added.** `.github/ci/config.mjs` (147 lines): the defaults, the relations and the resolve step.
@@ -234,7 +234,7 @@ The one review of the whole diff checks at least these. Each says what to plant 
 | The 35 deleted files, among them `vitest.changed.ts`, `.github/ci/changes.mjs`, `.github/ci/legs.ts`, `.github/ci/related.ts`, `.github/ci/shard-rows.ts` and `vitest.shards.ts`                                                                    | built                      | 16,314 deleted         |
 | `.github/ci/gate.mjs`, `scripts/kalfa-config.test.ts`, the rest of the `.github/ci` package                                                                                                                                                         | read, unchanged            | 0                      |
 
-No new domain word: `CI_CONFIG` and the config keys are names from decision 0099, so no glossary change.
+No new domain word: `CI_CONFIG` and the config keys are names from decision 2523, so no glossary change.
 
 ## Size
 
@@ -244,7 +244,7 @@ No new domain word: `CI_CONFIG` and the config keys are names from decision 0099
 
 ## Is this a setting?
 
-Yes, by design: every number is a `CI_CONFIG` key with its default in `config.mjs` (decision 0099). The runner's 4
+Yes, by design: every number is a `CI_CONFIG` key with its default in `config.mjs` (decision 2523). The runner's 4
 cores in the concurrency relation is not a setting: it is a fact of `ubuntu-latest`, written once in `config.mjs`.
 
 ## What fact is lost if not recorded now
@@ -282,9 +282,9 @@ plant has not run on this head, so that fact does not exist yet and the build re
 - The pull request body's "Numbers" section says 20,189 lines deleted and 781 added across 68 files. The head
   `52171a6` shows 20,584 deleted and 2,224 added across 75 files (`git diff --shortstat origin/main...HEAD`). The body
   needs that one line updated.
-- Decision 0099 says `CI_CONFIG` is "checked against a schema kept in the repo". `config.mjs` checks by hand, not with
+- Decision 2523 says `CI_CONFIG` is "checked against a schema kept in the repo". `config.mjs` checks by hand, not with
   Effect Schema, because the runner's own Node runs it with no install. That matches the decision's intent; the review
-  may say whether the word "schema" in 0099 needs a note.
+  may say whether the word "schema" in 2523 needs a note.
 
 ## Open questions
 

@@ -1,6 +1,6 @@
 # A program's declaration is four maps from a name to a plain Schema
 
-0131 agreed in direction that a program's declaration gets an `events` slot written in Effect's `Entity` shape, a list
+3588 agreed in direction that a program's declaration gets an `events` slot written in Effect's `Entity` shape, a list
 of named makers, and the first prototype was written that way. We decided that
 `Program.make(name, { args, inputs, events, outputs })` takes four maps, each from a name to a plain Effect Schema, with
 no makers of our own, and that the handlers still come separately. We chose this because it is the least to read and to
@@ -31,8 +31,8 @@ const Ci = Program.make("ci", {
   half of them with no guide to read. All 18 compiled and passed on the first try. So the trial cannot tell the forms
   apart, and the choice rests on size: the library a writer reads was 41 lines for this form, 65 for the list and 83
   for the map of makers. It was one task, one small model and a type check only.
-- An output has its own schema and is worked out from states, as 0131 says. Where the function that works it out sits
+- An output has its own schema and is worked out from states, as 3588 says. Where the function that works it out sits
   beside the handlers is not designed here.
 - The form has no place of its own for a fact about one input or event. If one is ever needed, a Schema can carry it as
   an annotation without changing the shape.
-- This rewrites a shipped API, as 0131 already said, and is not built.
+- This rewrites a shipped API, as 3588 already said, and is not built.

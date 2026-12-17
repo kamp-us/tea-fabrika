@@ -4,7 +4,7 @@
 import * as Setting from "../Declaration.ts";
 import { DurationText } from "./duration.ts";
 
-/** The setting itself. A length of time is duration text, finite and above zero, as decision 0089 says, and is decoded to a `Duration` where the follower builds its window. */
+/** The setting itself. A length of time is duration text, finite and above zero, as decision 1981 says, and is decoded to a `Duration` where the follower builds its window. */
 export const debounce = Setting.make("config.watch.debounce", DurationText).pipe(
   Setting.withDefault("100 millis"),
   Setting.withDescription(

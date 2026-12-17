@@ -5,7 +5,7 @@ Plancheck-Version: 3
 
 This is the kalfa packages, `kalfa/config`, new work. It is neither today's frozen version nor `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2000, found by the plan for
-https://github.com/kamp-us/tea-fabrika/issues/1840. It builds the consequence of decision 0088 that Configuration's
+https://github.com/kamp-us/tea-fabrika/issues/1840. It builds the consequence of decision 1931 that Configuration's
 error says where it came from as data, and the owner's answer on CLI's protocol
 (https://github.com/kamp-us/tea-fabrika/issues/1751#issuecomment-7083852422) that Configuration's errors each say which
 diagnostic they are. Words: `kalfa/config/GLOSSARY.md` and `kalfa/diagnostics/GLOSSARY.md`, both unchanged.
@@ -26,7 +26,7 @@ are https://github.com/kamp-us/tea-fabrika/issues/2099's, which waits on this on
 SettingsError { reason: "invalid", file: "~/.demo/demo.toml", line: 2, message: "~/.demo/demo.toml, line 2: net.port is not ..." }
 SettingsError { reason: "invalid", file: undefined, line: undefined, message: "DEMO_NET_PORT is not a valid value. ..." }
 
-// After: the place is data, of one of the four kinds decision 0088 names.
+// After: the place is data, of one of the four kinds decision 1931 names.
 SettingsError { reason: "invalid", place: { _tag: "home", path: "~/.demo/demo.toml", line: 2 }, fault: "net.port is not ...", closing: "demo did not start." }
 SettingsError { reason: "invalid", place: { _tag: "environment", name: "DEMO_NET_PORT" }, fault: "DEMO_NET_PORT is not ...", closing: "demo did not start." }
 
@@ -39,7 +39,7 @@ error.diagnostic   // Diagnostic.carry(config/invalid, { message: fault, place, 
 The plan waited on two questions. The lead answered both yes, so the build can start:
 
 1. **2099's third criterion narrows to "every settings error that has a place carries a diagnostic".** An error with
-   no place carries none, and `kalfa` ends that run with exit code 2. Why: decision 0084 already says a failure with
+   no place carries none, and `kalfa` ends that run with exit code 2. Why: decision 1906 already says a failure with
    no diagnostic is exit code 2, and `kalfa/cli/src/internal/run.ts` already does that. The faults with no place are a
    snapshot stream, a bad command line or a bug in the program: a run that did not finish. Giving them a made-up place
    or making Diagnostics' place optional would go against settled rules (see the next list).
@@ -51,13 +51,13 @@ The plan waited on two questions. The lead answered both yes, so the build can s
 Settled by reading:
 
 - **A fault with no place carries no diagnostic, and `kalfa` ends that run with exit code 2.** 85% sure. Decision
-  0084 says "a subcommand that fails with an error that carries a diagnostic ends with exit code 1 ... Any other
+  1906 says "a subcommand that fails with an error that carries a diagnostic ends with exit code 1 ... Any other
   failure stays exit code 2", and `kalfa/cli/src/internal/run.ts` (`exitCode`, `failedWith`) prints
   `kalfa: <message>` and answers 2 for any failure it reads no diagnostic from. So the faults with no place (listed by
   file and line under "Where each place comes from") read as a run that did not finish, which is what they are: a
   snapshot stream, a bad command line, a bug in the program. 2099's third criterion, which today says every error
   carries one, narrows to errors that have a place (the lead's answer 1). The other ways are worse under settled
-  rules: `.` would make "the whole repo" also mean "nowhere", which 0088 rejected for "somewhere else", and a
+  rules: `.` would make "the whole repo" also mean "nowhere", which 1931 rejected for "somewhere else", and a
   diagnostic with no place reopens Diagnostics' five fields.
 - **The codes start `config/`.** The Diagnostics README's example (`config/unknown-setting`) and the owner's answer
   on 1751 ("declares its `config/...` codes") settle the root. Each code is its reason's word, except `unknown`, which
@@ -67,11 +67,11 @@ Settled by reading:
 
 - **Cargo** records where each config value came from as a kind: a file path, an environment variable, or a
   command-line option (`Definition::Path`, `Definition::Environment`, `Definition::Cli` in
-  https://github.com/rust-lang/cargo/blob/master/crates/cargo-util-config/src/definition.rs, cited by decision 0088;
+  https://github.com/rust-lang/cargo/blob/master/crates/cargo-util-config/src/definition.rs, cited by decision 1931;
   not fetched again for this plan). Its error for a bad value names the definition. That is this plan's shape: the
   error holds the kind, and the text is made from it.
 - **git** prints a value's origin type with `git config --show-origin` (`file:`, `command line:`, `blob:`), per
-  https://git-scm.com/docs/git-config (cited by 0088; not fetched again).
+  https://git-scm.com/docs/git-config (cited by 1931; not fetched again).
 - **Effect 4.1.3's CLI** (read in the installed source for the carry plan, `src/cli/CliError.ts`): what to show is a
   getter on a `Schema.TaggedError`, read by a reader that takes any error. `Diagnostic.fromError` is that reader, and
   this plan writes the getter.
@@ -399,7 +399,7 @@ the search and moves any other read the same way; `TomlParser.test.ts` reads the
 
 - `Diagnostic.Place`, `Diagnostic.carry`, `Diagnostic.make` and `Diagnostic.fromError` in
   `kalfa/diagnostics/src/Diagnostic.ts`: used as they are. Searched the package for a place made from a Configuration
-  file name (none: 0088 says the package never reads the home folder).
+  file name (none: 1931 says the package never reads the home folder).
 - The `message` getter in kalfa/config/src/internal/error.ts: searched the kalfa packages for a message made from
   fields (`rg -n "get message" kalfa`); `kalfa/cli/src/internal/failure.ts` is the shape copied. The opening keeps
   today's `opening` function, fed from the place.
@@ -479,12 +479,12 @@ Estimate: 5 steps, $50
 - A comment on https://github.com/kamp-us/tea-fabrika/issues/2099, by the lead: its third criterion narrowed to
   "every settings error that has a place carries a diagnostic", with an error with no place ending the run with exit
   code 2 (the lead's answer 1).
-- No decision record: the lead's two answers follow 0084, 0088 and the answer on 1751.
+- No decision record: the lead's two answers follow 1906, 1931 and the answer on 1751.
 
 ## What fact is lost if it is not recorded now
 
 Which kind of place each fault is. Today the call site knows it is the user file, or a flag, and writes a string;
-after that, only a parse of the name or the message could get it back, which 0088 rules out. A later reader of the
+after that, only a parse of the name or the message could get it back, which 1931 rules out. A later reader of the
 code could also put `file` back beside `place` for convenience; the class's doc comment says why there is one field.
 
 ## What this cannot tell us

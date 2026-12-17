@@ -4,7 +4,7 @@ This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not tod
 ticket is https://github.com/kamp-us/tea-fabrika/issues/2135. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
 https://github.com/kamp-us/tea-fabrika/issues/1900. Supervision is ruled by decision 0007 (`otp-supervision-per-program`)
-and decision 0065 (`program-processes-follow-otp`). It is step 1 of the build order in
+and decision 1811 (`program-processes-follow-otp`). It is step 1 of the build order in
 https://github.com/kamp-us/tea-fabrika/issues/3189#issuecomment-7404166848. It builds on 2127 (Init,
 https://github.com/kamp-us/tea-fabrika/pull/3230) and 2128 (typed errors and defects), both merged, and on 2129's `runLife`
 (https://github.com/kamp-us/tea-fabrika/pull/3246, open). It lands as one pull request.
@@ -87,7 +87,7 @@ failure under `defect` would keep mail for a restart that never comes. That argu
 ## Searched first
 
 `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "supervis", "restart polic" and
-"exit reason". Hits read: decisions 0007, 0065, 0048; patterns `effect-state-and-time.md` (today's hand-built supervisor
+"exit reason". Hits read: decisions 0007, 1811, 1715; patterns `effect-state-and-time.md` (today's hand-built supervisor
 in `next/packages/libfabrika/src/runtime/Runner.ts`), `effect-differences-say-why.md` (row: "The supervisor's backoff as
 a saved tea machine, not a `Schedule`, because a `Schedule` cannot be saved across a sleep") and
 `effect-tagged-value-is-matched.md`. Also read: `kalfa/program/GLOSSARY.md` and `README.md`, the plans for 2127, 2128 and
@@ -425,7 +425,7 @@ when the app stops, by design; the ledger records come with `@kalfa/program/ledg
 
 ## Records
 
-The plan writes no decision: every call here follows 0007, 0065, 1783 or #1900, or is the build's choice. The glossary lines
+The plan writes no decision: every call here follows 0007, 1811, 1783 or #1900, or is the build's choice. The glossary lines
 above land with the pull request.
 
 ## What this cannot tell us

@@ -14,7 +14,7 @@ https://github.com/kamp-us/tea-fabrika/issues/1890.
 - `@kalfa/cli` catches Configuration's typed errors and reports them under `config/...` codes it declares itself:
   rejected, because every new Configuration error needs a line in CLI, and no other package could do the same.
 - Configuration imports `@kalfa/cli`: rejected, because CLI imports Configuration for `kalfa config`, and the ranked
-  import order allows no cycle (decision 0049).
+  import order allows no cycle (decision 1724).
 
 ## Consequences
 

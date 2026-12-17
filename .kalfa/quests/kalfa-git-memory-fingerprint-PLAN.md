@@ -17,7 +17,7 @@ M8, changes the store in place in each way it can change and checks that the fin
 
 - `rg -il "fingerprint|snapshot|in place"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
   `.kalfa/runbooks`: no note decides how a test fingerprint is built. Hits were about other things (patterns on Effect
-  services, settings, recorders). [0098](../decisions/0098-each-package-owns-its-own-parts.md) holds: all work stays in
+  services, settings, recorders). [2563](../decisions/2563-each-package-owns-its-own-parts.md) holds: all work stays in
   `kalfa/git`.
 - `kalfa/git/GLOSSARY.md` lists "snapshot" as an _Avoid_ word for Commit and Tree, and "fingerprint" as an _Avoid_ word
   for Patch id. So the new function keeps the name it already has in the tests, `held`, and the new type is `Plain`. No

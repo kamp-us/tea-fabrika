@@ -1,4 +1,4 @@
-// The sealed proof a right's check gives (0526, after phoenix's `Grant`, 0107). Only `Rebac.ts`
+// The sealed proof a right's check gives (0526, after phoenix's `Grant`, 2924). Only `Rebac.ts`
 // imports this file, and `mint` is the one way to make a proof. It is not a Schema, so nothing
 // decodes one. What a proof needs again, the key it is provided under and its own check, is kept
 // in a registry no other file can reach, so it never widens the proof's type.

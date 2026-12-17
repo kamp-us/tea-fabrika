@@ -1,7 +1,7 @@
 // P12, fabrika/. A single real SQLite part, reopened as an object would be on storage wake.
 // P37 already owns manager traversal. Here the new adapter must not alias multiple parts.
-// The laws, and no driver (0062): a runner in the module that owns a driver calls
-// `RecordPartTest.suite(open)`, and `open` acquires each store in a scope (0061).
+// The laws, and no driver (1805): a runner in the module that owns a driver calls
+// `RecordPartTest.suite(open)`, and `open` acquires each store in a scope (1802).
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

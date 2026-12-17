@@ -68,8 +68,8 @@ config and `.github/`). Decided design: the release answer
 - **Decisions.** `rg -il` for "changeset", "trusted publish", "npm publish", "pkg.pr.new", then "publish" and
   "release": [0095](../decisions/0095-landing-relies-on-ci-and-the-merge-queue.md) (landing is CI plus the merge queue),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md) (every version in the catalog),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md), [0100](../decisions/0100-skills-say-what-good-looks-like.md)
-  (standard tools first), [0110](../decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md) (kalfa is
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md), [2602](../decisions/2602-skills-say-what-good-looks-like.md)
+  (standard tools first), [3196](../decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md) (kalfa is
   published). None settles anything here beyond what the inputs say. `GLOSSARY-MAP.md` lines 134 to 136: Delivery's
   **changeset is a commit**, so this plan calls Changesets' file a **release note** (see Words).
 - **demlik** (via `gh api`): `.github/workflows/{publish,build}.yaml`, `scripts/publish-pending.mjs` (about 500 lines

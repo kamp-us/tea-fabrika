@@ -1,6 +1,6 @@
 # A key on a person's laptop is held, not locked in
 
-A `kalfa` command needs its own client key on a person's laptop (0072), and no secret store built so far keeps one there. We decided that Secrets gets two stores for it, both of which hold the key's bytes and sign in our own process: `/keychain`, the system's own store on macOS, Linux and Windows, and `/file`, key files only their owner can read. We chose holding because no plain storage stops another program the same person runs from using a key; the routes differ only in whether the key can also be copied. The routes that prevent copying each cost more than that is worth here: macOS cannot lock in an Ed25519 key, `ssh-agent` forgets a key at a restart, and the system keys need native code we would write and keep per system. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1861, and the facts are in `.kalfa/research/key-on-a-laptop.md` on its research branch.
+A `kalfa` command needs its own client key on a person's laptop (1853), and no secret store built so far keeps one there. We decided that Secrets gets two stores for it, both of which hold the key's bytes and sign in our own process: `/keychain`, the system's own store on macOS, Linux and Windows, and `/file`, key files only their owner can read. We chose holding because no plain storage stops another program the same person runs from using a key; the routes differ only in whether the key can also be copied. The routes that prevent copying each cost more than that is worth here: macOS cannot lock in an Ed25519 key, `ssh-agent` forgets a key at a restart, and the system keys need native code we would write and keep per system. The design ticket is https://github.com/kamp-us/tea-fabrika/issues/1861, and the facts are in `.kalfa/research/key-on-a-laptop.md` on its research branch.
 
 How it works:
 
@@ -18,7 +18,7 @@ How it works:
 
 ## Consequences
 
-- A program a person runs can copy the client key, not only use it. Revoking the command's key on that device (0072) is the answer, and the acts that must be a person's own are guarded by a passkey proof (0073).
+- A program a person runs can copy the client key, not only use it. Revoking the command's key on that device (1853) is the answer, and the acts that must be a person's own are guarded by a passkey proof (1857).
 - The client key's declaration accepts the place in memory on a laptop.
 - A given signing key, such as a GitHub App's key for the lead tooling, uses the same two stores. A person puts it in by hand, because kalfa never takes a value in.
 - A pick made at accept can go stale: a Linux machine that later gets a keyring stays on the file store until a person changes the route.

@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not today's frozen version and not `next/`.
 The ticket is https://github.com/kamp-us/tea-fabrika/issues/2136. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP). The branch stacks on 2133's
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP). The branch stacks on 2133's
 unmerged branch `umut/t2133-quick-tool` (a quick Tool) with main merged in, so 2135's `Program.supervise` and
 `Supervisor` (https://github.com/kamp-us/tea-fabrika/pull/3253) are here too. It lands as one pull request, after 2133.
 
@@ -68,7 +68,7 @@ These are the calls under 80%. The owner is away, so each is a lane call the lea
 6. **The plain service's calls take `{ id, caller? }` (65%).** Outside a program there is no process to be the parent,
    so the caller is the app (no parent). The core's own tool fills `caller` with the step's process. Code outside
    could name another process as its caller; that only reaches `NotChild`, which guards against mistakes, not attacks.
-   Who may start or end anything is the app's guard (decision 0065), as in OTP, where whoever holds a supervisor's ref
+   Who may start or end anything is the app's guard (decision 1811), as in OTP, where whoever holds a supervisor's ref
    may call `terminate_child` on it. The other way is a symbol-keyed method only this package names, which every
    stand-in `Process` then has to build.
 
@@ -124,7 +124,7 @@ name and the pid. Nothing in the core checks who may start: a guard pipes onto t
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065 takes its words). `supervisor:start_child/2` answers `{ok, Child}`, or
+- **Erlang/OTP** (decision 1811 takes its words). `supervisor:start_child/2` answers `{ok, Child}`, or
   `{error, already_present}` when the child spec is there but its process is not running, or
   `{error, {already_started, Child}}`, or `{error, Reason}` when `init` failed. `terminate_child/2` answers `ok` or
   `{error, not_found}`; it sends `shutdown`, waits the child spec's `shutdown` time (5000 ms by default for a worker),
@@ -150,7 +150,7 @@ name and the pid. Nothing in the core checks who may start: a guard pipes onto t
 
 - `rg -il "startChild|whereis|terminateChild"`, `"exit reason|taken_over|noproc"`, `"registry"`, `"process name"`,
   `"pid"`, `"already_present|NotChild"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
-  `.kalfa/runbooks` and `kalfa/program/GLOSSARY.md`. Read: decisions 0065, 0066, 0007, 0009; the Program glossary;
+  `.kalfa/runbooks` and `kalfa/program/GLOSSARY.md`. Read: decisions 1811, 0066, 0007, 0009; the Program glossary;
   `GLOSSARY-MAP.md` (Program's registry is Agents' list).
 - Earlier plans' hand-offs to 2136: 2127 (typed init failure), 2128 (the exit mapping lean: input ends `normal`,
   interrupt `killed`, defect `defect`), 2133 (put the process name in the tool key), 2135 (the typed-init lean, process

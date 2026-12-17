@@ -117,7 +117,7 @@ const currentTrace: Effect.Effect<Option.Option<Tracer.ExternalSpan>> = Effect.g
  *
  * Each call ends one span of kind `client`, `ledger.<call>`, with `rpc.system.name` `kalfa_transport`, `rpc.method` `Ledger/<call>`, and `error.type` the
  * error's tag (`_OTHER` for a defect) when it failed. A read's and a list's span lasts their stream's life, and a wait's covers every time it asked. Its
- * trace rides the call's frame, so the app's spans join it. No stream, id, type, body or metadata goes on it. On the span log (decision 0079) it makes no
+ * trace rides the call's frame, so the app's spans join it. No stream, id, type, body or metadata goes on it. On the span log (decision 1882) it makes no
  * span at all and sends no trace.
  *
  * A wait the far end parked asks again, with the same `ref`, at each `Wake` of its stream, and after `recheck` (`RECHECK` when left out) with none: a wake

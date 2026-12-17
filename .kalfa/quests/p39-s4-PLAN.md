@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0102, 0105, 0171, 0061, 0045, 0178, 0536; body bdd9a6909d64
+Approved by the lead agent, builds 2638, 2775, 0171, 1802, 0045, 0178, 0536; body bdd9a6909d64
 Plancheck-Version: 3
 
 ```ts
@@ -37,13 +37,13 @@ the caller's own key) and `jobs.wait` (park until a new request names that key),
 `target:<fingerprint>` that `Jobs.request` writes in the same transaction as the job. This is
 Kubernetes' list-then-watch: the kubelet lists the pods bound to its node, then watches from that
 version. **Confidence: 75%.** The doubt: it is new wire, and it names a new stream. What would
-settle it: the lead's read against 0102, whose text says "`jobs.take` is the only way work reaches a
+settle it: the lead's read against 2638, whose text says "`jobs.take` is the only way work reaches a
 machine". `jobs.list` gives pointers (id and process), never the command, so take stays the only
 door. The other ways weighed are in [How others do it](#how-others-do-it).
 
 Nobody sees or presses anything in this part. It is still built as a draft pull request that
 waits for the owner's look, and is not merged on the lead's lean: the call above is under 80% and
-adds wire beside a sentence of 0102.
+adds wire beside a sentence of 2638.
 
 ## What lands now, and what waits
 
@@ -83,7 +83,7 @@ Fetched on 2026-11-15, unless marked.
 - **GitHub Actions self-hosted runner.** It "connect[s] to GitHub to receive job assignments" over
   outbound HTTPS on port 443, and a job with no online runner stays queued, failing after 24 hours
   ([self-hosted runners reference](https://docs.github.com/en/actions/reference/runners/self-hosted-runners)).
-  Kept: the hands dial out and are never dialed. Left: no 24-hour timeout, since 0102 says a job
+  Kept: the hands dial out and are never dialed. Left: no 24-hour timeout, since 2638 says a job
   whose host is lost waits for a person.
 - **Buildkite agent.** `ping-mode` "selects available protocols for dispatching work to this
   agent", preferring streaming and falling back to polling, and `spawn`, how many jobs run at once,
@@ -110,9 +110,9 @@ Fetched on 2026-11-15, unless marked.
 | Way                                            | What it costs       | Why not                                                                                 |
 | ---------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
 | Give the hands a process id at start           | Nothing on the wire | A process is a generation: it changes on every restart, so the hands go deaf            |
-| Make `process` optional on `jobs.take`         | One optional field  | Two programs asking at once would answer `ambiguous`, and 0102's sketch names `process` |
-| Poll `jobs.take` per known process             | No new call         | Still needs the process list, and every poll wakes two Durable Objects (0105's cost)    |
-| Let hands call `ledger.read` and `ledger.wait` | No new call         | Opens every stream to a key 0102 says reads no person-only view                         |
+| Make `process` optional on `jobs.take`         | One optional field  | Two programs asking at once would answer `ambiguous`, and 2638's sketch names `process` |
+| Poll `jobs.take` per known process             | No new call         | Still needs the process list, and every poll wakes two Durable Objects (2775's cost)    |
+| Let hands call `ledger.read` and `ledger.wait` | No new call         | Opens every stream to a key 2638 says reads no person-only view                         |
 
 ## The shape
 
@@ -140,7 +140,7 @@ the only permission that widens.
 | `jobs.list` and `jobs.wait`                 | `gateway/Jobs.ts`, `gateway/Gateway.ts`                         | 7     |
 
 Nothing in `client/` imports `node:`, a socket of its own, or a file: a browser tab could run it,
-as 0102 requires ("A browser tab can be a `hands` client").
+as 2638 requires ("A browser tab can be a `hands` client").
 
 ### The wire, two new calls
 
@@ -418,7 +418,7 @@ Product lines count additions and deletions.
 | -------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | How many jobs run at once                    | No          | One is the only behavior built. Buildkite's `spawn` is a setting because it has more than one; ours becomes one when a second is built |
 | Retry spacing after a refusal or lost answer | No new one  | `transport/Link.ts`'s `backoff` and `CAP`, already the client's numbers                                                                |
-| What the hands `has`                         | No          | A fact about the `Commands` layer in use, as 0102 says `has` is "can"                                                                  |
+| What the hands `has`                         | No          | A fact about the `Commands` layer in use, as 2638 says `has` is "can"                                                                  |
 | Where the journal lives                      | Yes, in 4b  | A person-scoped path, declared once. 4a has no file, only layers                                                                       |
 | The brain's address                          | No new one  | 4b reads the existing `instance.port`                                                                                                  |
 | Which hands key is asked                     | Already one | Slice 3's `hands.target`; this slice reads nothing of it                                                                               |
@@ -493,7 +493,7 @@ Estimate: 6 steps, $20
 3. **The dial Sub moves to `client/internal/dial.ts`.** It touches working window code; W1 keeps it
    honest. The other way is a second copy of about 90 lines. Confidence: 80%.
 4. **`started` with no journal entry reports `unknown`.** It may call a command that never ran
-   unknown. That is the five-slice plan's rule, and 0102 says an uncertain job is recovered by
+   unknown. That is the five-slice plan's rule, and 2638 says an uncertain job is recovered by
    hand. Confidence: 90%.
 5. **The journal is Effect's `KeyValueStore`, not our ledger or SQLite.** It has a memory, a file
    and a browser layer already. Confidence: 85%.
@@ -510,7 +510,7 @@ Estimate: 6 steps, $20
    quitting, and a launchd entry waits for the owner. What settles it: the owner's pick, then 4b's
    host-only run after the lead's read and his yes.
 
-Searched first: `.decisions/` (0102, 0105, 0171, 0178, 0045, 0061, 0280, 0322, 0333, 0424, 0526,
+Searched first: `.decisions/` (2638, 2775, 0171, 0178, 0045, 1802, 0280, 0322, 0333, 0424, 0526,
 0536), `direction/brain-hands-window-agent.md`, `.glossary/TERMS.md` (hands, hands key,
 hands Cmd, `hands.target`, client, job, dispatched), `docs/plan/tier-1.md` rows P38 to P40, and
 slice 3's plan. P38's settings are on main and 4a needs none of them; P40 is slice 5's. Who may ask

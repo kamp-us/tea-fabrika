@@ -673,7 +673,7 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
     }),
     /**
      * The committed entries after `rev` that an account pays for: all but the door's own record
-     * (0153) and the brain's own acks, which `acks` reads.
+     * (3647) and the brain's own acks, which `acks` reads.
      */
     entries: (rev: number) =>
       Effect.sync(() =>

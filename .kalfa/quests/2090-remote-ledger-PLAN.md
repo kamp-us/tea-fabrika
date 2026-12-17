@@ -16,9 +16,9 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
 1. **The log is named in an opening frame, once per connection (70%).** The command's half writes `Open { log }` as its
    first frame; the app's half binds the connection to that log for its life. The other way is a `log` key on every
    call. Per call is stateless, which suits a gateway that sleeps between frames (2091). I lean to the opening frame
-   because 0076 and 0079 both say the log is named "when it connects", and because a connection is then one log,
+   because 1878 and 1882 both say the log is named "when it connects", and because a connection is then one log,
    so the app's half can run the whole spans connection with the tracer off. Cost for 2091: the Ledger's object keeps
-   the log in the connection's note. The Ledger's object is kalfa's whole class (0110), so that note's schema is
+   the log in the connection's note. The Ledger's object is kalfa's whole class (3196), so that note's schema is
    kalfa's to set.
 2. **No flow control on a read (70%).** The app's half sends each entry as its own frame, as fast as its pages come.
    There is no per-page ack like Effect RPC's `Ack`. Why: the Cloudflare gateway runs one frame at a time, in order
@@ -56,9 +56,9 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
 
 ## Look first: what was read
 
-- `AGENTS.md`; the ticket (no comments); its parent 1764 and comments; decisions 0016, 0017, 0039, 0048, 0063, 0076,
-  0079, 0081, 0090, and 0110 on `origin/umut/adr-0110-plain-cloudflare`
-  (`.kalfa/decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md`, open
+- `AGENTS.md`; the ticket (no comments); its parent 1764 and comments; decisions 0016, 0017, 1691, 1715, 1807, 1878,
+  1882, 1885, 0090, and 3196 on `origin/umut/adr-0110-plain-cloudflare`
+  (`.kalfa/decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md`, open
   https://github.com/kamp-us/tea-fabrika/pull/3196). Tickets 2066, 2068, 2089, 2091, 3221, 3222, 3224, 1876's
   rules as quoted in 2089 and 2091. The design reference.
 - Glossaries: `kalfa/ledger/GLOSSARY.md` (log, remote ledger, stub), `kalfa/transport/GLOSSARY.md` (connection,
@@ -101,7 +101,7 @@ The owner is away and said to make the calls. Each call under 80% is here, with 
   `Interrupt { requestId }` stops a call. `Ack` is flow control for sockets. Our message names follow its shape.
   Using Effect RPC itself was weighed and turned down: its JSON-RPC serialization writes requests with an `id`,
   which Transport's wire refuses (`internal/jsonRpc.ts`: `id: Never`). Its frames would also skip Transport's
-  `Format` and its trace under `params._meta`, against 0039 and the ticket's "through Transport's `encodeTraced`".
+  `Format` and its trace under `params._meta`, against 1691 and the ticket's "through Transport's `encodeTraced`".
 - **Elm.** A request is a `Cmd` whose answer comes back as the message it was tagged with. The caller never reads
   a shared reply queue. Here: each call's `ref` takes its own answers to its own waiting fiber.
 - **Our base: the stub and the Ledger object** (`kalfa/ledger/src/cloudflare/`). They already solve this over an
@@ -126,14 +126,14 @@ import { Socket } from "effect/socket";
 import { Format } from "@kalfa/transport";
 import { RemoteLedger, Unreachable } from "@kalfa/ledger"; // the package's own files, by relative path
 
-/** Which log a connection reads and appends to: the app's own, or the span log (decision 0079). */
+/** Which log a connection reads and appends to: the app's own, or the span log (decision 1882). */
 export const Log = Schema.Literals(["app", "spans"]);
 export type Log = typeof Log.Type;
 
 /**
  * The command's half: the RemoteLedger over a socket the app's gateway has already signed in. It names `log` in its
  * first frame. A call fails `Unreachable` once the socket is gone, and `BadRow` for an answer that does not decode.
- * On `spans` it makes no span and sends no trace (decision 0079).
+ * On `spans` it makes no span and sends no trace (decision 1882).
  */
 export const layer: (log: Log) => Layer.Layer<RemoteLedger, Unreachable, Socket.Socket | Format>;
 
@@ -295,7 +295,7 @@ so 2091 can call it once per frame inside the Ledger's object and answer a parke
 
 ## One value traced: a far append refused by an admission
 
-1. `kalfa incidents declare --direct` (decision 0081) has a `RemoteLedger` from `layer("app")`, over the socket
+1. `kalfa incidents declare --direct` (decision 1885) has a `RemoteLedger` from `layer("app")`, over the socket
    Program's send helper signed in. It has read the stream and built its entry. It calls
    `ledger.append("incidents/i-7", "declare:01J...", entry)`.
 2. The command's half opens span `ledger.append` (client). `appendChecked` passes. `ref` 3 is registered, and
@@ -354,7 +354,7 @@ two halves touch no platform. Workerd is 2091's.
 | F5           | For each drop point of (c), the call in flight fails plain `Unreachable` (a read after its n lines), every later call fails `Unreachable` without waiting, and no call hangs. A layer built over an already-closed socket fails `Unreachable` at once.                                                                                                                                                                                         | test                                                                                                                                        | (c), 100 runs                        | Map a clean close (1000) to the read's normal end (a read cut short looks whole); leave pending calls waiting when the pipeline ends.                               |
 | F6           | Calls at once: a wait open on S does not hold up appends, reads and lists on the same connection. The wait answers after the append past it. Answers in any order reach their own calls.                                                                                                                                                                                                                                                       | test                                                                                                                                        | (h), 100 runs                        | Run calls one at a time in `serve` (a `Stream.mapEffect` with no concurrency): the append behind the wait never answers, so the law's timeout fires.                |
 | F7           | Interrupting a far wait, or stopping a read after one line (`Stream.take(1)`), sends `Interrupt`, and the app's running-call count goes back to 0. Closing the connection interrupts every running call on the app's side.                                                                                                                                                                                                                     | test (the app's ledger is wrapped in a recorder that counts running waits and reads, per the pattern `a-law-watches-calls-with-a-recorder`) | scenario, plus (c)'s close points    | Drop the `onInterrupt` that sends `Interrupt`: the app keeps a wait fiber running.                                                                                  |
-| F8           | Direct writes, decision 0081: two command halves on two connections each read the stream, then each appends its own id with no expected revision. Both answer `Placed` and both entries are kept.                                                                                                                                                                                                                                              | test                                                                                                                                        | scenario, drawn entries, 50 runs     | Make the command's half add the head of its last read as `expectedRevision` (the second append is refused with `RevisionConflict`).                                 |
+| F8           | Direct writes, decision 1885: two command halves on two connections each read the stream, then each appends its own id with no expected revision. Both answer `Placed` and both entries are kept.                                                                                                                                                                                                                                              | test                                                                                                                                        | scenario, drawn entries, 50 runs     | Make the command's half add the head of its last read as `expectedRevision` (the second append is refused with `RevisionConflict`).                                 |
 | F9           | The trace crosses. With a current span, the app's provider `ledger.<call>` span is a child of the command's client span, and a test stamp in the app's layer that writes the current trace id fills the command's trace id. With no span, or with `DisablePropagation`, the frame has no `traceparent` and the app's span is a root. A `traceparent` that is not W3C answers as usual.                                                         | test (an in-memory tracer on each side)                                                                                                     | (d), (a), 50 runs                    | Write the call with plain `encode` (no trace); run `answer` without `withParentSpan`.                                                                               |
 | F10          | On `spans`, neither half makes a `ledger.*` span. The command's half makes no span at all, and its frames carry no `traceparent`. The app's half makes no span but the connection's one `transport.socket`. On `app`, both make theirs.                                                                                                                                                                                                        | test                                                                                                                                        | (e) times (a), 50 runs               | Run the app's calls with the tracer on whatever the opening says.                                                                                                   |
 | F11          | Each far call on `app` ends exactly one `ledger.<call>` span of kind `client` on the command's side, with `rpc.system.name` `kalfa_transport` and `rpc.method` `Ledger/<call>`. `error.type` is set exactly when it failed (`_OTHER` for a defect). A read's span ends when its stream ends. No span holds a stream, id, type, body or metadata.                                                                                               | test                                                                                                                                        | (a), 50 runs                         | Name the span `ledger.call`; put the stream name on it.                                                                                                             |
@@ -439,7 +439,7 @@ For `kalfa/ledger/GLOSSARY.md`, in New names:
   answer from the app, since the sign-in's hello already proved the app answers. Sure: 70%.
 - The shared checks go in a new `internal/remote.ts`, and the stub moves onto them in 2091, not here, to keep clear
   of 3221's and 2089's edits to `Stub.ts`. Sure: 80%.
-- `@kalfa/transport` is an optional peer, as 0048 says for an entry point's needs. This follows
+- `@kalfa/transport` is an optional peer, as 1715 says for an entry point's needs. This follows
   `kalfa/codehost`'s `@kalfa/github`. Sure: 85%.
 
 ## Findings
@@ -447,7 +447,7 @@ For `kalfa/ledger/GLOSSARY.md`, in New names:
 - https://github.com/kamp-us/tea-fabrika/issues/2068 is still open, but its build landed in
   https://github.com/kamp-us/tea-fabrika/pull/2318 (`kalfa/transport/src/Hello.ts`; commit `0c707dc90`). The order
   comment lists it as "startable now". It looks done and unclosed.
-- Ticket 2091's acceptance criteria still say "only through Alchemy (decision 0018)". Its comment says 0110
+- Ticket 2091's acceptance criteria still say "only through Alchemy (decision 0018)". Its comment says 3196
   overturns that, but the box was not reworded.
 - After this lands, the Ledger holds two copies of the stub's checks and two sets of answer schemas
   (`cloudflare/internal/wire.ts` and `transport/internal/wire.ts`) until 2091 joins them. This is named above as

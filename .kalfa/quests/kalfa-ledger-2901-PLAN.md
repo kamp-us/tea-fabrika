@@ -53,8 +53,8 @@ Every other call below is over 80%.
 ## Searched first
 
 - `rg -il "page|paginat"`, `rg -il "list of streams|streams\(prefix|stream names|keyset|cursor"` over
-  `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`. Hits read: 0076 (`streams(prefix)` is part of the
-  `RemoteLedger`; its shape is the one kept here), 0080 (paging a person, another meaning), 0058 (`pages` of a vendor
+  `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks`. Hits read: 1878 (`streams(prefix)` is part of the
+  `RemoteLedger`; its shape is the one kept here), 1883 (paging a person, another meaning), 1797 (`pages` of a vendor
   client, another package), and `effect-reach-for-what-ships.md`, whose row "A paged read as a stream" names
   `Stream.paginate`. The rest matched "page" as a web page.
 - The plans before this one: `kalfa-ledger-2832-PLAN.md` (the model: page size, one span for the stream's life, a read

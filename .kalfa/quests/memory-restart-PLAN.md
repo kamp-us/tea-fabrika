@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0069, 0045, 0178, 0536; body 614440414c07
+Approved by the lead agent, builds 1827, 0045, 0178, 0536; body 614440414c07
 Plancheck-Version: 3
 
 # Plan: a memory restart of the local runtime ends the old workerd in bounded time, and no control call dials it, in next/
@@ -73,7 +73,7 @@ Every supervisor bounds a stop the same way: ask, wait a grace, then kill.
   341). Alchemy never sends SIGTERM. So a SIGKILL from outside is seen as an ordinary exit and
   restarted on the same ports. **No patch and no upstream issue are needed (85%):** there is no
   Alchemy gap the brain cannot close from outside, and workerd's drain is its design, not a bug we
-  proved. A stop with a grace in Alchemy's API would be a feature, and 0054 says features found by
+  proved. A stop with a grace in Alchemy's API would be a feature, and 1787 says features found by
   reading are not reported in bulk.
 
 ## The shape
@@ -251,7 +251,7 @@ as it comes (`cloudflare/runtime.ts:1743`), so a new case needs no change there.
 
 ### The settings (`next/packages/libfabrika/src/settings/Declarations.ts`)
 
-Is this a setting? (0069, `direction/settings.md`, "Is this a setting?"):
+Is this a setting? (1827, `direction/settings.md`, "Is this a setting?"):
 
 - **The memory limit: yes (85%).** A person with more memory, or a test, would choose differently,
   and it is no wall, secret or state. `desktop.brain-memory`, `Schema.ByteSize` per the settings
@@ -432,7 +432,7 @@ input, and one run with a heap snapshot, to tell a per-process need from a leak.
 - `field/runs/` rows for each step, written by the lead. The finding
   `field/findings/2026-11-12-local-control-door-refuses-in-long-runs.json` gets its pull request
   once one exists.
-- No `.decisions/` file: the calls here build 0292 ("restarts at its 500 MB mark"), 0069 and 0536,
+- No `.decisions/` file: the calls here build 0292 ("restarts at its 500 MB mark"), 1827 and 0536,
   and pick how the code does it.
 
 ## What this cannot tell us

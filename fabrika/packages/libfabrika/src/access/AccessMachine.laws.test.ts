@@ -10,7 +10,7 @@
 // - `AccessFold.ts` drives the machine: `EMPTY` is its init, `allows` steps it once, `foldAccess`
 //   steps every event in order and returns the view.
 //
-// Each law walks the machine (0093): fast-check draws blind choices, and the walk reads the Model it
+// Each law walks the machine (2350): fast-check draws blind choices, and the walk reads the Model it
 // has folded to before it turns each choice into an event, picking live, stopped and recovery keys,
 // fresh keys, colliding keys, accepted and refused ids, and signers that are not allowed. A shrink
 // replays the walk from `init`. The assertions read only the Model and the view, never the

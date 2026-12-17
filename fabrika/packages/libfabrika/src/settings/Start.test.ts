@@ -33,7 +33,7 @@ describe("instance start envelope, fabrika/", () => {
           "gateway.window",
           "hands.target",
           "instance.port",
-          // P34c slice 4: the per-program quotas and the brain's reserved room (0147).
+          // P34c slice 4: the per-program quotas and the brain's reserved room (3628).
           "limits.recovery",
           "limits.storage",
           "limits.writes",

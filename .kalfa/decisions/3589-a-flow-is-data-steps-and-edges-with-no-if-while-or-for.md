@@ -12,7 +12,7 @@ is easier to prove than imperative code.
 - bash's `;`, `&&`, `||`, `&` and `$( )`: none is in the language, at least not yet. Two lines stand for `;`, an edge on
   the good event for `&&`, and an edge on the bad event for `||`. The prompt always comes back at once, so `&` has
   nothing to write, and an edge carries the field where `$( )` would.
-- A pipe and a join syntax: left out of the first language. Edges do all the wiring, a pipe is sugar for later (0121),
+- A pipe and a join syntax: left out of the first language. Edges do all the wiring, a pipe is sugar for later (3557),
   and waiting for two things is a small program, `join`.
 - A type system of fabsh's own: not taken. Types live in each program's TypeScript declaration.
 - Arguments by position: not taken. Everything is named, and there is one syntax, the most explicit one.
@@ -24,11 +24,11 @@ is easier to prove than imperative code.
 - A loop is an edge that points back, and every loop has a cap. `then ->` says where the event goes once the cap is used
   up. A used-up cap stays used up, and only `per` refills one.
 - fabsh prints a flow's worst case in one line when the flow starts. It counts rounds, not dollars, and it stops
-  counting at a question (0139, which retired the word hole). Since the prototype answer it prints `unknown` unless
+  counting at a question (3606, which retired the word hole). Since the prototype answer it prints `unknown` unless
   whatever refills a cap must itself stop or ask.
 - A script leaves nothing open silently. Every event a step can emit has a line, and the checker refuses a file with one
   missing and names it. `-> ?` written on purpose means a person decides there. At the prompt and in a profile lines
-  arrive one by one, so an event may have no edge yet. It is then a notice, and nothing waits (0139).
+  arrive one by one, so an event may have no edge yet. It is then a notice, and nothing waits (3606).
 - An edge is checked like a TypeScript call: the event must carry every field the input takes, by name, and extra fields
   are dropped. Where the two ends differ, the edge writes the mapping.
 - A started script keeps the text it started with until it ends.

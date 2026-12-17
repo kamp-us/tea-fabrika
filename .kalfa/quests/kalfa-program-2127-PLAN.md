@@ -4,7 +4,7 @@ This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not tod
 ticket is https://github.com/kamp-us/tea-fabrika/issues/2127. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
 https://github.com/kamp-us/tea-fabrika/issues/1900 and the named-states ruling on
-https://github.com/kamp-us/tea-fabrika/issues/1813 (decision 0068), which is where `Program.init` was ruled. It builds on
+https://github.com/kamp-us/tea-fabrika/issues/1813 (decision 1825), which is where `Program.init` was ruled. It builds on
 2126 (https://github.com/kamp-us/tea-fabrika/pull/2403), 2128 (https://github.com/kamp-us/tea-fabrika/pull/2716) and
 2724 (https://github.com/kamp-us/tea-fabrika/pull/2736), all merged. Their plans are
 `.kalfa/quests/kalfa-program-2126-PLAN.md`, `kalfa-program-2128-PLAN.md` and `kalfa-program-2724-PLAN.md`. It lands as
@@ -121,7 +121,7 @@ child of `program.run`. Out of scope: recovery of an init cut by a crash on a sa
 
 ## Searched first
 
-- Decisions read whole: 0005 and 0068. 0068 lists `init`, `inputs` and `outputs`, and its "Program.make(name, { args
+- Decisions read whole: 0005 and 1825. 1825 lists `init`, `inputs` and `outputs`, and its "Program.make(name, { args
   })`with optional`Program.init`" is the shape here.
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "Program.init", "init runs" and
   "\binit\b": hits are 0005, 0068, `runbooks/write-a-next-program.md` (today's `next/` machines, tea's own `init`) and
@@ -404,10 +404,10 @@ provided to the init cell too.
 
 ## New names
 
-- `Program.init`: the ruling's name (1813, decision 0068).
+- `Program.init`: the ruling's name (1813, decision 1825).
 - `NoInit`, `HasInit`: code names for the init slot of a program's type, not domain words. They say whether a program
   has an init, in plain words.
-- `program.init`: the span, by decision 0063's `<package>.<call>` form and the ticket.
+- `program.init`: the span, by decision 1807's `<package>.<call>` form and the ticket.
 - Internal only: the tea Cmd `init`, its messages `init_ok` and `init_err`, and `stopStart`.
 
 ## Settings
@@ -433,7 +433,7 @@ Estimate: 3 steps, $36
 ## Records
 
 - `kalfa/program/README.md`: the `Program.init` section, and "the stream's error is the input's and init's".
-- No decision: every choice applies 0068, the 1813 ruling and OTP's `init/1`. D1 to D4 go in the pull request body.
+- No decision: every choice applies 1825, the 1813 ruling and OTP's `init/1`. D1 to D4 go in the pull request body.
 
 ## What this cannot tell us
 

@@ -38,7 +38,7 @@ recorded). It takes no forged key, only an import. No code outside `kalfa/codeho
 the adapters import it from there, as they import `Commits` and `Comments` today. This is inside the ticket ("cannot
 reach a write kind's adapter function without going through `Writer.write`"); it changes a public export, which is
 why it is a call and not silent. The doubt: a person may want a public `writer` for a third-party adapter later; that
-adapter is an entry point of this package anyway (decision 0048), so it can import the internal file.
+adapter is an entry point of this package anyway (decision 1715), so it can import the internal file.
 
 **Call 3, 90%: `Write.ts` still exports `Commits` and `Comments` as types only.** After call 1 the values are harmless,
 but a smaller surface costs nothing and T6 already holds it.
@@ -117,7 +117,7 @@ the value itself can be closed.
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "forge",
   "unforgeable|capabilit", "static block", "#private|private field", "opaque": no note rules on this. "forge" hits
-  (0063, 0065, 0070, 0074, 0075, 0078, 0093) are about other things.
+  (1807, 1811, 1830, 1873, 1874, 1881, 2350) are about other things.
 - `.kalfa/patterns/effect-services-and-layers.md`: define with `Context.Service`, write the type out, no static
   member on a service class, a needed service is in the type. Call 1 keeps all four: the service class gets no static;
   the static blocks sit on the value classes and on `Write`, which are not service classes.

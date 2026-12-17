@@ -129,12 +129,12 @@ Each is my call under 80%. The lead can flip one without touching the rest.
   git lane's `tsdown.config.ts`; 3198's ticket and https://github.com/kamp-us/tea-fabrika/pull/3297's
   `publish.yaml`, `check.yaml`, `.changeset/config.json` and its two repo tests; 3205's comments (the ledger has the same
   platform-types question and copies this answer).
-- **Decisions.** [0047](../decisions/0047-kalfa-is-small-libraries-usable-alone.md),
+- **Decisions.** [1712](../decisions/1712-kalfa-is-small-libraries-usable-alone.md),
   [0051](../decisions/0051-every-version-lives-in-the-catalog.md),
-  [0098](../decisions/0098-each-package-owns-its-own-parts.md),
-  [0110](../decisions/0110-kalfa-packages-reach-cloudflare-through-the-platform.md). `rg -il` over decisions, glossaries,
+  [2563](../decisions/2563-each-package-owns-its-own-parts.md),
+  [3196](../decisions/3196-kalfa-packages-reach-cloudflare-through-the-platform.md). `rg -il` over decisions, glossaries,
   patterns and runbooks for "workers-types", "optional peer", "peerDependencies", "wrangler types", "structural type"
-  and "licen": the one hit (0048, "optional peer") is about adapters as entry points and does not settle this.
+  and "licen": the one hit (1715, "optional peer") is about adapters as entry points and does not settle this.
 - **The package.** `package.json`, `tsconfig.json`, `vitest.config.ts`, `workers-module.test-support.d.ts`, every
   shipped file's imports, `src/Package.test.ts`, `src/cloudflare/Gateway.types.test.ts`, the test workers' `fetch`,
   `README.md`, `docs/tutorials/first-values.md`, `docs/how-to/mount-the-gateway.md`, and the transport notes already

@@ -1,5 +1,5 @@
 // The shared oxfmt settings. A repo's own `oxfmt.config.ts` spreads them and adds the paths only it has, since this
-// module names no package and no path (0098). Oxfmt on its own defaults (spec 3649): 100 columns, 2 spaces, semicolons,
+// module names no package and no path (2563). Oxfmt on its own defaults (spec 3649): 100 columns, 2 spaces, semicolons,
 // trailing commas, LF and sorted package.json, with Markdown, YAML, TOML and CSS formatted too. Added: sorted imports,
 // and what to skip by convention, never by a package's path.
 import { defineConfig } from "oxfmt";

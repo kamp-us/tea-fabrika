@@ -48,7 +48,7 @@ main's full run failed                shared; the result comes from outside     
 - **Designed.** A check that stops lasting harm never moves to a queue or a schedule after the landing, whatever it
   costs; if it gets slow, the check gets faster. Lasting means a revert cannot undo it: a secret on a public repo,
   work thrown away, a builder that loosened its own law (decided 2026-11-11). Today secret scanning and two lint rules
-  hold the first line ([decision 0097](../../decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md)),
+  hold the first line ([decision 2486](../../decisions/2486-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md)),
   and the lead's read of a loosened law holds the last
   ([lead skill](../../../.agents/skills/lead/SKILL.md#steps)).
 

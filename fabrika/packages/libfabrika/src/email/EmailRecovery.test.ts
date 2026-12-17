@@ -56,7 +56,7 @@ effectLaw("not built: P36 / P36.05 setup requires a right code and live person s
 
 // Plants after build: defer the added; write a waiting fact first; reply before append.
 it.effect.prop(
-  "not built: P36 / 0138 the right code lets the device in at once with exactly one email-signed added",
+  "not built: P36 / 3595 the right code lets the device in at once with exactly one email-signed added",
   { flow: RecoveryFlow },
   ({ flow }, ctx) =>
     Effect.gen(function* () {
@@ -146,7 +146,7 @@ it.effect.prop(
 
 // Plant after build: hand the client success before the append finishes.
 it.effect.prop(
-  "not built: P36 / 0138 redemption cannot reply while the added append is still blocked",
+  "not built: P36 / 3595 redemption cannot reply while the added append is still blocked",
   { flow: RecoveryFlow },
   ({ flow }, ctx) =>
     Effect.gen(function* () {

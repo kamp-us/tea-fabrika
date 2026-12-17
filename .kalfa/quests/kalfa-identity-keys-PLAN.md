@@ -3,14 +3,14 @@
 This is the kalfa packages (`kalfa/`), new work. It is not today's frozen version and not `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2110, the first build ticket of `@kalfa/identity`. It has no blockers.
 Its parent is the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1766, with the owner's answers on its
-gaps (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950) and decisions 0022, 0085, 0086 and 0091. Words: `kalfa/identity/GLOSSARY.md`. The folder holds only that glossary on main today, so this plan is the whole
+gaps (https://github.com/kamp-us/tea-fabrika/issues/1766#issuecomment-7084425950) and decisions 0022, 1911, 1912 and 0091. Words: `kalfa/identity/GLOSSARY.md`. The folder holds only that glossary on main today, so this plan is the whole
 ticket, one pull request that says `Closes #2110`.
 
 This is the second try. The first, https://github.com/kamp-us/tea-fabrika/pull/2408, was built and reviewed, then
 closed unmerged. Its branch `origin/fabrikalfa/kalfa-identity-keys` shares no history with main. Its product code is
 sound and its review found no blocking fault, so this plan keeps its design and rewrites what main no longer has: the
 custom lint, the layer test and the mutation guard were cut by https://github.com/kamp-us/tea-fabrika/issues/2610, and
-each package now owns its own parts (decision 0098). `## What changes from PR 2408` lists each difference.
+each package now owns its own parts (decision 2563). `## What changes from PR 2408` lists each difference.
 
 The owner already said yes to `@noble/curves` for a synchronous Ed25519 check. 2.4.0 is still its latest release
 (published 2026-08-27, npm, read 2026-11-30), with one dependency, `@noble/hashes` 2.4.0. Neither is in
@@ -42,7 +42,7 @@ const next = Result.flatMap(started, (p) => p.apply(laptop)); // Result<Project,
 Each is a call under 80% that this plan builds on. None blocks the build.
 
 - **A key of kind `human` cannot revoke itself (70%).** Same call as PR 2408, and the review held it: nothing in 1766 or
-  in decisions 0022, 0070, 0085 and 0086 rules on it. It keeps one fact true: a human always holds at least one key of
+  in decisions 0022, 1830, 1911 and 1912 rules on it. It keeps one fact true: a human always holds at least one key of
   kind `human` until a recovery. The cost: a human with one device cannot take that device out alone; the sheet (ticket 2114) can. Changing it later is one rule and one law, and no stored signature depends on it yet.
 - **The timing law's line is 1,000 ms on the CI runner for a cold apply of 100 entries (75%).** The first build measured
   178 to 255 ms on a laptop and 169 ms in the review's one run. This plan adds a point check per new key (`## Calls
@@ -80,7 +80,7 @@ point; the laws-and-build step may copy it file by file and change only what thi
    before its granter is revoked.
 7. **The glossary's Revoke line matches the cascade** (the review's finding 5): only client kinds go out with their
    granter.
-8. **Test support split per module** (decision 0098): keys and signers in one file, histories and the model in
+8. **Test support split per module** (decision 2563): keys and signers in one file, histories and the model in
    another.
 9. **Test signing uses Node's own Ed25519** (`node:crypto` `sign`, native), so generators stop paying for noble's slow
    pure-JS sign. PR 2408's slowest laws took 10 to 12 s and had their counts cut for it. Only the check under test runs
@@ -96,7 +96,7 @@ point; the laws-and-build step may copy it file by file and change only what thi
 - **SSHSIG and JWS** (from memory, not fetched): both sign exact bytes and keep them, so the checker never rebuilds
   the bytes from a parsed value. Here `Signed` keeps the exact text. SSHSIG also adds a namespace, so one key's
   signature for one use cannot be replayed for another (`## Findings`, item 1).
-- **RFC 8785, JSON canonicalization** (from memory): it sorts keys. Decision 0085 fixed another rule, schema order plus
+- **RFC 8785, JSON canonicalization** (from memory): it sorts keys. Decision 1911 fixed another rule, schema order plus
   a line feed, so this plan keeps schema order and checks it on read: a body counts only when reading it and writing it
   back gives the same text.
 - **Erlang/OTP** (from memory): `public_key:verify/4` is a plain synchronous call. The check here is too.
@@ -116,7 +116,7 @@ point; the laws-and-build step may copy it file by file and change only what thi
   (`git show origin/fabrikalfa/kalfa-identity-keys:.kalfa/quests/kalfa-identity-keys-PLAN.md`).
 - Issue 2610 (closed: which tooling went), 2501 and 2544 (open: per-package layer and lint rules, not on main), 2559
   (open), 2111 and 2118 (the next Identity tickets, open).
-- Decisions 0022, 0024, 0047, 0063, 0070, 0074, 0085, 0086, 0091, 0098 and 0100, read whole.
+- Decisions 0022, 0024, 1712, 1807, 1830, 1873, 1911, 1912, 0091, 2563 and 2602, read whole.
   `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `.kalfa/research` for
   "noble|ed25519", "exact bytes|line feed|schema-ordered|schema order" and "revoke|recovery sheet|equal root". Every hit
   was read. None names a library. `effect-crypto-through-services.md` is for `next/` and asks for Effect's crypto
@@ -280,7 +280,7 @@ export const make: <E, R>(change: Change, signer: Signer<E, R>) => Effect.Effect
 `make` is `Effect.fn("identity.sign")`, as Secrets names `secrets.sign`. It writes `text(change)`, encodes it as UTF-8,
 calls `signer.sign` once with those bytes, and builds `Signed`. A signature that is not 64 bytes got past the types;
 the schema's check makes it a defect, never a typed error, so the error stays the signer's own. The span carries
-`kalfa.identity.change` (the tag), `kalfa.identity.project` and `kalfa.identity.key`, all public. Decision 0063 puts
+`kalfa.identity.change` (the tag), `kalfa.identity.project` and `kalfa.identity.key`, all public. Decision 1807 puts
 OpenTelemetry's names first; none fits these.
 
 A caller with a Secrets key makes a Signer as
@@ -401,7 +401,7 @@ X1 holds that nothing else carries them.
 ## Generators
 
 Every generator is an Effect `Arbitrary` or a fast-check arbitrary in the package's test support, as Permissions and
-the Ledger do theirs. Two files, one per concern (decision 0098):
+the Ledger do theirs. Two files, one per concern (decision 2563):
 
 - `src/Keys.test-support.ts`: keys from 32 drawn seed bytes through `node:crypto` (`createPrivateKey` from a PKCS#8
   prefix, as PR 2408's T1 did), the stand-in Signer that signs with `node:crypto` `sign` inside `Effect.sync`, a
@@ -449,7 +449,7 @@ stays under about 10 s on a quiet box; with native signing in the test support, 
 | Law                                                                                                                                                                                                                                                                                                                                                                         | Kind | Generator                                                                                                | Plant                                                                                                                                                                                                                                                                                      | Where                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
 | I1, ids: `fromPublicKey` gives `ed25519:` and 43 base64url characters, and `publicKey` gives the same 32 bytes back; a key id with another prefix, 42 or 44 characters, a `=`, a character outside base64url, (u), (x) or (y) is refused; `ProjectId` and `HumanId` take 1 to 64 letters, digits, `-` and `_`, and refuse 0, 65 and any other character. 300 runs           | test | Effect Arbitrary: ids, (u), (x), (y)                                                                     | drop the write-back: (u) red; drop the point check: (x) red; decode with `zip215: true` and skip `isSmallOrder`: (y) red; let 44 characters through: red; let `.` into `HumanId`: red                                                                                                      | src/Ids.test.ts           |
-| C1, the exact bytes: `text` of a fixed `created` and a fixed `granted` is exactly the pinned text, keys in field order, one line feed                                                                                                                                                                                                                                       | test | format: two changes and their texts, written by hand from decision 0085's rule                           | sort the keys by name: red; leave out the line feed: red; indent by two spaces: red                                                                                                                                                                                                        | src/Change.test.ts        |
+| C1, the exact bytes: `text` of a fixed `created` and a fixed `granted` is exactly the pinned text, keys in field order, one line feed                                                                                                                                                                                                                                       | test | format: two changes and their texts, written by hand from decision 1911's rule                           | sort the keys by name: red; leave out the line feed: red; indent by two spaces: red                                                                                                                                                                                                        | src/Change.test.ts        |
 | C2, one text per change: `read(text(c))` gives `c` back for every change, and `read` refuses (i), (w) and a body naming an (x) or (y) key with `NotAChange`. 300 runs                                                                                                                                                                                                       | test | Effect Arbitrary: changes, (i), (w), (x), (y)                                                            | read with `onExcessProperty: "ignore"` and no write-back: (i) red; widen `granted`'s kind to all seven: (w) red                                                                                                                                                                            | src/Change.test.ts        |
 | S1, what `make` signs: `Signed.body` is `text(change)`, `Signed.key` is the Signer's key, `Signed.signature` is what the Signer answered, and the Signer was called once, with exactly the UTF-8 bytes of the body. 200 runs                                                                                                                                                | test | Effect Arbitrary: changes                                                                                | sign the body without its line feed: red; call `sign` twice: red; put the change's own key in `Signed.key`: red                                                                                                                                                                            | src/Signed.test.ts        |
 | S2, Secrets' kind of signature checks here: an Ed25519 key made in the test by WebCrypto, through Effect's crypto as Secrets signs, is the Signer for a `created` and a `granted`; `Project.created` and `apply` take both, and refuse each with one byte of the body changed. 20 runs                                                                                      | test | Effect Arbitrary: changes                                                                                | verify a SHA-512 hash of the body (Ed25519ph): red; verify with `zip215: true` and a small-order key: the strict line red                                                                                                                                                                  | src/Signed.test.ts        |
@@ -475,7 +475,7 @@ stays under about 10 s on a quiet box; with native signing in the test support, 
 | L2, one file holds the curve: `@noble/curves` and `@noble/hashes` are imported by `src/internal/ed25519.ts` and no other product file                                                                                                                                                                                                                                       | test | scenario: as L1                                                                                          | import `@noble/curves/ed25519.js` in `Project.ts`: red                                                                                                                                                                                                                                     | src/Package.test.ts       |
 
 L1 and L2 are tests, not lint, and the design reference says a shape check is lint. Lint cannot hold them today: the
-repo's own oxlint plugins were cut (2610), root `.oxlintrc.json` is a central file decision 0098 says not to grow, and
+repo's own oxlint plugins were cut (2610), root `.oxlintrc.json` is a central file decision 2563 says not to grow, and
 `--disable-nested-config` stops a package config. `## Findings`, item 4.
 
 The plants are the laws-and-build step's, made in a scratch copy and undone, each recorded as a `Plant:` line in the
@@ -487,7 +487,7 @@ laws commit, as `.agents/skills/laws-and-build/SKILL.md` says.
 written, one networked `pnpm install` in the worktree adds it; then the lockfile diff must hold only the
 `kalfa/identity` importer, `@noble/curves@2.4.0` and `@noble/hashes@2.4.0`. Both were published 2026-08-27, well past
 the release-age rule, and neither has an install script. It goes in the package's own `package.json`, exact, as the
-Ledger holds `fast-sha256` (decision 0098), not in the catalog.
+Ledger holds `fast-sha256` (decision 2563), not in the catalog.
 
 Why `@noble/curves` (owner's yes; 85% on the pick): the one maintained, audited, pure-JS library with a synchronous
 Ed25519 verify that needs no setup. `@noble/ed25519` verifies synchronously only after a program sets a global hash
@@ -504,7 +504,7 @@ key. Moving to the looser rule later accepts more, so no kept change would stop 
   every reader of the log checks against; a setting would let one app read the same log another way.
 - The id rule of 1 to 64 characters: no. It is the wire shape, chosen to fit the Ledger's names.
 - `zip215: false`: no. A security rule a setting could loosen quietly.
-- The span name and attributes: no (decision 0063).
+- The span name and attributes: no (decision 1807).
 - T1's 1,000 ms line: no, a test bound no product code reads.
 
 ## What fact is lost if it is not recorded now
@@ -512,7 +512,7 @@ key. Moving to the looser rule later accepts more, so no kept change would stop 
 - **Which key signed each change.** It is outside the body, in `Signed.key`. 2111 and 2118 must keep `Signed` whole,
   or the cascade cannot be rebuilt, since `grantedBy` comes from it. The README says so.
 - **Why each key went out.** `revokedKey` tells a key revoked by name from one that went out with its granter. Only
-  `apply` knows it, and decision 0070's agents and a human reading the project need it.
+  `apply` knows it, and decision 1830's agents and a human reading the project need it.
 
 ## Calls taken
 
@@ -523,12 +523,12 @@ key. Moving to the looser rule later accepts more, so no kept change would stop 
 - `granted` names no human: the key joins its granter's human (80%). With one human per project here, a human field
   would only open a way to name the wrong one. 2113 adds the field it needs.
 - A grant's kind list stops at the five kinds the ticket names (85%). 2122 widens it.
-- The sheet cannot be revoked (85%). Decision 0086: a human always has one live sheet, and only spending it (2114) or
+- The sheet cannot be revoked (85%). Decision 1912: a human always has one live sheet, and only spending it (2114) or
   an invite as the same human (2113) ends one.
 - `ChangeRefused` carries only its reason (90%). It goes back to whoever sent the change and must say nothing new.
 - `Signed.make` does not check its own signature (80%). `apply` does, and checking twice doubles the cost of a sign
   for a fault `apply` already reports.
-- **A key id must be a strict Ed25519 point that is not of small order (80%), new in this plan.** Decision 0086 says
+- **A key id must be a strict Ed25519 point that is not of small order (80%), new in this plan.** Decision 1912 says
   each human always has one live sheet; a `created` whose sheet is no point would start a project whose sheet can
   never sign, so the owner would have no way back from the first entry. The check sits in `KeyId`, so a bad key is
   never representable, and a body naming one is `NotAChange`, with no new reason. Cost: one point decode per key id
@@ -605,11 +605,11 @@ review (about 1 hour), and one likely fix round.
 
 ## Records
 
-- `kalfa/identity/GLOSSARY.md`: Change and Signer (below), Created names the sheet's public key (decision 0086),
+- `kalfa/identity/GLOSSARY.md`: Change and Signer (below), Created names the sheet's public key (decision 1912),
   Revoke names only client kinds (decision 0022).
 - `kalfa/identity/README.md`: the calls, the exact bytes, the check order, the key id and its point check, where each
   key goes, why strict verify, and T1's measured number.
-- No decision record: each call picks how the code does what 1766, 0022, 0085, 0086 and 0091 say. If the owner
+- No decision record: each call picks how the code does what 1766, 0022, 1911, 1912 and 0091 say. If the owner
   overturns the self-revoke call, that is a rule change, still no decision.
 
 ## New names

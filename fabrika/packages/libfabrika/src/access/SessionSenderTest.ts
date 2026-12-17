@@ -1,6 +1,6 @@
 // T953 slice 2, fabrika/: law L9 of the approved plan (.kalfa/quests/t953-PLAN.md), on any `Sql`. A suite
 // read through its module as `SessionSenderTest.suite(open)`: the module that owns the driver runs it,
-// so this file names no driver (0043 rule 11, 0062).
+// so this file names no driver (0043 rule 11, 1805).
 //
 // The contract: `SessionManager` gains `sender(parent, process)`, which answers the `Writer` of a saved
 // input delivered to that process once `membership` says its key still belongs. It refuses
@@ -34,7 +34,7 @@ import {
 /** What the module that owns the driver gives: one database file. */
 export type Store = { readonly sql: Sql };
 
-/** A fresh database file each time it runs. Its scope closes the connection and removes the file (0061). */
+/** A fresh database file each time it runs. Its scope closes the connection and removes the file (1802). */
 export type Open = Effect.Effect<Store, never, Scope.Scope>;
 
 const SEED = 119120;

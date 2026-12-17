@@ -68,10 +68,10 @@ Each is a call this plan takes and builds on. Under 80% sure, it says what would
   spells it with `Secret.object(values.appKey)` from the value its own settings group already read, while Secrets
   compares against the name it resolved at start. It costs about 40 lines and a way to find a setting's value in the
   app's values.
-- **The object is spelled `secret:<name>`, for secrets and signing keys alike (75%).** Decision 0057 says Secrets
+- **The object is spelled `secret:<name>`, for secrets and signing keys alike (75%).** Decision 1796 says Secrets
   reads the proof's `object` and compares it with the secret it was asked for. Today's permission code spells an object
   `type:id` (`fabrika:demo`), so the object must carry a type word, and `@kalfa/permissions` names no type (decision
-  0056). Secrets therefore fixes the word for its own objects: `secret`, because the glossary calls both kinds' names
+  1793). Secrets therefore fixes the word for its own objects: `secret`, because the glossary calls both kinds' names
   a "secret name". The doubt is whether `@kalfa/permissions`, not built yet, keeps `type:id` text; its build plan
   settles it, and a change here is one function, `Secret.object`.
 - **Secrets wraps Effect's crypto behind its own small `Signer` service and its own algorithm values (75%).** Reasons:
@@ -127,15 +127,15 @@ Each slice is its own pull request, branched from main after the one under it la
 ## Searched first
 
 - The ticket and its one comment (1953 is blocked by this ticket, not the other way). The parent 1752 whole, with every
-  comment: Transport's TURN key, Permissions' input, the resolution of 2026-11-21, Leak guard leaving (0059), the gaps
-  comment, decision 0074's laptop key, 1870's `Unavailable` naming, 1891's five answers (declarations as a list,
+  comment: Transport's TURN key, Permissions' input, the resolution of 2026-11-21, Leak guard leaving (1798), the gaps
+  comment, decision 1873's laptop key, 1870's `Unavailable` naming, 1891's five answers (declarations as a list,
   `PublicKeys` as its own slot, the command's recording, `names` from routes, "public key" as the word), and 1901's
   answer on rotation.
 - https://github.com/kamp-us/tea-fabrika/issues/1953 (what the first caller needs) and the `@kalfa/github` protocol,
   https://github.com/kamp-us/tea-fabrika/issues/1753 (the key is an argument; GitHub ranks above Secrets).
 - https://github.com/kamp-us/tea-fabrika/issues/1768, Permissions' protocol: a permission class is the key of its
   proof, the guard pipes on, a proof is sealed and is never saved.
-- Decisions 0015, 0047, 0048, 0049, 0050, 0056, 0057, 0058, 0063, 0074, 0084, 0089, 0091 and 0092 whole.
+- Decisions 0015, 1712, 1715, 1724, 1746, 1793, 1796, 1797, 1807, 1873, 1906, 1981, 0091 and 2039 whole.
 - `kalfa/AGENTS.md`, `kalfa/secrets/GLOSSARY.md`, `kalfa/permissions/GLOSSARY.md`.
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "secret", "signing
   key|private key|public key", "proof|object", "route", "redact", "crypto|webcrypto|subtle", "testclock". Read every
@@ -188,7 +188,7 @@ written into the repo, installed or committed.
   declaration's `sign`.
 - **AWS KMS** (read for 1752, not fetched again): `Sign` takes a key id and a message, the private key never leaves,
   the answer names the key, each call is logged, and the key policy gates each key on its own. That is the record per
-  use and the proof per object (0057).
+  use and the proof per object (1796).
 - **HashiCorp Vault's transit engine** (from memory, not fetched): sign with a named key, the signature carries the key
   version (`vault:v1:...`), rotation adds a version, and old versions stay readable for checks. That is `Signed.version`
   and `publicKeys`.
@@ -463,7 +463,7 @@ declared is left alone: `kalfa secrets names` lists routes, and an app may carry
 
 Each call runs in its own span (`secrets.fetch`, `secrets.sign`, `secrets.public-key`, `secrets.public-keys`,
 `secrets.generate`, `secrets.rotate`) with `kalfa.secrets.name`, `kalfa.secrets.store` and, once known,
-`kalfa.secrets.version`, made with `Effect.fn` and `Effect.annotateCurrentSpan` (decision 0063). Before anything:
+`kalfa.secrets.version`, made with `Effect.fn` and `Effect.annotateCurrentSpan` (decision 1807). Before anything:
 
 - The declaration must be in `declared`, by reference, else it dies naming the name. A check by name would let an undeclared copy through.
 - The proof's `object` must equal `Secret.object(name)`, else it dies naming both. Generate and rotate read the
@@ -577,7 +577,7 @@ export const all = [routes, keep, readable] as const;
 export type Values = Pick<SettingGroup.Values<typeof all>, "routes" | "keep" | "readable">;
 ```
 
-Each value is plain data (decision 0089): the keep time is text, decoded with `Schema.DurationFromString` where it is
+Each value is plain data (decision 1981): the keep time is text, decoded with `Schema.DurationFromString` where it is
 read.
 
 ### Left for the first caller of run-time names
@@ -1028,7 +1028,7 @@ Estimate: 14 steps, $136
 - `Signer`: the industry's word for what signs with a private key, as Go's `crypto.Signer`; a code name, not a domain
   word.
 - `PublicKey`, `spki`, `fingerprint`: the standard words (SPKI is RFC 5280's SubjectPublicKeyInfo).
-- `object`, `Proof`: Permissions' words, as decision 0057 uses them.
+- `object`, `Proof`: Permissions' words, as decision 1796 uses them.
 - `Found`, `Missing`, `Held`, `Place` (the glossary's private key's place), `ItemTaken`, `KeyRefused`, `Contents`,
   `Recorded`, `Needs`, `Literal`, `AlgorithmName`, `StoreId`, `from`, `secrets.public-keys.readable`:
   code names inside the package.
@@ -1052,7 +1052,7 @@ Estimate: 14 steps, $136
 
 - Nothing here was built. The seven caller cases were type-checked in a scratch probe; the ports, the start check, the
   slots and `Signer` were not typed, and the property laws have not run.
-- Whether `@kalfa/permissions` spells an object `type:id`. Decision 0057 asks for a law that builds a real Permissions
+- Whether `@kalfa/permissions` spells an object `type:id`. Decision 1796 asks for a law that builds a real Permissions
   proof; that law waits for the Permissions package, and it should be part of that package's first build ticket.
 - How long a fetch takes with a real recorder: each fetch is one store read and one ledger append, on the TURN login
   path too, and no timing backs "no kept value" (1752 says so as well).
@@ -1076,7 +1076,7 @@ Estimate: 14 steps, $136
 
 1. **`secrets.routes` from the repo file hides the person's routes.** `@kalfa/config` takes one value per setting by
    precedence, and a list is replaced whole, so a repo that sets `secrets.routes` makes every route in the user file
-   unread. Decision 0074 says a route to `/keychain` or `/file` may be set only in the user configuration, so on a laptop
+   unread. Decision 1873 says a route to `/keychain` or `/file` may be set only in the user configuration, so on a laptop
    both files will route names at once. The `/keychain` and `/file` ticket must settle it, for example with a second,
    user-only setting `secrets.user-routes`. Proof: the "A flag wins over the environment, then the repo file, then the
    person file, then the default" paragraph of `kalfa/config/README.md`.

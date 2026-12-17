@@ -2,7 +2,7 @@
 // approved plan, on the app's real Project and Process wiring over SQLite. Written before the boot
 // list and the `pid` on view notices. Only Cloudflare's handles and the Worker Loader transport are
 // supplied by this Node fixture, as `runtime-recovery.laws.test.ts` supplies them; each program runs in
-// the real `programBox`. Every world is acquired in a scope and closed by it (0061).
+// the real `programBox`. Every world is acquired in a scope and closed by it (1802).
 //
 // The shape these laws hold the code to, from the plan:
 // - The app's `projectRuntime` boots `bootstrap: [counter:1 as fabrika/counter, checklist:1 as

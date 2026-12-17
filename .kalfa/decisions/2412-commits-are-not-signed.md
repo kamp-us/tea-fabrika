@@ -2,7 +2,7 @@
 
 On 2026-11-28 the owner removed commit signing from the lead tooling. No step signs its commit with a step key any more, `pnpm commits` and `allowed_signers` are gone, and the merge gate no longer asks whether each commit is signed. We chose this because signing never caught a mistake the review missed, it slowed every lane, and it tied landing to one laptop's key. The review, required CI, lint and typecheck do the checking that matters (the review record went with `land.ts`, decision 0095).
 
-No decision in this folder governed signing. It came from the Tier 1 plan (P32), the `sign-a-step-commit` runbook and the code, so this one supersedes no other decision. Decision 0093 stood as written; decision 0095 later removed its recording half.
+No decision in this folder governed signing. It came from the Tier 1 plan (P32), the `sign-a-step-commit` runbook and the code, so this one supersedes no other decision. Decision 2350 stood as written; decision 0095 later removed its recording half.
 
 ## What is gone
 

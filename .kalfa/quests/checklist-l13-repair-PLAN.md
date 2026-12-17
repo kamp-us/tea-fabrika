@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0036, 0052, 0061, 0093, 0069; body 4f0d3db59859
+Approved by the lead agent, builds 0036, 0052, 1802, 2350, 1827; body 4f0d3db59859
 Plancheck-Version: 3
 
 # Checklist L13 waits for completion, next/
@@ -32,7 +32,7 @@ Installed versions read: Effect 4.1.3, tea 0.27.0, Vitest 5.0.5 and fast-check 4
 
 ## Settled rules and calls
 
-an earlier decision and 0052 require removing the source of a flaky wait. an earlier decision and 0093 require scoped resources and a recorded red plant. an earlier decision adds no setting here: completion is a correctness condition, and no person would configure it. Keep the current test-depth settings and the 60000 ms test limit.
+an earlier decision and 0052 require removing the source of a flaky wait. an earlier decision and 2350 require scoped resources and a recorded red plant. an earlier decision adds no setting here: completion is a correctness condition, and no person would configure it. Keep the current test-depth settings and the 60000 ms test limit.
 
 The searches were `records.ts find` with `checklist view pid update timeout`, `checklist completion sleep`, and `property integration readiness`, followed by local searches of decisions, glossary, direction notes, experiments, plan rows and test helpers. Read the P14/P44 rows, the property-test rules, the Elm-first note and an earlier decision, 0590 and 0177.
 

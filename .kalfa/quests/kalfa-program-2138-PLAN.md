@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`. It is not today's frozen version and not `next/`.
 The ticket is https://github.com/kamp-us/tea-fabrika/issues/2138. Its parent is the settled protocol,
 https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 0065 (processes follow OTP). The branch stacks on
+https://github.com/kamp-us/tea-fabrika/issues/1900, and decision 1811 (processes follow OTP). The branch stacks on
 2136's branch `umut/t2136-process-registry` (https://github.com/kamp-us/tea-fabrika/pull/3274, in the merge queue). It
 lands as one pull request, after 3274.
 
@@ -88,7 +88,7 @@ told.
 
 ## How others do it
 
-- **Erlang/OTP** (decision 0065). Read for this plan at https://www.erlang.org/doc/apps/erts/erlang.html:
+- **Erlang/OTP** (decision 1811). Read for this plan at https://www.erlang.org/doc/apps/erts/erlang.html:
   `monitor(process, Item)` takes a pid or a registered name; a triggered monitor sends
   `{'DOWN', MonitorRef, Type, Object, Info}`, where `Object` is `{RegisteredName, Node}` when monitored by name;
   `Info` is `noproc` when the "process or port did not exist at the time of monitor creation"; several calls make "as
@@ -100,7 +100,7 @@ told.
   memory, not re-read). Exit reasons `normal`, `shutdown`, `killed` (after `exit(Pid, kill)` or a shutdown time that
   ran out) and any other term for a crash, from the same pages, read from memory. This plan takes those answers. It
   differs where a ruling says: monitors live by the watcher's name (doubt 1), a takeover keeps the pid so no monitor
-  sees it (0065), and there is no `flush`.
+  sees it (1811), and there is no `flush`.
 - **Our base, today's version.** `next/packages/libfabrika/src/processes/Process.ts` has `NoProc`, "a monitor result,
   never an exit reason", and `Down = TaggedStruct("DOWN", { ref, process, name?, reason: Union([ExitReason, NoProc]),
   to })`; `ExitReason.ts` keeps `normal`, `shutdown`, `kill` and `crashed { phase, error? }`, class only, never a
@@ -115,7 +115,7 @@ told.
 ## Searched first
 
 - `rg -il` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `kalfa/program` for
-  `monitor`, `noproc`, `exit reason`, `DOWN|Down message`, `demonitor`. Read: decision 0065 (taken_over is seen only
+  `monitor`, `noproc`, `exit reason`, `DOWN|Down message`, `demonitor`. Read: decision 1811 (taken_over is seen only
   in the Supervisor's records; a takeover keeps the pid so no monitor sees it; nothing in the core checks who may
   monitor), `kalfa/program/GLOSSARY.md` (Exit reason, Monitor, Pid, noproc), `.kalfa/glossary/GLOSSARY-MAP.md`
   (Agents' **Down** is a different word, below), `.kalfa/patterns/durable-objects-sleep.md` (monitors stay separate
@@ -308,7 +308,7 @@ first, M2 uses the real send.
   `Process.Exit` (doubt 2).
 - **2141 (timers):** reuse `Process.Ref` (doubt 7) and the tag spelling for `Timeout`.
 - **2142 (takeover):** a takeover keeps the pid, so it must not reach `exited`; `taken_over` goes only to the
-  Supervisor's records (0065).
+  Supervisor's records (1811).
 - **2144 (facts):** append `exited { pid, reason }` at `exited`, the one place a reason is made known.
 
 ## Files

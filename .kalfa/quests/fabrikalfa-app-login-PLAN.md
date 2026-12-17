@@ -12,7 +12,7 @@ their public entry points only; nothing under `kalfa/` changes. Two root config 
 // POST /grants, Authorization: Bearer <asker's token>, {"repository":"kamp-us/tea-fabrika","actions":["read"]}
 //
 // 1. The token's SHA-256 names the asker ("owner"), or 401 and nothing happens.
-// 2. gives = AccessGrants.gives(asked)                      // GitHub: ["open"] -> ["open","close"] (decision 0104)
+// 2. gives = AccessGrants.gives(asked)                      // GitHub: ["open"] -> ["open","close"] (decision 2731)
 // 3. for each action in gives: May<action>.check("asker:owner", "repository:kamp-us/tea-fabrika")
 //       -> one Decided record each, allowed or refused, kept BEFORE anything else happens
 //    any refused -> 403 { records }, no key read, no GitHub request
@@ -52,17 +52,17 @@ their public entry points only; nothing under `kalfa/` changes. Two root config 
 
 ## What is settled, and what it decides here
 
-- **0101, 0103:** fabrikalfa reaches GitHub only through kalfa's interfaces; the App logs in with `@octokit/auth-app`
+- **2626, 2655:** fabrikalfa reaches GitHub only through kalfa's interfaces; the App logs in with `@octokit/auth-app`
   inside `@kalfa/github`; the key is fetched from Secrets as a value, behind the app's Permissions guard, and handed to
   the login. The check and the record belong at the grant step.
-- **0104:** the check runs on `AccessGrants.gives(asked)`, every action of it; the proof carries
+- **2731:** the check runs on `AccessGrants.gives(asked)`, every action of it; the proof carries
   `{ object, actions }`, and the codehost core dies before asking the host unless `actions` covers `gives`.
-- **0057:** Secrets reads only a proof's `object`; a `Permission` class's proof fits a `Secret`'s fetch key as it is.
+- **1796:** Secrets reads only a proof's `object`; a `Permission` class's proof fits a `Secret`'s fetch key as it is.
 - **0025:** one ReBAC model, a typed check, a sealed proof a step cannot compile without. Rows on the ledger is
   overruled for fabrikalfa for now by the settled comment, item 3 (doubt 3).
-- **0047, 0048, kalfa/AGENTS.md:** the app joins Layers at the top; packages record nothing; the app records
+- **1712, 1715, kalfa/AGENTS.md:** the app joins Layers at the top; packages record nothing; the app records
   (map, "Set while filing").
-- **0098:** the folder owns its settings file, tests and config.
+- **2563:** the folder owns its settings file, tests and config.
 - **Map, decision 4:** a record for each grant and each permission decision, allowed and refused: who asked, for what,
   the result, never the token, the key or the JWT.
 - **Ticket's spike comment:** the key the owner installs is PKCS#8 (`@kalfa/github`'s `Login.App` says so too).
@@ -194,7 +194,7 @@ the Worker uses is checked at deploy.
 ### The model and its checks
 
 ```ts
-// fabrikalfa/src/Model.ts. A sketch. One relation per action, so "may open but not close" is a row (decision 0104's case).
+// fabrikalfa/src/Model.ts. A sketch. One relation per action, so "may open but not close" is a row (decision 2731's case).
 export const model = Model.make("fabrikalfa")
   .type("asker", {})
   .type("app", {})
@@ -306,7 +306,7 @@ import * as CodeHostGitHub from "@kalfa/codehost/github";
 /** The key of the proof a grant needs. NOT exported: no other module can name it, so no other module can fill it. */
 class Checked extends Context.Service<Checked, AccessGrant.Proof>()("fabrikalfa/Grant/Checked") {}
 
-/** The App's key: fetched only with MayFetch's proof (decision 0057), from the store its route names. */
+/** The App's key: fetched only with MayFetch's proof (decision 1796), from the store its route names. */
 const AppKey = Secret.make("github/app-key", { fetch: MayFetch });
 
 export type Outcome = Data.TaggedEnum<{

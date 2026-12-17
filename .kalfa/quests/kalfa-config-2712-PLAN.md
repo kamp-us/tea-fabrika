@@ -50,7 +50,7 @@ Two calls are under 80%. Each lean is taken, so the build can start.
      rules are guidelines a reviewer may break "with a reason", and "each new edge needs a reason". The reason here: one
      rule for duration text, so a file that git and codehost both read is checked the same way.
   2. Law K1 in `kalfa/git/src/Package.test.ts`: "the manifest names no workspace package, has no dependencies". The
-     `kalfa-git-kill-wait` plan kept git off `Setting.make` for this reason, citing decision 0047. K1 must change. That
+     `kalfa-git-kill-wait` plan kept git off `Setting.make` for this reason, citing decision 1712. K1 must change. That
      file is also changed by open PR https://github.com/kamp-us/tea-fabrika/pull/2702 (its K2), so one of the two
      rebases. The K1 edit is about 6 lines, in a different test from 2702's.
   3. The import order in `layer-rules.json` and `boundary-rules.json` (root files, another lane's): `kalfa-git` moves
@@ -58,8 +58,8 @@ Two calls are under 80%. Each lean is taken, so the build can start.
      since each must rank above what it imports. Plan L4 of `kalfa-git-read-PLAN.md` planted exactly this import as
      the break that must turn `lint:layers` red; that plant is now a wanted change.
 
-  Decision 0047 itself still holds: "usable alone in any repo" is met, since `@kalfa/config` is a plain library any
-  repo can install (decision 0049 rejected a named tier of packages that import nothing). Decision 0057 read 0047
+  Decision 1712 itself still holds: "usable alone in any repo" is met, since `@kalfa/config` is a plain library any
+  repo can install (decision 1724 rejected a named tier of packages that import nothing). Decision 1796 read 1712
   more strictly for Secrets and Permissions, but that was about knowing another domain's types, not a shared plain
   library. If the lead would rather keep git standalone, slice 3 drops out whole: git keeps its copy, now held equal to
   config's by a law in codehost (which imports both). The cost of that path: two copies stay, which is what the ticket
@@ -80,16 +80,16 @@ Two calls are under 80%. Each lean is taken, so the build can start.
 `@kalfa/config` exports `Setting.DurationText`: a `Schema.String` with one `Schema.isPattern` check and a title and
 description, so a refusal names the rule in words. `kalfa/codehost/src/Settings.ts` and `kalfa/git/src/Settings.ts` use
 it and lose their own `isDurationText` and its `makeFilter`. Git gains `@kalfa/config` as a dependency. Each value
-stays plain text, decoded with `Schema.DurationFromString` where it is read, as decision 0089 says; no reader changes.
+stays plain text, decoded with `Schema.DurationFromString` where it is read, as decision 1981 says; no reader changes.
 The config README's example, which teaches the bare `makeFilter` that `jsonSchema` refuses, uses the new schema.
 
 ## Searched first
 
 - Ticket 2712 and its comments (none). The brief: PR 2701 merged (main `3796499`, merged into this branch).
 - `rg -il "duration|length of time|DurationFromString"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
-  `.kalfa/runbooks` and each `GLOSSARY.md`: decision 0089 (a duration is text, checked with
+  `.kalfa/runbooks` and each `GLOSSARY.md`: decision 1981 (a duration is text, checked with
   `Schema.DurationFromString` when read and decoded where used); patterns `effect-reach-for-what-ships`,
-  `effect-state-and-time` (neither rules on setting text). `rg -i "usable alone|alone"` in decisions: 0047, 0049, 0057. `kalfa/AGENTS.md` (import order). No glossary has "duration text".
+  `effect-state-and-time` (neither rules on setting text). `rg -i "usable alone|alone"` in decisions: 1712, 1724, 1796. `kalfa/AGENTS.md` (import order). No glossary has "duration text".
 - Earlier plans: `kalfa-config-command-PLAN.md` (W1: the quiet window is one pattern "so `jsonSchema` never throws"),
   `kalfa-git-kill-wait-PLAN.md` (git stays off `Setting.make` because of K1), `kalfa-git-read-PLAN.md` (L4).
 - Installed versions from `pnpm-lock.yaml`: `effect` 4.1.3 (patched). Read in its source:
@@ -104,7 +104,7 @@ The config README's example, which teaches the bare `makeFilter` that `jsonSchem
   - `Schema.makeFilter` (line 6804) carries no `toJsonSchema` unless given, and `JsonSchema.loose` in
     `kalfa/config/src/JsonSchema.ts:34` then makes `JsonSchema.make` throw.
   - Effect ships no check on a duration's text, and its duration checks act on the decoded `Duration`, which a setting
-    may not hold (0089).
+    may not hold (1981).
 - Code read on main: `kalfa/config/src/{index,Declaration,JsonSchema,SettingGroup}.ts`, `internal/{window,schema,start}.ts`,
   `SettingGroup.text.test{,-support}.ts` (W1's `durations`, `reads`, `Reach`, `TextDraw`), `Package.integration.test.ts`,
   `README.md`, `GLOSSARY.md`; `kalfa/git/src/Settings.ts`, `Values.test.ts` (G5), `History.test-support.ts`
@@ -116,14 +116,14 @@ The config README's example, which teaches the bare `makeFilter` that `jsonSchem
 ## How others do it
 
 - **Erlang/OTP** has no duration text: a timeout is `timeout() = non_neg_integer() | infinity`, in milliseconds (the
-  `erlang` module's types; from memory, not re-read). Decision 0089 already rejected milliseconds as numbers for a
+  `erlang` module's types; from memory, not re-read). Decision 1981 already rejected milliseconds as numbers for a
   person to write. Elm has no configuration files, so it has no answer here.
 - **Effect** reads `"<number> <unit>"` with `Duration.fromInput` (read above). It accepts zero, negatives and
   `Infinity`; a "must be above zero" rule is the caller's. We keep Effect's grammar (same units, singular and plural,
   `\s+` between) and narrow it, so every accepted text decodes with Effect's own schema where it is read.
 - **Kubernetes and Go** hold a duration as text (`metav1.Duration`, parsed by `time.ParseDuration`, `"1h30m"`) and
   check its range in the field's own validation, not in the text type (from memory, not re-read). Here the check and
-  the text type are one schema, because a settings file is checked when it is read (0089).
+  the text type are one schema, because a settings file is checked when it is read (1981).
 - **JSON Schema** `pattern` is an ECMA-262 regular expression, and the spec advises a small portable subset (from
   memory, not re-read). The pattern below uses only groups, classes, `?`, `*`, `{m,n}` and anchors: no lookahead, so
   an editor whose regex engine lacks it (Rust's `regex`, used by TOML editors such as Taplo) reads it the same way.
@@ -178,7 +178,7 @@ Why every accepted text is finite and above zero, worked out from Effect's sourc
 The calls on the type:
 
 - **No brand.** The type stays `string`, as both copies are today, so `Settings.Type`, `GrantValues` and every test
-  that builds settings by hand compile unchanged. A brand would not spare a reader the decode (0089 decodes where read).
+  that builds settings by hand compile unchanged. A brand would not spare a reader the decode (1981 decodes where read).
   80%.
 - **The two packages' own messages go.** Git's "Expected duration text above zero, such as 10 seconds" and codehost's
   "Expected a length of time above zero, such as 1 hour" become the one message. No test pins either text (searched).

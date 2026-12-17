@@ -6,7 +6,7 @@
  * Only `mint` makes a proof, and it keeps each proof with the permission class that made it, in a table nothing outside this module reads. A value that
  * only looks like a proof, a copy of one or the proof of another class is none. The type is invariant in its class, so a proof of one class fits no other
  * class's slot. The three fields are public and plain, and the proof is frozen: `object` stays a plain field for good, since other packages read it by that
- * name (decision 0057). A proof is no Schema: it is never decoded, sent or kept.
+ * name (decision 1796). A proof is no Schema: it is never decoded, sent or kept.
  */
 
 /** The brand of a proof. It is not exported, so no literal can be typed as one. */

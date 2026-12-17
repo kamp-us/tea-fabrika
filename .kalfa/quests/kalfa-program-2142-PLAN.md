@@ -5,7 +5,7 @@ Plancheck-Version: 3
 This is the kalfa packages (`kalfa/`), new work: `@kalfa/program`, its core and its ledger entry point. It is not
 today's frozen version and not `next/`. The ticket is https://github.com/kamp-us/tea-fabrika/issues/2142. Its parent is
 the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1765, with the owner's answers from
-https://github.com/kamp-us/tea-fabrika/issues/1900, decision 0065 (processes follow OTP) and decision 0090 (read,
+https://github.com/kamp-us/tea-fabrika/issues/1900, decision 1811 (processes follow OTP) and decision 0090 (read,
 decide, append once with an expected revision). The branch `umut/t2142-takeover` is on origin/main at 660c2909a, with
 2135, 2136, 2138, 2139 and 2140 merged. It lands as one pull request.
 
@@ -37,7 +37,7 @@ The owner is away. Each line is a call the lead can take or flip in the build br
    pid stay where they are and never fire there: they "stay attached" to a pid that now runs elsewhere. Making them
    fire when that pid ends in the new place needs the cross-place `exited` fact (2144) and a reader of it; that is
    the follow-up in doubt 4.
-3. **The pid stays: this PR does the old side only (70%).** "A takeover keeps the pid" (0065) has two halves. The old
+3. **The pid stays: this PR does the old side only (70%).** "A takeover keeps the pid" (1811) has two halves. The old
    place must never end the pid (no down message, no exit signal, no `exited` fact): this PR. The new place must run
    the process under the same pid: that needs the pid and the journal key of a process another place started, and the
    only record of those is 2144's `started` fact (https://github.com/kamp-us/tea-fabrika/pull/3300, not merged). So
@@ -119,7 +119,7 @@ the pid out of its table without a down message or an exit signal.
 - **EventStoreDB, expected revision.** Decision 0090 cites it: append with the revision you read, a conflict means read
   again and decide again. Here the decision is "is the newest open still mine?".
 - **Erlang/OTP.** No exact match: a pid never moves between nodes. The nearest is `global`'s name clash on a net split,
-  where a resolve function keeps one pid and kills the other. Decision 0065 already lists takeover as one of OTP's five
+  where a resolve function keeps one pid and kills the other. Decision 1811 already lists takeover as one of OTP's five
   differences: the pid is kept, so no link or monitor sees it. (OTP docs for `global`, from memory.)
 - **Elm.** Nothing: one program, one place.
 - **Our base, today's version.** `packages/fabrika/src/program/storage.ts`, rule 3: "The record counts the run's opens,
@@ -135,7 +135,7 @@ the pid out of its table without a down message or an exit signal.
 ## Searched first
 
 - `rg -il` for "takeover", "taken over", "taken_over", "fenc", "stale", "newest open", "open count" over
-  `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Read: decisions 0065, 0083, 0090; the
+  `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks`. Read: decisions 1811, 1889, 0090; the
   glossary map. `kalfa/program/GLOSSARY.md` whole (Taken over, Place, Pid, Exit reason, Journal, Restart, Timer).
 - Issues: 2142; 1765 and 1900 with every comment (1900's "one Ledger transaction" line is superseded by 0090: finding
   1); 1920; 1864 with its comments; the lead's calls on 2136, 2138, 2139 and 2144.
@@ -467,7 +467,7 @@ on the owner's Mac, or costs money.
 ## Findings
 
 1. **Issue 1900's answer still says "one Ledger transaction".** Its comment, copied onto 1765, reads "On a ledger
-   journal, the takeover check and the save are one Ledger transaction, as decision 0083 does for CI. So `JournalLedger`
+   journal, the takeover check and the save are one Ledger transaction, as decision 1889 does for CI. So `JournalLedger`
    needs a Ledger with `transaction`". Decision 0090 replaced that with read, decide and one conditional append, and
    2140 built `JournalLedger` on the `RemoteLedger` alone. A reader of 1900 alone is misled.
 2. **The journal reads the whole stream on every re-read.** tea's `createLogStore` calls `reset()` and then

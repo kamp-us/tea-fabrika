@@ -4,7 +4,7 @@
 `Stream`, and `watch` repeats a read and gives each changed answer. It has no `PullRequests.list` and knows no
 area of GitHub. Each domain's `/github` entry point declares the operations it uses, as GitHub's own route text or
 as an `effect/graphql` operation, with a Schema for only the fields it reads. We chose this because those entry
-points are already the layer that turns GitHub's words into ours (decision 0050), so named calls in the client
+points are already the layer that turns GitHub's words into ours (decision 1746), so named calls in the client
 would translate twice, and what is hard about GitHub (the App login, token refresh, rate-limit waits, retries,
 paging, remembered answers) is the same for every operation and sits behind the three calls.
 
@@ -22,4 +22,4 @@ paging, remembered answers) is the same for every operation and sits behind the 
 A declaration is checked against GitHub's published API files by types that ship nothing, so a typo in a route,
 a parameter or a field does not compile. Two callers that read the same thing each declare it. `effect/graphql`
 is an experimental part of Effect and is named in the type checker's `allowedExperimentalApis` list; only this
-package uses it. Identity is a fourth caller: `@kalfa/identity/github` runs the App's device flow (decision 0055).
+package uses it. Identity is a fourth caller: `@kalfa/identity/github` runs the App's device flow (decision 1788).

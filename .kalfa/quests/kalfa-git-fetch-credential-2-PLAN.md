@@ -72,9 +72,9 @@ const [main] =
   https://github.com/kamp-us/tea-fabrika/pull/2386's bodies, and the open pull requests
   https://github.com/kamp-us/tea-fabrika/pull/2378 (kalfa/config) and https://github.com/kamp-us/tea-fabrika/pull/2390
   (a remote's own time limit, plan only so far).
-- Decisions: 0047, 0048, 0050 ("a GitHub remote is plain git with a credential"). `rg -il` for `credential`,
+- Decisions: 1712, 1715, 1746 ("a GitHub remote is plain git with a credential"). `rg -il` for `credential`,
   `askpass`, `credential helper|credential.helper` and `credential-cache|credential cache` over `.kalfa/decisions`,
-  `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `docs`: only 0050 and the glossary map name a
+  `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` and `docs`: only 1746 and the glossary map name a
   credential, and nothing says how git gets one.
 - Installed versions from the lockfile: `effect` 4.1.3 (patched; the patch touches `TestConsole` and the arbitrary
   model only), `@effect/platform-node` 4.1.3, vitest 5.0.5. Read in the installed source: `ChildProcess`'s

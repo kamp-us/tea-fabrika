@@ -112,8 +112,8 @@ Top is Ada pressing Enter. Bottom is the handler.
      - `ProgramView.InboxAdmission` (`kalfa/program/src/ViewAdmission.ts:58-84`). The body must decode with the
        inputs of the program that name runs. `BUILT`.
    - **An admission that asks "may Ada write to `t7`": `NOT BUILT`.** `kalfa/permissions` has only a memory store
-     and no Ledger admission. Nothing in `kalfa/` imports it except `kalfa/secrets`. Described by decisions 0113,
-     0143, 0149 and open issue https://github.com/kamp-us/tea-fabrika/issues/3428.
+     and no Ledger admission. Nothing in `kalfa/` imports it except `kalfa/secrets`. Described by decisions 3427,
+     3617, 3630 and open issue https://github.com/kamp-us/tea-fabrika/issues/3428.
    - The header of `InboxLedger.ts` says it plainly: "Anyone may append to it."
 
 8. **The Ledger wakes the runner.** `Waker`, `kalfa/ledger/src/cloudflare/Waker.ts:50`, to the runner's `woken`
@@ -168,9 +168,9 @@ Top is Ada pressing Enter. Bottom is the handler.
 
 12. **The handler runs.** `Program.inputs`, `kalfa/program/src/Program.ts:199`. `PARTLY`.
     - The handler gets `{ _tag: "submitted", line: "@t7 fix" }`. For a made-up test program this works (C9's
-      `shower` is the model). `fabsh` itself: **`NOT BUILT`.** Decision 0138 says "No fabsh code and no flow code is
+      `shower` is the model). `fabsh` itself: **`NOT BUILT`.** Decision 3595 says "No fabsh code and no flow code is
       on main", and `grep -r '"submitted"'` over `kalfa/` and `fabrika/` finds no code with that input.
-    - What `fabsh` does next is also not built. 0138: it checks the line and sends one input onward "as the line's
+    - What `fabsh` does next is also not built. 3595: it checks the line and sends one input onward "as the line's
       sender". Sending is built (`Process.send`, `sendOn`, `ledgerInbox.ts:82`). The sender is not
       (gap 4). The flow `land-7` that owns `t7` is not (no flow program; `emit` appears only in the glossary,
       `kalfa/program/GLOSSARY.md:45`).
@@ -228,7 +228,7 @@ Each one is a place where hop N's output is not what hop N+1 takes, or where no 
    https://github.com/kamp-us/tea-fabrika/issues/2119. Program's own stamp (`InboxLedger.ts:111`) only fills a slot
    `program` for entries a step writes, with a reply link. So `@t7 fix` lands in `inbox/fabsh:1` with no mark of
    Ada. The view doc says so: "Nothing checks who wrote an inbox entry yet"
-   (`about-views.md`, https://github.com/kamp-us/tea-fabrika/issues/3334). Decisions 0138, 0142 and 0143 need a
+   (`about-views.md`, https://github.com/kamp-us/tea-fabrika/issues/3334). Decisions 3595, 3616 and 3617 need a
    sender on every message. The map comment at issue 3600 lists it as kernel piece 3. Not built.
 
 5. **No permission check at the door.** Hop 7 has two shape checks and no "may Ada" check. `kalfa/permissions`
@@ -238,7 +238,7 @@ Each one is a place where hop N's output is not what hop N+1 takes, or where no 
 
 6. **Nothing starts the process.** `start` has no caller outside tests and docs. A press for a name that was
    never started is refused (`no process`). Nothing on record routes "a message for a name that is not running" to
-   a starter. The window manager (`tezgah`) and the root program are decided (decisions 0135, 0152; the 3510
+   a starter. The window manager (`tezgah`) and the root program are decided (decisions 3592, 3646; the 3510
    comment). Neither is in `kalfa/`.
 
 7. **No hosted flow or root program.** The runner dies on `startChild`, `terminateChild`, `link` and `monitor`
@@ -247,8 +247,8 @@ Each one is a place where hop N's output is not what hop N+1 takes, or where no 
    https://github.com/kamp-us/tea-fabrika/issues/3344 and https://github.com/kamp-us/tea-fabrika/issues/3345 (all
    open). So `fabsh` could be hosted alone, but not the room flow `land-7` or the root program that owns `t7`.
 
-8. **Name, not id.** The page appends to `inbox/<name>`. Decision 0140 says a send means one id. The small door
-   check is open: https://github.com/kamp-us/tea-fabrika/issues/3644. Decision 0153 (first receipt for an exact
+8. **Name, not id.** The page appends to `inbox/<name>`. Decision 3609 says a send means one id. The small door
+   check is open: https://github.com/kamp-us/tea-fabrika/issues/3644. Decision 3647 (first receipt for an exact
    retry) is also not in `Process.send`: `ledgerInbox.ts:131-136` checks the name is live before it appends.
 
 9. **`fabsh` has no one to send to.** `Process.send` works. The thing it would send to (`t7`) is a flow's step,
@@ -298,11 +298,11 @@ What the code does:
 - **She hears the answer.** On the new connection the page sends `Follow` from the last revision it heard and
   gets what it missed (law S20, `Following.test.ts:494`). `heard` folds a `shown` that lists her id and clears
   `waiting`.
-- **The hole is next door, not here.** The first-receipt rule that 0153 asks for is missing from `Process.send`
+- **The hole is next door, not here.** The first-receipt rule that 3647 asks for is missing from `Process.send`
   (`ledgerInbox.ts:131-136`: the name check comes first). That hits `fabsh` sending onward to `t7`, not Ada's
   direct append. Not handled.
 - Also not handled: typing `@t7 fix` a second time. That is a new press, a new id and a second step. That is the
-  decision (0153, "a new send").
+  decision (3647, "a new send").
 
 ### (b) The message is refused. Ada may not write to `t7`.
 
@@ -316,14 +316,14 @@ There are three places a no can come from. Only the first is built.
    (`Connections.test.ts:318`). The page does not call `sent` when the append fails (the doc example), so the
    press never waits. But `Page` has no field for this failure (gap 11).
 2. **"Ada may not write to `t7`" as a permission.** `NOT BUILT`. No relation, no admission, no sender on the entry
-   (gaps 4 and 5). Decisions 0113, 0143, 0144, 0149 and issue 3428. The check would run "at the gateway for a
+   (gaps 4 and 5). Decisions 3427, 3617, 3618, 3630 and issue 3428. The check would run "at the gateway for a
    window's press" (issue 3428's wording), which is not a hop in the code today. Today such an append would pass if
    the shape fits.
 3. **`fabsh` or `t7` turns the line down in a step.** A typed error in a step gives a `refused` entry on
    `outputs/<name>` with only the error's tag (`outputs.ts:30-34, 90-93`). Another page ignores it because
    `heard` changes nothing for a `refused` that names no press of its own (`ViewPage.ts:102-110`). So "only the
    loser sees it" holds by the page's rule, not by access. The stream is readable by any signed-in client that is
-   not `hands`: decision 0076 says "Every signed-in client that is not `hands` may read every stream; the Ledger
+   not `hands`: decision 1878 says "Every signed-in client that is not `hands` may read every stream; the Ledger
    has no read check". `PARTLY`.
 
 ### (c) The gateway's Durable Object went to sleep between her connecting and her Enter.

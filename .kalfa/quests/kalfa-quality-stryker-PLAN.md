@@ -70,11 +70,11 @@ laws pass the host guard there.
 
 ## Searched first
 
-- `.decisions/0600` (whole), 0585, 0066, 0067, 0069, 0089, 0093, 0104, 0536, 0557, 0579, 0580,
+- `.decisions/0600` (whole), 0585, 0066, 1816, 1827, 1981, 2350, 2731, 0536, 0557, 0579, 0580,
   0591, 0594, 0045, 0040, 0587; `records.ts find` for "plant runner stryker code shape", "hourly
   mutation libfabrika related tests", "integration tests mutation container", "plant catalog
   where cases live" and "kalfa cli command tree". Nothing settles the catalog's place or the
-  hourly pick beyond 0600 and 0089.
+  hourly pick beyond 0600 and 1981.
 - The pipeline's driver, `packages/pipeline/src/stages/mutation/stryker.ts`, with `ignorer.ts`,
   `mutant.ts`, `services.ts` and `stryker.test.ts`. It reads only each mutant's `status`. Its
   `exactly()` builds a one-mutant `mutate` range, but it never chooses test files and never reads
@@ -713,7 +713,7 @@ gap stays recorded, as 0600 says.
 3. **Settings before `@kalfa/config` is on main.** Each setting is an Effect Config with its
    default, read from `KALFA_` variables, with the repo's three values supplied at the edge in
    `.github/ci/plants.ts`; the TOML files and flags join when 1583 lands. Lean, 85%: this is not a
-   new design call, since 0069 has providers supplied at the edge and 0585's files arrive with the
+   new design call, since 1827 has providers supplied at the edge and 0585's files arrive with the
    engine; nothing a person needs is missing, since every setting has its variable.
 4. **"successive sends land" still has no planted proof.** No sibling rule reaches a law in
    `next/apps/fabrika` whose product is in libfabrika. Two ways in: the hourly run picks from
