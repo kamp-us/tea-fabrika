@@ -20,7 +20,7 @@ Telemetry.ingest(otlp)
 How each place runs:
 
 1. **The span log's own write** runs with the tracer off, so saving a span never makes a span.
-2. **The `kalfa` command.** The place that puts the `kalfa` program together hands it the `/ledger` store over a connection that named `spans`. Any signed-in client except `hands` may append there. With no key, or with the app out of reach, the spans are dropped and the command still runs.
+2. **The `kalfa` command.** The place that puts the `kalfa` program together hands it the `/ledger` store over a connection that named `spans`. Any signed-in client may append there (0165 lets a computer in). With no key, or with the app out of reach, the spans are dropped and the command still runs.
 3. **A test run.** Vitest's `sdkPath` module is `@kalfa/telemetry/vitest`. `@kalfa/quality/vitest` names it as a string and imports no kalfa package. With no `TRACEPARENT` set and no `/otlp` setting, test spans are off, which is the case on a laptop.
 4. **A CI build.** `kalfa ci` sets `TRACEPARENT` (decision 0077). The vitest module sees it and writes the spans to one OTLP JSON file, which the workflow saves as a build file. When the build ends, `@kalfa/telemetry/ci` reads the file through `Ci.spanFile` and hands it to `Telemetry.ingest`.
 5. **A build the host started by itself** gets a new trace and no stored link. Its first span and Delivery's land span both carry the commit id as `vcs.ref.head.revision`, and a trace reader joins the two on it.

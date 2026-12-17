@@ -8,4 +8,4 @@ A summoned agent is a program the brain runs, and its turns run on hands (0154),
 
 ## Consequences
 
-Nothing can check a signature on a summoned agent's writes; the brain's stamp is the record. Those writes are still the agent's own, never its human's (0026).
+Nothing can check a signature on a summoned agent's writes; the brain's stamp is the record. Those writes are still the agent's own, never its human's (0026). When the agent runs on a person's computer, that computer stamps them, and the computer it connects to checks that the agent is that person's (0165).

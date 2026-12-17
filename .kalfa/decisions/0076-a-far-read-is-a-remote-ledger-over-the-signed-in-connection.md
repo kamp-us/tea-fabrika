@@ -25,8 +25,8 @@ export const serve: (connection) => Effect<void, never, Ledger>
 How it runs:
 
 1. The command connects and signs in at the app's gateway with its client key. With no key it refuses with a diagnostic and exit code 1.
-2. The gateway stamps the sender, refuses a `hands` client, and hands the connection to `serve`.
-3. A read needs nothing more. Every signed-in client that is not `hands` may read every stream; the Ledger has no read check.
+2. The gateway stamps the sender and hands the connection to `serve`. (It refused a `hands` client until 0165 replaced that kind with `computer`, which is let in.)
+3. A read needs nothing more. Every signed-in client may read every stream; the Ledger has no read check.
 4. A far `append` passes the app's Ledger admission like any other append. The admission lets a signed direct entry in (decision 0075) and refuses the rest.
 5. Program's send helper uses this entry point for `--direct`. A direct write that must read first reads and then appends, with no transaction around the two.
 
