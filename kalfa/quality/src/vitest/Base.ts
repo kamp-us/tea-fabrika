@@ -46,10 +46,12 @@ export const base = defineConfig({
     exclude: [...configDefaults.exclude, INTEGRATION_GLOB],
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    // Each run writes Vitest's JSON report beside the console's, to the package's `.turbo/test-report.json`, which
-    // turbo keeps with the test task. No run passes a reporter flag, so CI and an agent box run the same `turbo run
-    // test` and share the remote cache: turbo hashes the arguments after `--`.
-    reporters: ["default", "json"],
+    // Vitest's own reporters, then its JSON report. Vitest's own list is its console reporter (`minimal` when an agent
+    // runs it), and on GitHub Actions also `github-actions`: each failing test becomes an annotation that names it, and
+    // the job summary gets Vitest's table. Turbo passes GITHUB_* to every task. The JSON report goes to the package's
+    // `.turbo/test-report.json`, which turbo keeps with the test task. No run passes a reporter flag, so CI and an
+    // agent box run the same `turbo run test` and share the remote cache: turbo hashes the arguments after `--`.
+    reporters: [...configDefaults.reporters, "json"],
     outputFile: { json: ".turbo/test-report.json" },
     // Only the test files whose imports reach a change since the base (Vitest's own `--changed`, ticket 3386).
     changed,
