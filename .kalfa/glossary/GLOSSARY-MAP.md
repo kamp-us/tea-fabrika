@@ -143,8 +143,9 @@ words are ours. The client names no operation: each entry point declares the Git
   (Source control) is a full name such as `refs/heads/main`.
 - **Pack vs app:** a pack (Packs) bundles programs and owns one setting group; an app (Configuration) owns all the
   settings, and Fabrika is the one app.
-- **Assign vs take.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
-  Each flow decides which other flows may work on the ticket at the same time.
+- **Assign, take and reserve.** Tracker assigns a ticket to a person or agent. Hands take a task (Dispatch).
+  A flow [reserves the work it needs to do alone](../decisions/0160-a-flow-reserves-the-work-it-needs-to-do-alone.md)
+  through the fabrikalfa pack. A reservation for landing a ticket still leaves it open to translation.
 - **Triage vs triage:** Tracker's triage sorts filed tickets; CI's triage sorts builds the host started.
 - **Accept vs accept:** Tracker's accept is triage's yes on a ticket; Identity's accept takes up an invite.
 - **Evidence vs proof:** evidence (Tracker) shows a criterion is met; a proof (Permissions, Identity) is signed and
