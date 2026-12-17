@@ -1,0 +1,20 @@
+c9 open questions 0
+c10 open questions 0
+c11 open questions 1
+Child events [ 'done', 'stopped' ]
+
+settle.fab inputs fix t7.fix checker accepted
+Look for a public path to t7.fix fix
+fix -> t7.fix -> builder.fix child questions left 0
+
+settle.fab (line removed) checker accepted
+Look for a public path to t7.fix missing
+fix refused it takes no input fix: this script takes no inputs at all child questions left 1
+
+settle.fab inputs repair t7.fix checker accepted
+Look for a public path to t7.fix repair
+fix refused it takes no input fix, only repair child questions left 1
+repair -> t7.fix -> builder.fix child questions left 0
+
+Each variation starts from the same saved question. The parent cannot send to a private grandchild directly.
+This checks one capped edge and one input. No routing to GitHub, question id, permission check or real nested runner.
