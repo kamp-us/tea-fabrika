@@ -265,8 +265,7 @@ words are ours. The client names no operation: each entry point declares the Git
   under one line of code are a thread in it.
 - **Conversation keeps what it hears and says on the Ledger.** A reply is recorded before it is sent.
 - **Fabrika's rooms are not Conversation's.** Nothing implements Conversation in the first run, and `kalfa/chat`
-  stays out. An outside chat app, or a pull request's comments, may later come in as a program that posts to a room.
-  A room has its own words in fabOS and Rooms, and a fork starts empty.
+  stays out. A room has its own words in fabOS and Rooms, and a fork starts empty.
 - **Room vs channel:** a room (fabOS) is a container in a project's tree, and Rooms is that same room seen as a talk,
   with members; a channel (Conversation) is a place people talk in a chat app someone else runs, or a pull request's
   comment list. They are two things.
