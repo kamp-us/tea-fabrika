@@ -14,7 +14,7 @@ name: scheduled
 on:
   # Every push to main.
   push:
-    branches: [main, fabrikalfa/t3664-red-main-visual]
+    branches: [main]
   # The daily catch-up, at 03:17 UTC: at night for Europe, and at minute 17, since GitHub delays and drops runs queued
   # on the hour. The push does the real work.
   schedule:
