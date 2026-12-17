@@ -36,7 +36,9 @@ that opened the pull request queues it (`gh pr merge --auto`) and sees it merge.
 answers a question the machine put to a person. Read [designing](./.kalfa/guidelines/practice/designing.md) before a
 plan or a question to the owner, and [changing the product](./.kalfa/guidelines/practice/changing-the-product.md)
 before a change a person sees. Before a paid model run, estimate the cost, try a handful of cases, then scale, and
-record each run's cost in dollars. Move files with `git mv`.
+record each run's cost in dollars. Move files with `git mv`. On a `pnpm-lock.yaml` conflict, take either side and run
+`pnpm install`; pnpm rewrites the file. Turn on `git rerere` once per machine: `git config --global rerere.enabled true`
+and `git config --global rerere.autoupdate true`. Worktrees share it.
 
 ## Checks
 

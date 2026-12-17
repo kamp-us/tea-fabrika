@@ -1,8 +1,9 @@
 # @kalfa/quality
 
-Our testing, linting and formatting tooling, one subpath per tool. So far two subpaths exist:
-`@kalfa/quality/vitest`, the test helpers, and `@kalfa/quality/oxlint`, the Effect lint rules. The package is private, imports no product code and no
-path into the repo (lint holds that), and reads every repo-specific value as data from its edge.
+Our testing, linting and formatting tooling, one subpath per tool: `@kalfa/quality/vitest`, the test helpers,
+`@kalfa/quality/oxlint`, the Effect lint rules, and `@kalfa/quality/oxfmt`, the shared formatter settings. The package
+is private, imports no product code and no path into the repo (lint holds that), and reads every repo-specific value as
+data from its edge.
 
 ## Lint rules
 
@@ -168,6 +169,22 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
 | `src/vitest/Seed.ts` | the one seed both property engines draw from |
 | `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |
+
+## Formatter settings
+
+`@kalfa/quality/oxfmt` is the oxfmt configuration a repo's own `oxfmt.config.ts` spreads. Oxfmt has no `extends`, so the
+repo's file imports it and adds the paths only that repo has; this module names no package and no path. The root names
+no workspace package, so this repo imports it by path:
+
+```ts
+// oxfmt.config.ts
+import shared from "./kalfa/quality/src/oxfmt/index.ts";
+
+export default { ...shared, ignorePatterns: [...shared.ignorePatterns, "frozen/**"] };
+```
+
+Its edit reruns this package's own tasks and no dependent's: `kalfa/quality/turbo.json` keeps `src/oxfmt/**` out of
+the hash its dependents read, and `pnpm lint` checks every file with the new settings, outside turbo.
 
 ## Boundary declarations
 

@@ -215,7 +215,7 @@ export const make = (schema: Schema.Top) => {
   return { $schema: DIALECT, ...document.schema, $defs: document.definitions };
 };
 
-/** The repo formatter's line width, from `.oxfmtrc.json`. */
+/** The repo formatter's line width, from `@kalfa/quality`'s oxfmt settings. */
 const WIDTH = 120;
 
 /**

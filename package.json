@@ -15,14 +15,14 @@
     "lint-prose": "pnpm run --no-bail \"/^lint:records$/\"",
     "lint:records": "turbo run lint:records lint:runbooks --filter=@kampus/fabrikalfa",
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
-    "lint:format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore --check",
+    "lint:format": "oxfmt --check",
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "turbo run lint:boundaries --filter=@kalfa/quality",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
     "lint:compiler": "node fabrika/apps/fabrika/src/exam/compiler.ts",
     "lint:twin": "node fabrika/apps/fabrika/src/exam/twin.ts",
     "lint:stylelint": "stylelint \"fabrika/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
-    "format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore"
+    "format": "oxfmt"
   },
   "dependencies": {
     "@demlik/code-graph": "catalog:",
