@@ -57,8 +57,8 @@ Every machine runs these same commands; its limits and its cache come from its o
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
 A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
-Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, since the
-other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
+the records checks and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
 On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,

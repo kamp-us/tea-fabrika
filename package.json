@@ -11,7 +11,7 @@
     "lint": "pnpm run --no-bail \"/^lint:(?!dead$)/\"; s=$?; turbo run lint:dead --filter=// && exit $s",
     "lint-pr": "pnpm run --no-bail \"/^lint:(?!(dead|layers|boundaries)$)/\"",
     "lint-queue": "pnpm run --no-bail \"/^lint:(?!dead$)/\"",
-    "lint-prose": "pnpm run --no-bail \"/^lint:records$/\"",
+    "lint-prose": "pnpm run --no-bail \"/^lint:(records|format)$/\"",
     "lint:records": "turbo run lint:records lint:runbooks --filter=@kampus/fabrikalfa",
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
     "lint:format": "oxfmt --check",

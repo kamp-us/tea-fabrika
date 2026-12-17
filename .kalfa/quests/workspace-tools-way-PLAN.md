@@ -278,7 +278,11 @@ class of input is a planted file named below.
 
    Also fix the "Checks" note that says the other passes never read Markdown. Show L4 and L12 here, before the
    reformat.
-4. **The reformat, last, after the final rebase on main.** Run `pnpm format` once, alone in its commit, then
+4. **The flip, then the reformat, last, after the final rebase on main.** The flip commit puts `@kalfa/quality/oxfmt`
+   on oxfmt's defaults plus `sortImports`, skipping only vendored code, fixtures and field rows, and carries its
+   wording: `JsonSchema.ts`'s `WIDTH` at 100 with its release note, `lint-prose`, the `AGENTS.md` Checks note,
+   `.fabrika/fabrika.toml`, the R1 example and the quality README. The reformat commit holds only what `pnpm format`
+   wrote, `frozen/` included. Run `pnpm format` once, alone in its commit, then
    `pnpm lint`, `nice -n 15 pnpm exec turbo run test typecheck --affected` and `pnpm check`. If CI turns red, fix it in
    a commit before this one: rebase, then format again. Never a commit after it. After the squash lands, open the
    one-line follow-up that adds main's commit to `.git-blame-ignore-revs` under a comment in the file's style (doubt 1).

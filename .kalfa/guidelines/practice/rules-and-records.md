@@ -38,8 +38,7 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   keeps why the merge line never runs the full suite.
 - **Held by:** the review. No check can tell a rule's best home.
 - **Breaks today:** `next follows effects code style:90-91` type the indent as
-  "tabs" and the width as "100"; `kalfa/quality/src/oxfmt/index.ts:8` and `:10` hold `useTabs: false` and
-  `printWidth: 120`.
+  "tabs"; `kalfa/quality/src/oxfmt/index.ts:7-18` sets no `useTabs`, so oxfmt's default, spaces, holds.
 
 ## R2: a rule changes where it lives, and no record patches another
 

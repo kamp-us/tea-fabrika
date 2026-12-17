@@ -216,7 +216,7 @@ export const make = (schema: Schema.Top) => {
 };
 
 /** The repo formatter's line width, from `@kalfa/quality`'s oxfmt settings. */
-const WIDTH = 120;
+const WIDTH = 100;
 
 /**
  * One JSON value as the repo's formatter prints it: every object over several lines, and an array
@@ -268,7 +268,7 @@ const printed = (value: unknown, indent: string, taken: number): string => {
  * **Details**
  *
  * An object always takes several lines. An array of plain values takes one line when it fits in
- * 120 columns, and one line per item when it does not, so `pnpm format` leaves the file as it is.
+ * 100 columns, and one line per item when it does not, so `pnpm format` leaves the file as it is.
  *
  * @category combinators
  */

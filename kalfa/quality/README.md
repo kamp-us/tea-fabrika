@@ -173,7 +173,9 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 
 ## Formatter settings
 
-`@kalfa/quality/oxfmt` is the oxfmt configuration a repo's own `oxfmt.config.ts` spreads. Oxfmt has no `extends`, so the
+`@kalfa/quality/oxfmt` is the oxfmt configuration a repo's own `oxfmt.config.ts` spreads. It is oxfmt's own defaults
+(100 columns, Markdown, YAML, TOML and CSS formatted too) plus sorted imports, and it skips only vendored code, test
+fixtures and field rows (experiment results and tool-written `*-ledger.json` files). Oxfmt has no `extends`, so the
 repo's file imports it, and may add the paths only that repo has; this module names no package and no path. The root
 names no workspace package, so this repo re-exports it by path:
 
