@@ -79,6 +79,7 @@ Each call is stated once, here. The files table and slices cite these ids.
   85% sure the two negations work with `$TURBO_ROOT$`; E1 checks it in the dry run's `inputs` list. If they do not,
   the fallback is to list `$TURBO_ROOT$/{kalfa,fabrika,fabrikalfa,scripts,.agents,.github}/**/package.json` and the
   same for `turbo.json`, plus the two root files, and say so in the pull request.
+
 - **C5. `alchemy-lifecycle`'s outside input.** The test loads the installed, patched runtime from `node_modules`. The
   one tracked file outside the package that decides it is the runtime's patch. New file
   `fabrika/apps/fabrika/turbo.json`:
@@ -89,7 +90,10 @@ Each call is stated once, here. The files table and slices cite these ids.
     "extends": ["//"],
     "tasks": {
       "test": {
-        "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"]
+        "inputs": [
+          "$TURBO_DEFAULT$",
+          "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"
+        ]
       }
     }
   }
@@ -99,6 +103,7 @@ Each call is stated once, here. The files table and slices cite these ids.
   exercises `Runtime`, `Workerd`, `Docker` and `Storage` from `@alchemy.run/cloudflare-runtime`, not the
   `@alchemy.run/cloudflare` patch (P16, port reservation). Turbo may already see a patch change through the lockfile's
   `patch_hash`, but only after `pnpm install`; the explicit input also covers an edited patch before install. 85%.
+
 - **C6. `check.yaml`.** Delete the `check` step and its 3 comment lines (lines 236 to 241). In `whole-repo times`,
   delete the `vitest run --project repo ...` line (266) and keep its forced typecheck. In the checks job's
   `fast times` step, drop the `--files "$RUNNER_TEMP/repo.json"` argument: `fast-times.ts` still reads the turbo run
@@ -157,17 +162,17 @@ No new test code (spec, "Seam 1" and "Seam 3"). The two laws are the kept tests,
 evidence rows run in the pull request and are shown there, never committed. Plants are made in a scratch commit on a
 local branch named `t3662-plant`, never pushed, then dropped.
 
-| id | kind | what holds | plant that turns it red |
-|----|------|------------|-------------------------|
-| L1 | test, `.github/ci/split.turbo.test.ts` W1 | On the real repo, `split` over `turbo run test --dry=json` covers every script task once, and no unit holds more than one task. | **P1**: in `kalfa/program/turbo.json`, `"test": { "dependsOn": ["$TURBO_EXTENDS$", "typecheck"], ... }`. Red: the program unit holds 2 tasks. |
-| L2 | test, `fabrika/apps/fabrika/src/exam/alchemy-lifecycle.test.ts` | Alchemy's patched runtime reports spawn pids, replacement delays 250/500/1000 ms and the `intensity` stop; scope close cancels recovery. | **P2**: delete the `RuntimeLifecycle` export hunk from `patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch`, `pnpm install`. Red: "the installed Alchemy runtime lacks the P12 lifecycle hook". |
-| E1 | run | `pnpm exec turbo run test --dry=json` lists `@tea-fabrika/ci#test` and `@kampus/fabrika#test`. The first's `inputs` include the root `turbo.json`, `kalfa/program/turbo.json` and `pnpm-workspace.yaml` (however turbo spells the path), and no path under `node_modules/` or `frozen/`. The second's include the runtime patch. | Remove C4's or C5's input line: the outside paths vanish from `inputs`. |
-| E2 | run | With a warm cache, P1 alone makes `@tea-fabrika/ci#test` MISS and L1 run and fail. Same plant with C4's outside lines removed: HIT, green, stale. | The second row is the plant: it shows the input is what reruns it. |
-| E3 | run | With a warm cache, one comment line added at the top of the runtime patch (before its first `diff --git`) makes `@kampus/fabrika#test` MISS in `--dry=json`. Same plant with C5's input removed: HIT. Then P2 runs L2 red. | The C5-removed row is the plant. |
-| E4 | run | On the P1 scratch commit, `TURBO_SCM_BASE=HEAD~1 pnpm exec turbo run test --affected --dry=json` lists `@tea-fabrika/ci#test`. | Remove C4's `**/turbo.json` line: the task drops out of the list. |
-| E5 | run | `pnpm exec turbo run check` fails with turbo's "could not find task"; `git ls-files '*.repo.test.*'` prints nothing; `git grep -nE 'pnpm check\|--project repo\|//#check\|effect-peers' -- ':!frozen' ':!.kalfa/quests' ':!.kalfa/decisions' ':!pnpm-lock.yaml'` prints only `.github/ci/fast-times.ts` (3663's) and `.github/ci/split.test.ts`/`times.test.ts` fixture strings. | Leave any one item from the files table undone. |
-| E6 | run | A typical pull request's CI time stays within 10%: median of 3 on each side, see below. | n/a (a measure, not a law). |
-| E7 | run | `pnpm install --frozen-lockfile`, `pnpm format`, `pnpm lint`, `nice -n 15 pnpm exec turbo run test typecheck --affected` all pass; the last includes both moved tests. | n/a. |
+| id  | kind                                                            | what holds                                                                                                                                                                                                                                                                                                                                                                       | plant that turns it red                                                                                                                                                                                   |
+| --- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | test, `.github/ci/split.turbo.test.ts` W1                       | On the real repo, `split` over `turbo run test --dry=json` covers every script task once, and no unit holds more than one task.                                                                                                                                                                                                                                                  | **P1**: in `kalfa/program/turbo.json`, `"test": { "dependsOn": ["$TURBO_EXTENDS$", "typecheck"], ... }`. Red: the program unit holds 2 tasks.                                                             |
+| L2  | test, `fabrika/apps/fabrika/src/exam/alchemy-lifecycle.test.ts` | Alchemy's patched runtime reports spawn pids, replacement delays 250/500/1000 ms and the `intensity` stop; scope close cancels recovery.                                                                                                                                                                                                                                         | **P2**: delete the `RuntimeLifecycle` export hunk from `patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch`, `pnpm install`. Red: "the installed Alchemy runtime lacks the P12 lifecycle hook". |
+| E1  | run                                                             | `pnpm exec turbo run test --dry=json` lists `@tea-fabrika/ci#test` and `@kampus/fabrika#test`. The first's `inputs` include the root `turbo.json`, `kalfa/program/turbo.json` and `pnpm-workspace.yaml` (however turbo spells the path), and no path under `node_modules/` or `frozen/`. The second's include the runtime patch.                                                 | Remove C4's or C5's input line: the outside paths vanish from `inputs`.                                                                                                                                   |
+| E2  | run                                                             | With a warm cache, P1 alone makes `@tea-fabrika/ci#test` MISS and L1 run and fail. Same plant with C4's outside lines removed: HIT, green, stale.                                                                                                                                                                                                                                | The second row is the plant: it shows the input is what reruns it.                                                                                                                                        |
+| E3  | run                                                             | With a warm cache, one comment line added at the top of the runtime patch (before its first `diff --git`) makes `@kampus/fabrika#test` MISS in `--dry=json`. Same plant with C5's input removed: HIT. Then P2 runs L2 red.                                                                                                                                                       | The C5-removed row is the plant.                                                                                                                                                                          |
+| E4  | run                                                             | On the P1 scratch commit, `TURBO_SCM_BASE=HEAD~1 pnpm exec turbo run test --affected --dry=json` lists `@tea-fabrika/ci#test`.                                                                                                                                                                                                                                                   | Remove C4's `**/turbo.json` line: the task drops out of the list.                                                                                                                                         |
+| E5  | run                                                             | `pnpm exec turbo run check` fails with turbo's "could not find task"; `git ls-files '*.repo.test.*'` prints nothing; `git grep -nE 'pnpm check\|--project repo\|//#check\|effect-peers' -- ':!frozen' ':!.kalfa/quests' ':!.kalfa/decisions' ':!pnpm-lock.yaml'` prints only `.github/ci/fast-times.ts` (3663's) and `.github/ci/split.test.ts`/`times.test.ts` fixture strings. | Leave any one item from the files table undone.                                                                                                                                                           |
+| E6  | run                                                             | A typical pull request's CI time stays within 10%: median of 3 on each side, see below.                                                                                                                                                                                                                                                                                          | n/a (a measure, not a law).                                                                                                                                                                               |
+| E7  | run                                                             | `pnpm install --frozen-lockfile`, `pnpm format`, `pnpm lint`, `nice -n 15 pnpm exec turbo run test typecheck --affected` all pass; the last includes both moved tests.                                                                                                                                                                                                           | n/a.                                                                                                                                                                                                      |
 
 E2 and E3 run with `KALFA_QUALITY_VITEST_DEPTH` and `FABRIKA_TEST_DEPTH` unset (fast depth, as CI's pull request
 runs), so Vitest's `changed` mode is on and step 4 of the trace is really exercised. The pull request shows, for each
@@ -198,62 +203,62 @@ tasks; that would only make head faster. Cost: CI minutes only, no paid model ru
 
 ### Deleted (29 files, 7,210 lines)
 
-| file | lines | why |
-|------|-------|-----|
-| `.github/ci/changesets.repo.test.ts` | -432 | CI-shape rule |
-| `.github/ci/depth.repo.test.ts` | -515 | CI-shape rule |
-| `.github/ci/folders.repo.test.ts` | -94 | CI-shape rule (dead globs) |
-| `.github/ci/folders.ts` | -147 | only `folders` tests used it |
-| `.github/ci/folders.test.ts` | -426 | tests `folders.ts`, which goes |
-| `.github/ci/folders.test-support.ts` | -163 | only `folders` tests used it |
-| `.github/ci/integration-split.repo.test.ts` | -99 | CI-shape rule |
-| `.github/ci/jobs.repo.test.ts` | -153 | CI-shape rule |
-| `.github/ci/lint.repo.test.ts` | -242 | CI-shape rule |
-| `.github/ci/mutants.repo.test.ts` | -23 | CI-shape rule (`mutants.ts` itself stays for 3665) |
-| `.github/ci/release.repo.test.ts` | -153 | CI-shape rule |
-| `.github/ci/workspace.repo.test.ts` | -207 | CI-shape rule |
-| `.github/ci/gate.repo.test.ts` | -1,262 | tests the gate (`gate.mjs` stays for 3663) |
-| `.github/ci/scheduled.repo.test.ts` | -71 | tests the broken-main report (`scheduled.mjs` stays for 3663) |
-| `.github/ci/fast-times.repo.test.ts` | -1,130 | tests the fast-times table (`fast-times.ts` stays for 3663) |
-| `fabrika/apps/fabrika/src/exam/rows.repo.test.ts` | -228 | dead |
-| `fabrika/apps/fabrika/src/exam/rows.test-support.ts` | -112 | only `rows.repo.test.ts` used it |
-| `kalfa/records/src/Records.repo.test.ts` | -68 | reads this repo's real records |
-| `kalfa/records/src/cli.repo.test.ts` | -77 | reads this repo's real records |
-| `kalfa/effect-peers/4.2.0/package.json`, `tsconfig.json`, `turbo.json`, `vitest.config.ts`, `src/LowEnd.repo.test.ts`, `src/LowEnd.test.ts`, `src/LowEnd.ts`, `src/Run.ts`, `src/config.test.ts`, `src/version.setup.ts` | -1,608 | the package goes whole |
+| file                                                                                                                                                                                                                     | lines  | why                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------- |
+| `.github/ci/changesets.repo.test.ts`                                                                                                                                                                                     | -432   | CI-shape rule                                                 |
+| `.github/ci/depth.repo.test.ts`                                                                                                                                                                                          | -515   | CI-shape rule                                                 |
+| `.github/ci/folders.repo.test.ts`                                                                                                                                                                                        | -94    | CI-shape rule (dead globs)                                    |
+| `.github/ci/folders.ts`                                                                                                                                                                                                  | -147   | only `folders` tests used it                                  |
+| `.github/ci/folders.test.ts`                                                                                                                                                                                             | -426   | tests `folders.ts`, which goes                                |
+| `.github/ci/folders.test-support.ts`                                                                                                                                                                                     | -163   | only `folders` tests used it                                  |
+| `.github/ci/integration-split.repo.test.ts`                                                                                                                                                                              | -99    | CI-shape rule                                                 |
+| `.github/ci/jobs.repo.test.ts`                                                                                                                                                                                           | -153   | CI-shape rule                                                 |
+| `.github/ci/lint.repo.test.ts`                                                                                                                                                                                           | -242   | CI-shape rule                                                 |
+| `.github/ci/mutants.repo.test.ts`                                                                                                                                                                                        | -23    | CI-shape rule (`mutants.ts` itself stays for 3665)            |
+| `.github/ci/release.repo.test.ts`                                                                                                                                                                                        | -153   | CI-shape rule                                                 |
+| `.github/ci/workspace.repo.test.ts`                                                                                                                                                                                      | -207   | CI-shape rule                                                 |
+| `.github/ci/gate.repo.test.ts`                                                                                                                                                                                           | -1,262 | tests the gate (`gate.mjs` stays for 3663)                    |
+| `.github/ci/scheduled.repo.test.ts`                                                                                                                                                                                      | -71    | tests the broken-main report (`scheduled.mjs` stays for 3663) |
+| `.github/ci/fast-times.repo.test.ts`                                                                                                                                                                                     | -1,130 | tests the fast-times table (`fast-times.ts` stays for 3663)   |
+| `fabrika/apps/fabrika/src/exam/rows.repo.test.ts`                                                                                                                                                                        | -228   | dead                                                          |
+| `fabrika/apps/fabrika/src/exam/rows.test-support.ts`                                                                                                                                                                     | -112   | only `rows.repo.test.ts` used it                              |
+| `kalfa/records/src/Records.repo.test.ts`                                                                                                                                                                                 | -68    | reads this repo's real records                                |
+| `kalfa/records/src/cli.repo.test.ts`                                                                                                                                                                                     | -77    | reads this repo's real records                                |
+| `kalfa/effect-peers/4.2.0/package.json`, `tsconfig.json`, `turbo.json`, `vitest.config.ts`, `src/LowEnd.repo.test.ts`, `src/LowEnd.test.ts`, `src/LowEnd.ts`, `src/Run.ts`, `src/config.test.ts`, `src/version.setup.ts` | -1,608 | the package goes whole                                        |
 
 ### Moved and changed
 
-| file | product lines expected | calls |
-|------|------------------------|-------|
-| `.github/ci/split.repo.test.ts` → `.github/ci/split.turbo.test.ts` | about -35, ~4 | C1, C2 |
-| `fabrika/apps/fabrika/src/exam/alchemy-lifecycle.repo.test.ts` → `.../alchemy-lifecycle.test.ts` | about -20 | C1, C3 |
+| file                                                                                             | product lines expected | calls  |
+| ------------------------------------------------------------------------------------------------ | ---------------------- | ------ |
+| `.github/ci/split.repo.test.ts` → `.github/ci/split.turbo.test.ts`                               | about -35, ~4          | C1, C2 |
+| `fabrika/apps/fabrika/src/exam/alchemy-lifecycle.repo.test.ts` → `.../alchemy-lifecycle.test.ts` | about -20              | C1, C3 |
 
 ### New
 
-| file | product lines expected | calls |
-|------|------------------------|-------|
-| `fabrika/apps/fabrika/turbo.json` | +10 | C5 |
+| file                              | product lines expected | calls |
+| --------------------------------- | ---------------------- | ----- |
+| `fabrika/apps/fabrika/turbo.json` | +10                    | C5    |
 
 ### Edited
 
-| file | product lines expected | what | calls |
-|------|------------------------|------|-------|
-| `.github/ci/turbo.json` | ~1, +6 | `test.inputs` | C4 |
-| `.github/ci/package.json` | -3 | drop `picomatch`, `yaml`, `@types/picomatch`; exclude glob | C9, C10 |
-| `.github/ci/split.test.ts` | ~1 | comment | C11 |
-| `.github/ci/mutants.ts`, `.github/ci/mutants.test.ts` | ~2 | comments | C11 |
-| `package.json` (root) | -1 | `check` script | |
-| `turbo.json` (root) | -31 | the `//#check` task (lines 17 to 47) | |
-| `vitest.config.ts` (root) | -3, ~6 | `repo` project, effect-peers line, header comment | C8, C12 |
-| `.github/workflows/check.yaml` | -7, ~8 | `check` step, `repo` run, `--files` argument, comments | C6 |
-| `.github/workflows/scheduled.yaml` | -1, ~5 | `TASKS`, quoting, comments | C7 |
-| `pnpm-workspace.yaml` | -9, ~2 | glob, catalog, comments | C8 |
-| `boundary-rules.json` | -5 | part and library row | C8 |
-| `kalfa/program/vitest.config.ts` | ~2 | comment | C8 |
-| `pnpm-lock.yaml` | about -60 | rewritten by `pnpm install`, never by hand | C8, C10 |
-| 29 more `package.json` files: `fabrika/apps/fabrika`, `fabrika/packages/{libfabrika,tuval,vitest}`, `fabrika/programs/{chaos,checklist,counter,inbox,pipeline,tezgah}`, `fabrikalfa/app`, `kalfa/{ci,cli,codehost,config,diagnostics,git,github,identity,ledger,markdown,permissions,program,quality,records,secrets,transport,turbo-cache}`, `scripts` | ~29 | exclude glob | C9 |
-| `AGENTS.md` | -1 | the `pnpm check` line in "Checks" (line 52), nothing else | |
-| `README.md` | -1 | the `pnpm check` line (line 34) | |
+| file                                                                                                                                                                                                                                                                                                                                                    | product lines expected | what                                                       | calls   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------- | ------- |
+| `.github/ci/turbo.json`                                                                                                                                                                                                                                                                                                                                 | ~1, +6                 | `test.inputs`                                              | C4      |
+| `.github/ci/package.json`                                                                                                                                                                                                                                                                                                                               | -3                     | drop `picomatch`, `yaml`, `@types/picomatch`; exclude glob | C9, C10 |
+| `.github/ci/split.test.ts`                                                                                                                                                                                                                                                                                                                              | ~1                     | comment                                                    | C11     |
+| `.github/ci/mutants.ts`, `.github/ci/mutants.test.ts`                                                                                                                                                                                                                                                                                                   | ~2                     | comments                                                   | C11     |
+| `package.json` (root)                                                                                                                                                                                                                                                                                                                                   | -1                     | `check` script                                             |         |
+| `turbo.json` (root)                                                                                                                                                                                                                                                                                                                                     | -31                    | the `//#check` task (lines 17 to 47)                       |         |
+| `vitest.config.ts` (root)                                                                                                                                                                                                                                                                                                                               | -3, ~6                 | `repo` project, effect-peers line, header comment          | C8, C12 |
+| `.github/workflows/check.yaml`                                                                                                                                                                                                                                                                                                                          | -7, ~8                 | `check` step, `repo` run, `--files` argument, comments     | C6      |
+| `.github/workflows/scheduled.yaml`                                                                                                                                                                                                                                                                                                                      | -1, ~5                 | `TASKS`, quoting, comments                                 | C7      |
+| `pnpm-workspace.yaml`                                                                                                                                                                                                                                                                                                                                   | -9, ~2                 | glob, catalog, comments                                    | C8      |
+| `boundary-rules.json`                                                                                                                                                                                                                                                                                                                                   | -5                     | part and library row                                       | C8      |
+| `kalfa/program/vitest.config.ts`                                                                                                                                                                                                                                                                                                                        | ~2                     | comment                                                    | C8      |
+| `pnpm-lock.yaml`                                                                                                                                                                                                                                                                                                                                        | about -60              | rewritten by `pnpm install`, never by hand                 | C8, C10 |
+| 29 more `package.json` files: `fabrika/apps/fabrika`, `fabrika/packages/{libfabrika,tuval,vitest}`, `fabrika/programs/{chaos,checklist,counter,inbox,pipeline,tezgah}`, `fabrikalfa/app`, `kalfa/{ci,cli,codehost,config,diagnostics,git,github,identity,ledger,markdown,permissions,program,quality,records,secrets,transport,turbo-cache}`, `scripts` | ~29                    | exclude glob                                               | C9      |
+| `AGENTS.md`                                                                                                                                                                                                                                                                                                                                             | -1                     | the `pnpm check` line in "Checks" (line 52), nothing else  |         |
+| `README.md`                                                                                                                                                                                                                                                                                                                                             | -1                     | the `pnpm check` line (line 34)                            |         |
 
 Nothing in `frozen/`, `.kalfa/quests/` or `.kalfa/decisions/` changes. The two lanes beside this one
 (https://github.com/kamp-us/tea-fabrika/issues/3659, https://github.com/kamp-us/tea-fabrika/issues/3667) also edit
