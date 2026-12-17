@@ -161,14 +161,22 @@ it.effect("D24 scenario: the docs show each kind of place with its text form", (
 
 // The docs' code blocks, as written, without their import lines (the types file holds each import once, at its
 // top), and with runs of whitespace made one space, so a formatter's line breaks do not matter.
+/**
+ * Code with its layout taken out: no space beside a bracket, one space for any other run, and no trailing comma. The
+ * formatter breaks a line by its depth, which differs between a page and the types file, so both read the same here.
+ */
+const layoutFree = (code: string): string =>
+  code
+    .replace(/,(\s*[)\]}])/g, "$1")
+    .replace(/\s+/g, " ")
+    .replace(/([([{]) /g, "$1")
+    .replace(/ ([)\]}])/g, "$1")
+    .trim();
+
+/** Each `ts` block of a page, its import statements dropped, whatever lines each spans. */
 const codeBlocks = (page: string): ReadonlyArray<string> =>
   [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) =>
-    code
-      .split("\n")
-      .filter((line) => !line.startsWith("import "))
-      .join("\n")
-      .replace(/\s+/g, " ")
-      .trim(),
+    layoutFree(code.replace(/^import\b[\s\S]*?;[ \t]*$/gm, "")),
   );
 
 // D24, the docs' examples compile. They are kept word for word in docs.types.test.ts, which the package's own
@@ -185,7 +193,7 @@ it.effect("D24 scenario: every code block of the docs is in the file the compile
     const root = yield* packageDir;
 
     const pages = yield* docs;
-    const checked = (yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts"))).replace(/\s+/g, " ");
+    const checked = layoutFree(yield* fs.readFileString(path.join(root, "src", "docs.types.test.ts")));
     const blocks = pages.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
 
     // A code block fenced any other way would escape the check above, so each fence, backticks or tildes, indented or not, is `ts`, `sh` or `text`.

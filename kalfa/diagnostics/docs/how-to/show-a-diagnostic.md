@@ -41,7 +41,7 @@ const exitCode = <A, E>(program: Effect.Effect<A, E, Diagnostics.Diagnostics>) =
       Effect.provideService(Diagnostics.Diagnostics, {
         report: (diagnostic: Diagnostic.Reported) =>
           printDiagnostic(diagnostic).pipe(
-            Effect.andThen(Ref.update(errors, (count) => (diagnostic.severity === "error" ? count + 1 : count))),
+            Effect.andThen(Ref.update(errors, (count) => count + (diagnostic.severity === "error" ? 1 : 0))),
           ),
       }),
     );

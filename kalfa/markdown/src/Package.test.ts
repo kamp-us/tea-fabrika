@@ -80,14 +80,22 @@ const docs = ["README.md", ...files.filter((path) => path.startsWith("docs/") &&
 
 // A page's code blocks, as written, without their import lines (the types file holds each import once, at its top),
 // and with runs of whitespace made one space, so a formatter's line breaks do not matter.
+/**
+ * Code with its layout taken out: no space beside a bracket, one space for any other run, and no trailing comma. The
+ * formatter breaks a line by its depth, which differs between a page and the types file, so both read the same here.
+ */
+const layoutFree = (code: string): string =>
+  code
+    .replace(/,(\s*[)\]}])/g, "$1")
+    .replace(/\s+/g, " ")
+    .replace(/([([{]) /g, "$1")
+    .replace(/ ([)\]}])/g, "$1")
+    .trim();
+
+/** Each `ts` block of a page, its import statements dropped, whatever lines each spans. */
 const codeBlocks = (page: string): ReadonlyArray<string> =>
   [...page.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code = ""]) =>
-    code
-      .split("\n")
-      .filter((line) => !line.startsWith("import "))
-      .join("\n")
-      .replace(/\s+/g, " ")
-      .trim(),
+    layoutFree(code.replace(/^import\b[\s\S]*?;[ \t]*$/gm, "")),
   );
 
 // The module each import line of a page names, so a typo in an import path is caught too.
@@ -103,7 +111,7 @@ const importedModules = (text: string): ReadonlyArray<string> =>
 // in a page, and that module is in the failure.
 it("scenario: P3 every code block of the docs is in the file the compiler checks", () => {
   const source = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8");
-  const checked = source.replace(/\s+/g, " ");
+  const checked = layoutFree(source);
   const blocks = docs.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
   const modules = new Set(importedModules(source));
 
