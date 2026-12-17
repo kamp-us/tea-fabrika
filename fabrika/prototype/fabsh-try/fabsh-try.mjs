@@ -18,7 +18,7 @@
 // A capital is not a switch (ruled 2026-12-16): Tab forgives it and writes the real name. Enter is exact, so @Scout is
 // refused with one guess.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light|family|family-light]
-//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N]
+//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N] [--fold=off|on] [--pick=top|cycle] [--two]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -29,6 +29,14 @@ let color = process.env.NO_COLOR ? "off" : opt("color", "family");
 const PLACES = ["below", "over", "row", "inline"], OPENS = ["tab", "at", "all"], GUESSES = ["room", "own", "off"];
 let place = opt("list", "below"), openOn = opt("open", "tab"), guessFrom = opt("guess", "room");
 let busy = args.includes("--busy"), maxq = Number(opt("questions", 3));   // busy: each new flow stops at a question for you
+// fold off is the start (ruled 2026-12-16): every step prints as its own row and is never changed. fold on is the older
+// way, where a flow's steps fold into its newest row.
+const FOLDS = ["off", "on"];
+let fold = opt("fold", "off") === "on";
+// pick: what Tab does on an empty line. top (ruled): it fills the answer to the top waiting question. cycle (an idea
+// being tried, not ruled): each Tab fills the next waiting question's answer, Shift+Tab goes back, Enter sends the line.
+const PICKS = ["top", "cycle"];
+let pick = opt("pick", "top");
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
@@ -65,7 +73,7 @@ const w = (s) => out.write(s);
 
 const ME = "ada", ROOM = "land-7", PROMPT = `${ROOM}> `;
 const SIX = ["ps", "summon", "stop", "kill", "help", "exit"];          // fabsh's own words
-const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "guess"];   // programs; all but the first two are the try's own switches
+const PROGRAMS = ["land", "log", "live", "lines", "look", "color", "list", "open", "guess", "fold", "pick"];   // programs; all but the first two are the try's own switches
 const WORDS = new Set([...SIX, ...PROGRAMS]);
 const NAMES = new Set(["ada", "noor", "scout", "forge"]);
 // a name is lower case: a capital at Enter is refused, with the real name as the one guess
@@ -83,7 +91,7 @@ const mins = (t) => (typeof t === "string" ? Number(t.slice(0, 2)) * 60 + Number
 const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 // loud: hum (a flow's step, folds), note (told to you alone), say, ask (fill is the line that answers it)
 const E = (t, who, sign, text, loud = "say", fill) => ({ m: mins(t), who, sign, text, loud, fill });
-const SCRIPT = [
+const ONE = [
   E("01:10", "ada", ">", "land --ticket 7 --builder @forge --reviewer @scout as t7"),
   E("01:10", "t7", "·", "started: builder, ci, reviewer, merger", "hum"),
   E("01:12", "t7", "·", "builder: running", "hum"),
@@ -103,6 +111,31 @@ const SCRIPT = [
   E("02:20", "t8", "·", "builder: running", "hum"),
   E("02:31", "t8", "?", "ada: budget is at $20. raise it, or stop?", "ask", "@t8 raise"),
 ];
+// --two: t7 and t8 work at the same time, so their steps come in turns
+const TWO = [
+  E("01:10", "ada", ">", "land --ticket 7 --builder @forge --reviewer @scout as t7"),
+  E("01:10", "noor", ">", "land --ticket 8 as t8"),
+  E("01:10", "t7", "·", "started: builder, ci, reviewer, merger", "hum"),
+  E("01:11", "t8", "·", "started: builder, ci, reviewer, merger", "hum"),
+  E("01:12", "t7", "·", "builder: running", "hum"),
+  E("01:13", "t8", "·", "builder: running", "hum"),
+  E("01:31", "t7", "·", "builder: done, pushed c10", "hum"),
+  E("01:31", "t7", "·", "ci: running", "hum"),
+  E("01:33", "t8", "·", "builder: done, pushed c1", "hum"),
+  E("01:33", "t8", "·", "ci: running", "hum"),
+  E("01:44", "t7", "·", "ci: failed footer.spec.ts:41, back to builder", "hum"),
+  E("01:46", "t8", "·", "ci: passed", "hum"),
+  E("01:52", "t7", "·", "builder: done, pushed c11", "hum"),
+  E("01:52", "t7", "·", "ci: running, try 2", "hum"),
+  E("01:55", "t8", "·", "reviewer: running", "hum"),
+  E("01:58", "t7", "·", "ci: passed", "hum"),
+  E("02:01", "t7", "·", "reviewer: running", "hum"),
+  E("02:10", "t8", "·", "reviewer: done, 0 notes", "hum"),
+  E("02:14", "t7", "·", "reviewer: done, 2 notes", "hum"),
+  E("02:14", "t7", "?", "ada or noor: fix the 2 notes, or land as is?", "ask", "@t7 fix"),
+  E("02:15", "t8", "?", "ada: budget is at $20. raise it, or stop?", "ask", "@t8 raise"),
+];
+const SCRIPT = args.includes("--two") ? TWO : ONE;
 const ANSWERS = {
   t7: { fix: ["builder: running, fix 2", "builder: done, pushed c12", "ci: running", "ci: passed", "merger: merged c12 as 4f2a91c"],
     land: ["merger: merged c11 as 4f2a91c"] },
@@ -172,7 +205,7 @@ function fmt(ev, tail = "", pad = 0, o = {}) {
 // The table: what each program declares. A word after a flag or "as" takes a hint (free text) or a kind of name.
 const AGENTS = ["scout", "forge"], isFlow = (nm) => /^t\d+$/.test(nm);
 const TAKES = { __proto__: null, "--ticket": "a ticket number", as: "a new name", "--builder": "agent", "--reviewer": "agent" };
-const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS, guess: GUESSES };
+const PROG = { __proto__: null, land: ["--ticket", "--builder", "--reviewer", "as"], stop: "flow", kill: "flow", log: "flow", color: COLORS, list: PLACES, open: OPENS, guess: GUESSES, fold: FOLDS, pick: PICKS };
 const names = (kind, skip) => [...NAMES].filter((nm) => nm !== skip && (kind === "agent" ? AGENTS.includes(nm) : kind === "flow" ? isFlow(nm) : true)).map((nm) => "@" + nm);
 function candidates(line) { // { start: where the word under the cursor begins, list: what fits there, hint: for when nothing does }
   const chat = line[0] === "#", start = chat ? (line.match(/@\S*$/)?.index ?? line.length) : line.search(/\S*$/);
@@ -203,7 +236,16 @@ function guessOf() { // { rest: what would be added, who: whose line it was, "" 
   return ev ? { rest: fresh(ev.text).slice(input.length), who: ev.who } : null;
 }
 const guess = () => guessOf()?.rest ?? "";
-function tab() {
+// the waiting question whose answer is in the line now, or -1
+const litAt = () => (input ? waits.findIndex((x) => x.fill === input.trim()) : -1);
+function tab(back = false) {
+  const at = litAt(), many = waits.length;
+  if (pick === "cycle" && many && (!input || at >= 0)) {   // an empty line, or a line that is still a filled answer
+    const next = at < 0 ? (back ? many - 1 : 0) : at + (back ? -1 : 1);
+    input = next >= 0 && next < many ? waits[next].fill : "";   // past either end: the empty line again
+    return;
+  }
+  if (back) return;
   if (!input) { if (waits.length) input = waits[0].fill; return; }   // an empty line: answer the first question
   const c = candidates(input), cnt = c.list.length, typed = input.slice(c.start);
   if (!cnt && !c.hint) return;
@@ -232,15 +274,25 @@ function promptRow() {
   const paint = c && c.list.length ? mentions(tail) : by ? dim(rest) + whose : dim(tail);
   return (refused ? hue(stateHue("stuck"), PROMPT) : dim(PROMPT)) + syn(shown) + (tail ? paint + `\x1b[${[...tail].length}D` : "");   // the cursor stays after what is typed
 }
-function waitRow(x, more = "", first = true) {
+function waitRow(x, more = "", first = true, mark = first && !input ? "lit" : "") {
   const parts = [`? <tab> ${x.fill}`, x.others, `waiting ${clock - x.m}m`, more].filter(Boolean);
   while (parts.join("   ").length > cols - 1 && parts.length > (more ? 2 : 1)) parts.splice(1, 1);
   // ruled 2026-12-16: only the question Tab answers wears the accent; the others keep a plain bold ?
-  return (first ? hue(turnHue(), "?") : bold("?")) + bold(first && !input ? " <tab> " : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
+  return (first ? hue(turnHue(), "?") : bold("?")) + (mark === "lit" ? bold(" <tab> ") : mark === "hint" ? dim(" <tab> ") : "       ") + cut(parts[0].slice(8), cols - 9) + (parts.length > 1 ? dim("   " + parts.slice(1).join("   ")) : "");
+}
+// pick cycle: the lit row is the question whose answer is in the line. At rest the top row shows a faint hint.
+// The rows slide so the lit one stays in view.
+function pickRows() {
+  const lit = litAt(), rows = has("accents") ? maxq : 1, from = lit >= rows ? lit - rows + 1 : 0;
+  return waits.slice(from, from + rows).map((x, i, a) => {
+    const j = from + i, more = i === a.length - 1 && waits.length > a.length ? `+${waits.length - a.length} more` : "";
+    return waitRow(x, more, lit >= 0 ? j === lit : j === 0, lit >= 0 ? (j === lit ? "lit" : "") : j === 0 && !input ? "hint" : "");
+  });
 }
 function liveRows() {
   const c = comp?.open && mode === "live" && candidates(input);
   const r = c && place === "over" ? []   // over: the open list takes the place of the questions
+    : pick === "cycle" ? pickRows()
     : has("accents") ? waits.slice(0, maxq).map((x, i, a) => waitRow(x, i === a.length - 1 && waits.length > a.length ? `+${waits.length - a.length} more` : "", i === 0))
     : waits.length ? [waitRow(waits[0], waits.length > 1 ? `+${waits.length - 1} more` : "")] : [];
   if (c && (place === "over" || place === "row")) r.push(listRow(c));
@@ -257,7 +309,7 @@ function drawLive() {
 function redraw() { if (look) drawLook(); else { clearLive(); drawLive(); } }
 
 function print(ev) {
-  const flow = ev.loud === "hum" ? ev.who : null, live = mode === "live";
+  const flow = ev.loud === "hum" ? ev.who : null, live = mode === "live" && fold;
   const id = (b) => (IDS ? `\x1b]7770;block=${b};from=${ev.who};loud=${ev.loud}\x1b\\` : "");
   if (live && flow && last?.flow === flow) { // its row is still the newest one: say the news there
     last.n++; last.ev = ev;
@@ -284,7 +336,7 @@ function groups() {
   const g = [];
   tape.forEach((ev, i) => {
     const prev = g.at(-1);
-    if (ev.loud === "hum" && prev?.flow === ev.who) prev.evs.push(ev);
+    if (fold && ev.loud === "hum" && prev?.flow === ev.who) prev.evs.push(ev);
     else g.push({ id: i, flow: ev.loud === "hum" ? ev.who : null, evs: [ev] });
   });
   return g;
@@ -357,7 +409,7 @@ function submit() {
     tell("programs in this try: log @t7, and its own switches: live, lines, look (or PgUp)", "say");
     tell(`color: ${COLORS.join(" | ")}   (now: ${color})`, "say");
     tell(`list: ${PLACES.join(" | ")}   (now: ${place}, ctrl+t steps)   open: ${OPENS.join(" | ")}   (now: ${openOn})   guess: ${GUESSES.join(" | ")}   (now: ${guessFrom})`, "say");
-    tell(`busy: each new flow stops at a question for you (now: ${busy ? "on" : "off"})   questions N: how many get a row (now: ${maxq})`, "say");
+    tell(`busy: each new flow stops at a question for you (now: ${busy ? "on" : "off"})   questions N: how many get a row (now: ${maxq})   fold: ${FOLDS.join(" | ")}   (now: ${fold ? "on" : "off"})   pick: ${PICKS.join(" | ")}   (now: ${pick})`, "say");
   } else if (word === "ps") {
     for (const f of [...NAMES].filter((x) => /^t\d+$/.test(x))) tell(`@${f.padEnd(4)} ${tape.findLast((e) => e.who === f).text}`);
   } else if (word === "stop" || word === "kill") {
@@ -376,6 +428,12 @@ function submit() {
     const set = { list: PLACES, open: OPENS, guess: GUESSES }[word];
     if (!set.includes(arg)) refuse(`${word} takes one of: ${set.join(" ")}`);
     else { if (word === "list") place = arg; else if (word === "open") openOn = arg; else guessFrom = arg; tell(`try: ${word} ${arg}`); }
+  } else if (word === "fold") {
+    if (!FOLDS.includes(arg)) refuse(`fold takes one of: ${FOLDS.join(" ")}`);
+    else { fold = arg === "on"; last = null; tell(fold ? "try: fold on. a flow's steps fold into its newest row" : "try: fold off. every step prints as its own row"); }
+  } else if (word === "pick") {
+    if (!PICKS.includes(arg)) refuse(`pick takes one of: ${PICKS.join(" ")}`);
+    else { pick = arg; tell(pick === "cycle" ? "try: pick cycle. Tab steps through the waiting questions, shift+tab goes back" : "try: pick top. Tab fills the answer to the top question"); }
   } else if (word === "busy") {
     busy = !busy; tell(busy ? "try: busy. new flows stop at a question for you, until five wait" : "try: busy off");
   } else if (word === "questions") {
@@ -400,6 +458,8 @@ function key(k) {
   if (k === "\x14") { place = PLACES[(PLACES.indexOf(place) + 1) % PLACES.length]; return say(E(clock, "to you", "·", `try: list ${place}`, "note")); }
   if (k === "\x7f") { input = [...input].slice(0, -1).join(""); if (!input || !comp?.open) comp = null; follow(); }
   else if (k === "\t") { tab(); follow(); }
+  else if (k === "\x1b[Z") tab(true);   // Shift+Tab
+  else if (k === "\x1b" && pick === "cycle" && !comp && litAt() >= 0) input = "";   // Escape on a filled answer: the empty line again
   else if (k === "\x1b") { if (comp?.auto) quiet = true; else if (comp) input = comp.orig; comp = null; }   // Escape: the line as it was before the first Tab
   else if ((k === "\x1b[C" || k === "\x06") && guess()) { input += guess(); comp = null; }
   else if (k >= " " && k[0] !== "\x1b") { input += k; if (!comp?.open) comp = null; follow(); }   // typing narrows an open list

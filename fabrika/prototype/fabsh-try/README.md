@@ -5,7 +5,9 @@ Not product code. It answers one question for the screen study
 as a real terminal program? It has no tests and no dependencies, and nothing imports it.
 
 ```sh
-node fabrika/prototype/fabsh-try/fabsh-try.mjs            # live mode, the family colors: a hue per person (decision 0151)
+node fabrika/prototype/fabsh-try/fabsh-try.mjs            # every step prints as its own row (ruled 2026-12-16), the family colors (decision 0151)
+node fabrika/prototype/fabsh-try/fabsh-try.mjs --fold=on  # the older way: a flow's steps fold into its newest row
+node fabrika/prototype/fabsh-try/fabsh-try.mjs --two      # t7 and t8 work at the same time, so their steps come in turns
 node fabrika/prototype/fabsh-try/fabsh-try.mjs lines      # plain lines: nothing above the prompt ever changes
 node fabrika/prototype/fabsh-try/fabsh-try.mjs --color=tokens   # the token values from this branch, dark look
 ```
@@ -28,6 +30,12 @@ word at the prompt:
   lines other people ran in the room, newest first, and a guess from the room says whose line it was. `own` uses only
   the person's lines, and `off` shows none. A guess leaves off a new name that is taken by now, so it ends at `as`
   (ruled 2026-12-16).
+- `fold off|on`: `off` is the start. Ruled by the owner on 2026-12-16: in the first run every step of a flow prints as
+  its own row, and nothing is folded. `on` is the older way, kept to compare.
+- `pick top|cycle`: what Tab does on an empty line. `top` is the start and the ruled way: Tab fills the answer to the
+  top waiting question. `cycle` is an idea being tried, not ruled: each Tab fills the next waiting question's answer
+  and lights its row, Shift+Tab goes back, past either end is the empty line again, Escape clears, and Enter sends
+  what is in the line. A hand-typed answer lights its row too. When more wait than have a row, the rows slide.
 - `busy` and `questions N`: `busy` makes new flows stop at a question for the person until five wait. At most three
   waiting questions get a row above the prompt, oldest first, and the last row counts the rest (ruled 2026-12-16).
   `questions N` changes the three.
@@ -52,13 +60,17 @@ theme's own colors, as before.
 ## What it showed
 
 - **Plain lines are the floor.** Nothing above the prompt changes, so any terminal and any log can hold it.
-- **Live mode reads better.** Only the newest row may change, and only while it is still the newest. A flow's steps
-  fold into that one row (22 rows against 43 in lines mode for the same run).
-- **Look-back is the full-screen view.** PgUp opens the same facts on the alternate screen, where a fold opens in
-  place. The history above the prompt is intact afterward.
-- **A printed row cannot be repainted.** A color that must leave again (a state, your turn) can only sit on the newest
-  row, the rows above the prompt and look-back. A color that stays true (who, which flow, a result at that moment)
-  can stay in the history.
+- **A fold hides a failure, and it comes apart with two flows.** With `--fold=on` a flow's steps fold into its newest
+  row, and `ci: passed +7 earlier` sat over the failed step at 01:44. With `--two --fold=on` the steps of two flows
+  come in turns, and 19 steps still took 14 rows, some with `+1 earlier` and some without. So the first run prints
+  every step as its own row (ruled 2026-12-16).
+- **Typing holds while rows print.** A line typed one letter every 55 ms stayed whole while 18 rows printed above it,
+  with the fold on and off. Paste, faster typing and a resize while typing were not tried.
+- **Look-back is the full-screen view.** PgUp opens the same facts on the alternate screen. With `--fold=on` a fold
+  opens in place there. The history above the prompt is intact afterward.
+- **A printed row cannot be repainted.** A color that must leave again (a state, your turn) can only sit on the rows
+  above the prompt and in look-back, and with `--fold=on` on the newest row. A color that stays true (who, which
+  flow, a result at that moment) can stay in the history.
 - **The grammar is the settled one.** `#` says to the room, `@name` first sends an input, and a bare name is refused
   with one guess (decision 0150).
 
