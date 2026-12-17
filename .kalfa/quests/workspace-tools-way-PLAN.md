@@ -49,15 +49,15 @@ repo lands last. Today's tooling only: repo root, `kalfa/`, `fabrikalfa/`, root 
 
 ## Lead's answers to the doubts (lead's calls, not the owner's)
 
-1. **Two pull requests, then a one-liner.** PR A carries slices 1 to 3, with `@kalfa/quality`'s oxfmt config still on
-   today's settings (120 columns, Markdown skipped), so PR A changes no formatting. PR B flips the config to the
-   defaults plus `sortImports` and runs the reformat, nothing else. PR C lists PR B's squash commit in
-   `.git-blame-ignore-revs`. Why: one squashed PR would hide slice 2's Effect fixes, real code, from `git blame`.
-   Cost: two more small PRs. 85% sure.
+1. **One pull request, separate commits, then a one-liner** (the owner's change to the lead's first answer). Pull
+   request 3673 carries slices 1 to 3 first, with `@kalfa/quality`'s oxfmt config still on today's settings (120
+   columns, Markdown skipped), so those commits change no formatting. After review and the final rebase on main, its
+   last commits flip the config to the defaults plus `sortImports` and run the reformat, `frozen/` included. After the
+   merge, a one-line follow-up pull request lists the squash commit in `.git-blame-ignore-revs`.
 2. **Drop the root's kalfa packages,** as the ticket says. Spec 3649 is newer than 0119 and says so outright; slice 1
    rewords 0119's last bullet. 90% sure.
 3. **Format `frozen/` too.** Spec story 66 puts frozen on the same root baseline, the ticket's skip list does not
-   name it, and the root config stays one line. PR B then runs `pnpm --dir frozen install --frozen-lockfile` and
+   name it, and the root config stays one line. The owner agreed. The reformat then runs `pnpm --dir frozen install --frozen-lockfile` and
    frozen's typecheck to show the reformat is safe. 70% sure.
 
 ## How others do it
