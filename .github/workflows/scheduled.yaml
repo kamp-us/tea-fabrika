@@ -7,8 +7,9 @@ name: scheduled
 # A red run is the record: its page and its annotations name the failing tests.
 #
 #   what           legs   how
-#   tests          3      `test` (every package's plain tests), `integration`, `visual`; turbo runs
-#                         each package's own script
+#   tests          2      `test` (every package's plain tests), `integration`; turbo runs each
+#                         package's own script
+#   visual         1      every package's `test:visual`, in Playwright's own image
 #   dead-exports   1      `lint:dead` and its ledger
 on:
   # Every push to main.
@@ -31,17 +32,16 @@ concurrency:
 permissions:
   contents: read
 
-# The test step's limit, written once: the turbo steps read it. A job's limit cannot read `env`, so the tests job's
-# own backstop is a plain number. This run puts
-# every integration test on one runner, 28 to 40 minutes, and an uncached `test` leg took up to 78 minutes, in the seven
-# full runs before the limit fell to 30 (run 48006336589 and earlier; issue 3562).
+# The test step's limit, written once: the turbo steps read it. A job's limit cannot read `env`, so each test job's
+# own backstop is a plain number. This run puts every integration test on one runner, 28 to 40 minutes, and an uncached
+# `test` leg took up to 78 minutes, in the seven full runs before the limit fell to 30 (run 48006336589 and earlier;
+# issue 3562).
 env:
   TURBO_RUN_TIMEOUT_MINUTES: 90
 
 jobs:
-  # Every test, in one matrix of three legs, so one `fail-fast` stops them all: `test` runs every package's plain tests,
-  # `integration` every package's `test:integration`, `visual` every package's `test:visual` after chromium. Turbo runs
-  # each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
+  # The plain and integration tests, in one matrix of two legs, so one `fail-fast` stops both: `test` runs every
+  # package's plain tests, `integration` every package's `test:integration`. Turbo runs each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
   # not installed here, as in check.yaml. A failing test prints Vitest's GitHub annotation, which names it on the run's
   # page (the shared Vitest base keeps Vitest's own reporters).
   tests:
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        shard: [test, integration, visual]
+        shard: [test, integration]
     env:
       # Two names for one depth: fabrika/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (the shared Vitest base).
       FABRIKA_TEST_DEPTH: full
@@ -69,12 +69,6 @@ jobs:
       - uses: ./.github/actions/pnpm
 
       - run: pnpm install --frozen-lockfile
-      # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror that answers.
-      - name: chromium
-        if: matrix.shard == 'visual'
-        run: |
-          sudo sh .github/ci/apt.sh update
-          pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
       - name: turbo
         timeout-minutes: ${{ fromJSON(env.TURBO_RUN_TIMEOUT_MINUTES) }}
         env:
@@ -86,11 +80,45 @@ jobs:
           # which put about 20 workers on 4 cores and 38 tests of unrelated laws ran into their 60 s limit (run
           # 46408431732, ticket 2389).
           CONCURRENCY: 2
-          # Vitest reads it over a `--maxWorkers` flag, so the visual leg gets none: its scripts pin one worker each.
-          # Vitest takes an empty value as unset.
-          VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && '2' || '' }}
+          VITEST_MAX_WORKERS: 2
         run: |-
           pnpm exec turbo run "$TASKS" --continue --concurrency="$CONCURRENCY"
+
+  # The visual tests, in Playwright's own image: the browsers and their system libraries are in it, so no step runs apt
+  # or downloads a browser. The tag is the lockfile's `playwright` (pnpm-workspace.yaml's catalog), pinned by digest
+  # like every action here; a `playwright` bump bumps it too, and Playwright's own error names the image it wants when
+  # they differ. The image names its browsers' folder in PLAYWRIGHT_BROWSERS_PATH, which turbo.json passes to every
+  # task. `--user 1001` is the runner's own user, as Playwright's CI guide runs it, so the checkout and the home stay
+  # the runner's; `--ipc=host` (Chromium's shared memory) and `--init` (a PID 1 that reaps children) are its Docker
+  # guide's advice. Its own job, since a container is per job: a red visual job no longer stops the other legs.
+  visual:
+    runs-on: ubuntu-latest
+    # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
+    timeout-minutes: 120
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --user 1001 --ipc=host --init
+    env:
+      # As the tests job's: the depth under both names, and Turborepo's remote cache.
+      FABRIKA_TEST_DEPTH: full
+      KALFA_QUALITY_VITEST_DEPTH: full
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: turbo
+        timeout-minutes: ${{ fromJSON(env.TURBO_RUN_TIMEOUT_MINUTES) }}
+        env:
+          # Two tasks at once; each package's test:visual script pins one Vitest worker.
+          CONCURRENCY: 2
+        run: |-
+          pnpm exec turbo run test:visual --continue --concurrency="$CONCURRENCY"
 
   # The dead exports check, after merge rather than in the merge queue: whether an export is used is a whole-repo
   # question, so any code change reruns it whole (1 to 2 minutes), and a dead export breaks nothing. Turbo's cache
