@@ -49,7 +49,6 @@ pnpm lint-prose                                              # instead of lint, 
 nice -n 15 pnpm exec vitest run <test file> ...              # test files by path while you work
 nice -n 15 pnpm exec turbo run test --filter=<package>       # one package's tests
 nice -n 15 pnpm exec turbo run test typecheck --affected     # once at the end: every package your change reaches
-pnpm check                                                   # once at the end: the whole-repo tests
 ```
 
 Every machine runs these same commands; its limits and its cache come from its own environment. The laptop sets

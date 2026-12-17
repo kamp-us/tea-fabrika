@@ -91,10 +91,6 @@
     "kalfa-turbo-cache": {
       "imports": [],
       "pure": false
-    },
-    "kalfa-effect-peers": {
-      "imports": ["kalfa-quality"],
-      "pure": false
     }
   },
   "libraries": {
@@ -124,8 +120,7 @@
     "kalfa/identity": "kalfa-identity",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
-    "kalfa/turbo-cache": "kalfa-turbo-cache",
-    "kalfa/effect-peers/4.2.0": "kalfa-effect-peers"
+    "kalfa/turbo-cache": "kalfa-turbo-cache"
   },
   "libraryRoots": ["fabrika", "fabrikalfa", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
