@@ -1,0 +1,38 @@
+// Proposal. One ticket buys one $8 flipbook. Close only after the shop confirms it.
+from /packs/observatory use camera, match, print, receipt
+from /packs/fabrikalfa use close
+
+args --ticket close.ticket
+     --judge match.judge
+
+// The exact spelling of inputs is still open.
+inputs pick @sky.pick
+
+camera --roof west as west
+camera --roof east as east
+match --order $ticket --judge $judge as sky
+print as press
+receipt as orders
+close --ticket $ticket as closer
+
+@west: captured    -> @sky.west
+@east: captured    -> @sky.east
+@west: missed      -> stopped!
+@east: missed      -> stopped!
+
+// The pair includes the two clips, judge, price and expiry. The flow asks.
+@sky: pair         -> ?
+@sky: picked       -> @press.print
+@sky: declined     -> stopped!
+@sky: expired      -> stopped!
+@sky: mismatch     -> stopped!
+
+@press: printed    -> @closer.close
+@press: uncertain  -> @orders.lookup
+@press: failed     -> stopped!
+@orders: printed   -> @closer.close
+@orders: unknown   -> stopped!
+@closer: closed    -> done!
+@closer: changed   -> stopped!
+@closer: overwrote -> stopped!
+@closer: failed    -> stopped!
