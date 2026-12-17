@@ -16,7 +16,7 @@ The room is `/public/land-7`.
 
 ```text
 // land.fab: one ticket to a merged pull request
-from /packs/fabrikalfa use build, ci, review, deliver
+from /packs/fabrika use build, ci, review, deliver
 
 args   --ticket build.ticket
        --builder build.by
@@ -97,7 +97,7 @@ commit to CI. It also forwards a person's fix to `t7` if review asks for help.
 ```text
 // check_after_land.fab
 from . use land
-from /packs/fabrikalfa use ci
+from /packs/fabrika use ci
 
 inputs fix t7.fix
 

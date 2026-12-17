@@ -1,7 +1,7 @@
 # A flow reserves the work it needs to do alone
 
 Two flows could pay to land the same ticket while a third could safely translate it. We chose a reusable
-`reserve` program in the fabrikalfa pack. Each flow names the work it needs to do alone, so Tracker can keep
+`reserve` program in the Fabrika pack. Each flow names the work it needs to do alone, so Tracker can keep
 one assignee without having to know which kinds of work can run together.
 
 ## Consequences

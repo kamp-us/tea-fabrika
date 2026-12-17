@@ -40,8 +40,9 @@ by any code that holds the kernel, and because the tree, rooms and the door are 
 - 3549's test stands for kalfa and for the app. Its second line no longer gives libfabrika rooms and pack loading. What
   is left for libfabrika and for the rest of `fabrika/` is open in [What happens to libfabrika and the rest of
   fabrika/, now that Fabrika is a pack?](https://github.com/kamp-us/tea-fabrika/issues/3686).
-- 3480 puts the first run in fabrikalfa. Whether it still does is open in [Where does the first run happen, now that
-  the system is one install and Fabrika is a pack?](https://github.com/kamp-us/tea-fabrika/issues/3685).
+- The first run still happens in fabrikalfa, which is this repo's running copy of `@kalfa/os`, as [Where does the
+  first run happen, now that the system is one install and Fabrika is a
+  pack?](https://github.com/kamp-us/tea-fabrika/issues/3685) rules.
 - The design covers the first nine days of one person on one laptop. Alone, that person's one computer is the Mac, with
   a ledger of its own and no workerd (3682). This line said workerd runs on the laptop when there is no cloud account,
   which came from the brain being workerd everywhere, and 3682 replaced that.

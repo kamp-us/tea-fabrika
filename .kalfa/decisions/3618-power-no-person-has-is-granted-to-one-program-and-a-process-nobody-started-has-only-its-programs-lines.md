@@ -17,7 +17,7 @@ gone (3609), and the whole app would put the bot's power within reach of a bug i
 
 ## Consequences
 
-- The line's subject is the program, such as `program:fabrikalfa/merger`.
+- The line's subject is the program, such as `program:fabrika/merger`.
 - Both checks run: the input against its sender, then the outside act against the program.
 - A process nobody started may always emit events, since an event carries no power (3590). Anything more needs a line.
   There is no all-powerful sender for the app.
