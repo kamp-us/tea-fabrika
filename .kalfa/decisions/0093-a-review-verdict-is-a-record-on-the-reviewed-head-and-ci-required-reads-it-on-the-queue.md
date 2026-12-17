@@ -10,8 +10,7 @@ path meets. The owner ruled on 2026-11-26, on the research in `.kalfa/research/r
 
 - **The lead records the verdict, the reviewer stays read-only** (no script writes the record since decision 0095; the
   reviewer's report is a pull request comment). The lead writes a `review` record on the head the
-  reviewer read, with the lead's own `gh` login. The record is a commit status named `review` (the plan,
-  `.kalfa/quests/review-record-PLAN.md`): that login can create a status and cannot create a check run, which only an App
+  reviewer read, with the lead's own `gh` login. The record is a commit status named `review` ([the plan](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/review-record-PLAN.md)): that login can create a status and cannot create a check run, which only an App
   can. A check run, as the research recommends, is the better carrier if an App permission is added later. No second GitHub
   App for now. One is added later only if it is needed.
 - **`ci-required` enforces it, on the `merge_group` run.** The step finds the pull request of the queue entry, reads the

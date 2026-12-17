@@ -55,8 +55,8 @@ is linked; the others have no other home yet.
   or agent hours each takes. Judge by what is lost, what holds, how it reads and how it fails. Size
   a design once it is picked.
 - **Judge an idea against the plan, never against today's code.** A "not yet", "later" or "too small
-  today" claim is checked against what the plan says we are building. A plan file that is behind a
-  decision is fixed the same turn.
+  today" claim is checked against what the plan says we are building. A plan that is behind a decision
+  is fixed the same turn.
 - **Solve a problem we have.** A big vision gets saved as a note and tied back to a real problem. An
   experiment picks the tech. Aim at two people working together first: packages for others and
   publishing are recorded as later.

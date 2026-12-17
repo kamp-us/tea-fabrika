@@ -67,7 +67,7 @@ Nothing here is a decision. It feeds the lead's pick.
   the same idea as Gerrit's "same diff, new parent" rule, done on trees.
 - **The repo already settled the carry rule.** `.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`
   says an approval covers a new change set "when its changes are the same, which is Gerrit's way", not GitHub's "always". The plan
-  `.kalfa/quests/kalfa-git-diff-PLAN.md` (ticket https://github.com/kamp-us/tea-fabrika/issues/1933) builds the piece that
+  [`kalfa-git-diff-PLAN.md`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/kalfa-git-diff-PLAN.md) (ticket https://github.com/kamp-us/tea-fabrika/issues/1933) builds the piece that
   decides it: `rangePatchId({ upstream, commit })`, compared between the approved tip and the new tip.
 - **An earlier research file read how GitHub, Gerrit with Zuul, and Rust's bors treat 16 queue cases.** It is on the branch
   `research/merge-queue-defaults` (`.kalfa/research/merge-queue-defaults.md`). This file does not redo it. It adds the
@@ -397,7 +397,7 @@ second record. Set the queue to `ALLGREEN`. Keep admin bypass but make it loud.
      This is Gerrit's `TRIVIAL_REBASE` rule (same diff, no conflict work), computed on the change's own diff. It is slightly
      looser than Gerrit's: Gerrit's rule counts context lines, and a patch id does not. The queue's own test run is the
      backstop, because it tests the merged result. This is the same `kept` rule decision 0066 already chose, and
-     `.kalfa/quests/kalfa-git-diff-PLAN.md` already builds its comparison (`rangePatchId`), so the lead can ship the check first
+     [`kalfa-git-diff-PLAN.md`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/kalfa-git-diff-PLAN.md) already builds its comparison (`rangePatchId`), so the lead can ship the check first
      with `git patch-id --verbatim` and swap in `@kalfa/git` later.
 5. **Enforce in CI where the queue is.** Add a step to `ci-required` in `.github/workflows/check.yaml`, on `merge_group` only:
    - find the pull request for the group: `repository.mergeQueue(branch: "main").entries { nodes { state headCommit { oid }
@@ -624,6 +624,6 @@ Read on 2026-11-26. Code and config were read at the commit named.
   `.agents/skills/lead/scripts/ci-speed.test.ts`, `.github/workflows/check.yaml`,
   `.kalfa/decisions/0034-fabrika-owns-the-merge-queue.md`,
   `.kalfa/decisions/0066-deliverys-defaults-follow-github-then-gerrit-and-each-is-a-setting.md`,
-  `.kalfa/quests/kalfa-git-diff-PLAN.md`; the earlier research on the branch `research/merge-queue-defaults`
+  [`kalfa-git-diff-PLAN.md`](https://github.com/kamp-us/tea-fabrika/blob/54247f2a0abdc0151f1dd08df926632a4e0811f8/.kalfa/quests/kalfa-git-diff-PLAN.md); the earlier research on the branch `research/merge-queue-defaults`
   (`.kalfa/research/merge-queue-defaults.md`); the pull request histories read through GraphQL on 2026-11-26.
   2026-12-04: the earlier research is now on main, at [merge-queue-defaults.md](./merge-queue-defaults.md).

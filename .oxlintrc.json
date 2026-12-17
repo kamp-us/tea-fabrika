@@ -397,7 +397,7 @@
         ]
       }
     },
-    // L12 of ticket 2268 (.kalfa/quests/records-service-2268-PLAN.md): the Records service's
+    // L12 of ticket 2268: the Records service's
     // three files import no file of today's checks (their own Markdown and frontmatter readers, git's tracked list,
     // their findings), no Markdown or YAML reader but @kalfa/markdown's, no kalfa package but @kalfa/config and
     // @kalfa/markdown, so no Telemetry, and no child process.
