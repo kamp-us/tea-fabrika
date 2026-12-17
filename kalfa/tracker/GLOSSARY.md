@@ -21,6 +21,15 @@ A link between Tracker and a place where people see and change **Tickets**. The 
 an issue and brings edits back for Tracker to check.
 _Avoid_: backend, adapter, store, source
 
+**Close**:
+A fact in a **Ticket**'s history that records when it closed. The ticket may since have reopened, and the
+**Provider** may still be catching up.
+_Avoid_: done (a **Status**), merged (Code hosting's), synced
+
+**Conflict**:
+Two edits to a **Ticket** that cannot both stand and whose order Tracker cannot establish.
+_Avoid_: change, error, drift (Reconciliation's)
+
 **File**:
 To make a new ticket. A filed ticket starts in triage.
 _Avoid_: open, create, report, submit; `filed` (today's name, same word)

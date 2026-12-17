@@ -133,6 +133,9 @@ words are ours. The client names no operation: each entry point declares the Git
   From the first run, Tracker's GitHub provider shows the ticket as an issue and brings edits back for Tracker to check.
   It maps GitHub's assignees, sub-issues and dependencies to Tracker's assignee, children and blocked by. It refuses
   multiple assignees.
+- **A close vs a provider update.** Tracker reports [a close](../decisions/0158-tracker-reports-a-close-when-the-ledger-keeps-it.md)
+  when the Ledger keeps it. The provider confirms its own update separately. If edits conflict,
+  a flow asks a person to choose. Independent edits can both stand.
 - **Tracker keeps no plans.** A plan is a record (Records'); a ticket may point at one.
 - **Evidence of a met criterion may be a landed change,** Delivery's word: Tracker reads that a change landed and
   never says patch set or verdict. A merged change request never closes a ticket by itself.
