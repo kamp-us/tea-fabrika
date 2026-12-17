@@ -1,5 +1,5 @@
 import { useRef } from "react";
-export const Clicks = () => {
+const Clicks = () => {
   const count = useRef(0);
   const onClick = () => {
     count.current = count.current + 1;

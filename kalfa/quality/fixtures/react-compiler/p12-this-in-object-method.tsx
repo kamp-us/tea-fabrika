@@ -1,4 +1,4 @@
-export const Box = () => {
+const Box = () => {
   const box = {
     size: 1,
     double() {

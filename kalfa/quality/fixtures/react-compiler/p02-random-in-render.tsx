@@ -1,1 +1,1 @@
-export const Dice = () => <b>{Math.random()}</b>;
+const Dice = () => <b>{Math.random()}</b>;

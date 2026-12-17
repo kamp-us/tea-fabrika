@@ -1,4 +1,4 @@
-export const Safe = (props: { readonly box?: { readonly size?: number } }) => {
+const Safe = (props: { readonly box?: { readonly size?: number } }) => {
   let size = 0;
   try {
     size = props.box?.size ?? 0;
