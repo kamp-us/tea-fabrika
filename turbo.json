@@ -14,37 +14,6 @@
     "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
     "test:integration": { "dependsOn": ["transit"], "cache": false },
     "test:visual": { "dependsOn": ["transit"], "cache": false },
-    "//#check": {
-      "inputs": [
-        "**/*.repo.test.{ts,tsx}",
-        "vitest.config.ts",
-        "**/vitest.config.ts",
-        "**/vitest.integration.config.ts",
-        "**/*.integration.test.*",
-        "kalfa/quality/src/vitest/**",
-        "fabrika/packages/vitest/src/**",
-        "**/package.json",
-        "pnpm-workspace.yaml",
-        "pnpm-lock.yaml",
-        "patches/**",
-        "**/turbo.json",
-        "**/tsconfig*.json",
-        ".github/workflows/**",
-        ".github/actions/**",
-        ".github/ci/**",
-        ".changeset/**",
-        "layer-rules.json",
-        "stryker.config.json",
-        ".oxlintrc.json",
-        ".github/CODEOWNERS",
-        ".gitignore",
-        "fabrika/apps/fabrika/src/exam/rows.test-support.ts",
-        "kalfa/effect-peers/*/src/**",
-        "!frozen/**",
-        "!**/node_modules/**",
-        "!**/.turbo/**"
-      ]
-    },
     "//#lint:dead": {
       "inputs": [
         "$TURBO_DEFAULT$",

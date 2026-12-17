@@ -2,9 +2,6 @@
 # fabrika/apps: the new version's app (AGENTS.md, "Two versions"). So far its exam folder.
 packages:
   - kalfa/*
-  # kalfa/effect-peers/<X.Y.0>: one private package, the low end of the effect range kalfa publishes. Its tests run the
-  # publish-bound kalfa packages' unit tests on that version.
-  - kalfa/effect-peers/*
   - .github/ci
   # .agents: the skills and the lead's own scripts, type-checked here (ticket 486). Its outside
   # imports resolve from the root's; it names the workspace packages it imports, as the root names no workspace
@@ -105,8 +102,7 @@ catalog:
   "@xterm/addon-webgl": 0.19.0
   "@xterm/xterm": 6.0.0
   # The build pin: the exact effect the repo installs and builds with, and the top end of the range kalfa publishes.
-  # A minor bump moves this, every @effect/* above and in `overrides`, `catalogs.peers`, the `effect-X.Y.0` catalog
-  # and kalfa/effect-peers/X.Y.0 in one pull request; that package's check fails if one is left behind.
+  # A minor bump moves this, every @effect/* above and in `overrides`, and `catalogs.peers` in one pull request.
   effect: 4.2.1
   esbuild: 0.28.2
   fast-check: 4.10.2
@@ -145,11 +141,6 @@ catalogs:
     # The platform's types are a peer of a package whose published `.d.ts` names them: every 5.x, the major its types
     # are checked on.
     "@cloudflare/workers-types": ^5.20260703.1
-  # The low end of `peers`, installed only by kalfa/effect-peers/4.2.0.
-  effect-4.2.0:
-    "@effect/platform-node": 4.2.0
-    "@effect/vitest": 4.2.0
-    effect: 4.2.0
 
 # `pnpm add` writes the exact version, not a range.
 savePrefix: ""

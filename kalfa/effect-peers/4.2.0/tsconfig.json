@@ -1,9 +1,0 @@
-{
-  "extends": "@kalfa/quality/tsconfig",
-  "compilerOptions": {
-    "erasableSyntaxOnly": true,
-    // This package installs effect 4.2.0 beside the build pin on purpose, to run the kalfa packages' tests on it.
-    "plugins": [{ "name": "@effect/language-service", "allowedDuplicatedPackages": ["effect"] }]
-  },
-  "include": ["src", "vitest.config.ts"]
-}

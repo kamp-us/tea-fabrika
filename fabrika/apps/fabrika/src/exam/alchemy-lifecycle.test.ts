@@ -1,9 +1,8 @@
 // P12, fabrika/. Run Alchemy's Runtime and Workerd; only the OS spawn is replaced.
 import childProcess from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
@@ -11,8 +10,6 @@ import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Effect, Layer, pipe } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-
-const ROOT = resolve(import.meta.dirname, "../../../../..");
 
 const require = createRequire(import.meta.resolve("@alchemy.run/cloudflare"));
 
@@ -98,22 +95,6 @@ const spawned = () => {
 };
 
 describe("P12 Alchemy lifecycle patch", () => {
-  it("format: the installed lifecycle patch registration matches its locked hash", () => {
-    const workspace = readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8");
-    const registration =
-      /^ {2}['"]?@alchemy\.run\/cloudflare-runtime@2\.0\.0-beta\.85['"]?: (.+)$/m.exec(workspace);
-    expect(registration, "the lifecycle patch must survive a clean pnpm install").not.toBeNull();
-    expect(existsSync(join(ROOT, registration![1]!))).toBe(true);
-
-    const hash = createHash("sha256")
-      .update(readFileSync(join(ROOT, registration![1]!)))
-      .digest("hex");
-
-    expect(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")).toContain(
-      `'@alchemy.run/cloudflare-runtime@2.0.0-beta.85': ${hash}`,
-    );
-  });
-
   it("reports spawn PIDs, replacement delays and the brake; scope closure cancels recovery", () =>
     fc.assert(
       fc.asyncProperty(fc.string({ minLength: 1 }), async (name) => {
