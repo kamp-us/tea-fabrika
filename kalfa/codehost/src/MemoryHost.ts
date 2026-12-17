@@ -1,7 +1,6 @@
 /**
  * The memory host, the `@kalfa/codehost/memory` entry point: a code host held as a plain value, and the controls to change it. A test tool:
- * oxlint refuses an import of this entry point, or of this file, outside test, test support, `*Test.ts` and fixture files (the root
- * `.oxlintrc.json`).
+ * import it only in test, test support, `*Test.ts` and fixture files.
  *
  * **Details**
  *

@@ -61,7 +61,6 @@ const world = ManagedRuntime.make(
   ),
 );
 
-// oxlint-disable-next-line fabrika/no-promises -- edge: Vitest's own hook stops the Worker once this file's laws are done
 afterAll(() => world.dispose(), 60_000);
 
 /** `program` with the Worker's origin and the HTTP client. */

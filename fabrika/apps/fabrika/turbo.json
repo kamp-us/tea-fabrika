@@ -3,7 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/patches/@alchemy.run__cloudflare-runtime@*.patch",
+        "$TURBO_ROOT$/**/.oxlintrc.json",
+        "$TURBO_ROOT$/fabrika/**/*.tsx"
+      ]
     }
   }
 }

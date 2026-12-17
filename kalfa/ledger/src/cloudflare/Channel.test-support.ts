@@ -155,7 +155,6 @@ export const channel = (calls: Calls, world: Readers = readers()): Effect.Effect
 
       const value = await (async () => {
         try {
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the record as the platform hands it on, which the object decodes
           return carried(await calls[method](record as never));
         } finally {
           running -= 1;

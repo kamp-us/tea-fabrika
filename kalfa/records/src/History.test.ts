@@ -181,7 +181,6 @@ it.effect("scenario: a git that cannot start fails each call with a `HistoryErro
     const failing = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
       ChildProcessSpawner.make(() =>
         Effect.fail(
-          // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
           PlatformError.systemError({
             _tag: "NotFound",
             module: "ChildProcess",

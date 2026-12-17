@@ -60,9 +60,7 @@ const fault = (
   tag: "NotFound" | "BadResource" | "PermissionDenied" | "Unknown",
   method: string,
   path: string,
-) =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
-  PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
+) => PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
 
 const info = (type: FileSystem.File.Type, size: number): FileSystem.File.Info => ({
   type,

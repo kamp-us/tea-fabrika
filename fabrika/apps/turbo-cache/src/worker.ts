@@ -21,5 +21,4 @@ export const Worker = Cloudflare.Worker(
   }).pipe(Effect.provide(TurboCache.layer({ bucket: "tea-fabrika-turbo-cache" }))),
 );
 
-// oxlint-disable-next-line import/no-default-export -- edge: Alchemy's generated Worker entry imports `main`'s default export (makeEffectVirtualEntry in @alchemy.run/cloudflare's Workers/Sources/Rolldown.ts)
 export default Worker;

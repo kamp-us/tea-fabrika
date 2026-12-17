@@ -52,22 +52,21 @@ catalog:
   # MIT. Held exact: 0.x, a minor can break.
   "@manti-ui/react": 0.13.0
   "@manti-ui/styles": 0.13.0
-  # Lint and format. Held exact: oxlint's JS plugins are alpha,
-  # oxfmt is 0.x, and a new version can change what fires or how a file prints.
+  # Lint and format. Held exact: a new version can change what fires or how a file prints,
+  # and oxfmt is 0.x. oxlint moves with oxc-transform-react: both come from one oxc release.
   oxfmt: 0.81.0
-  oxlint: 1.96.0
+  oxlint: 1.98.0
   stylelint: 18.2.0
   postcss-value-parser: 4.2.0
-  "@oxlint/plugins": 1.96.0
-  # The React Compiler without Babel, for fabrika/'s compile step (fabrika/apps/fabrika/src/exam/compiler.ts). oxc's Rust port and its parser, from oxlint's own repository.
+  # The React Compiler without Babel, for fabrika/'s build (fabrika/packages/libfabrika/src/node/build/compiler.ts), and a parser for tests. oxc's Rust port and its parser, from oxlint's own repository.
   # Held exact: 0.x and weekly, and the port is "experimental".
   oxc-parser: 0.161.0
-  oxc-transform-react: 0.158.0
+  oxc-transform-react: 0.163.0
   rolldown: 1.2.13
   # P16 bundles window CSS with its imports. Reuse the version already in the lockfile.
   lightningcss: 1.33.0
   # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
-  # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
+  # Only that build imports it. Held exact: a new version changes the steps.
   "@radix-ui/colors": 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
   "@types/better-sqlite3": 9.6.0

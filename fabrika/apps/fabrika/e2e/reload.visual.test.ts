@@ -408,7 +408,6 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                 out: path.join(home, "out"),
                 programs: [],
                 files: [],
-                ledger: [],
                 chaos: false,
               });
 

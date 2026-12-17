@@ -1,6 +1,6 @@
 /**
- * The relationship store: the settings file's rows, handed to the memory store when the Worker starts. The one file allowed to import
- * `@kalfa/permissions/memory` outside tests (`.oxlintrc.json`, ticket 2667).
+ * The relationship store: the settings file's rows, handed to the memory store when the Worker starts (ticket 2667). The one product
+ * file of fabrikalfa that imports `@kalfa/permissions/memory`; no lint rule holds that since ticket 3660.
  */
 import type { RelationshipStore } from "@kalfa/permissions";
 import * as MemoryStore from "@kalfa/permissions/memory";

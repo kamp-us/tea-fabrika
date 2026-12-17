@@ -105,7 +105,6 @@
     "alchemy": "catalog:",
     "effect": "catalog:",
     "lightningcss": "catalog:",
-    "oxc-parser": "catalog:",
     "oxc-transform-react": "catalog:",
     "pure-rand": "8.4.2",
     "rolldown": "catalog:"
@@ -119,6 +118,7 @@
     "@types/node": "catalog:",
     "ajv": "catalog:",
     "fast-check": "catalog:",
+    "oxc-parser": "catalog:",
     "react": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

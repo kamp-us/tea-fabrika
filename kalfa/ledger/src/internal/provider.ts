@@ -381,7 +381,6 @@ interface Ran<A> {
  */
 export const letGo = (value: unknown): void => {
   if (Predicate.isPromiseLike(value)) {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a Promise answered past the types, and this is the only way to hear its rejection.
     value.then(undefined, () => undefined);
   }
 };

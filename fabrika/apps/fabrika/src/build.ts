@@ -3,7 +3,6 @@
  * Disk and paths go through Effect's FileSystem and Path, which the caller provides.
  */
 import { BuildError, build as buildOne, type Selection } from "@kampus/libfabrika/build";
-import type { Row } from "@kampus/libfabrika/compiler";
 import { Array as Arr, String as Str, Effect, FileSystem, Path, Record as Rec } from "effect";
 
 import { sourceFiles } from "./sources.ts";
@@ -28,7 +27,6 @@ type Options = {
   readonly out: string;
   /** `.tsx` files the Compiler checks. Every `.tsx` file under `fabrika/` by default. */
   readonly files?: ReadonlyArray<string>;
-  readonly ledger?: ReadonlyArray<Row>;
   /** More programs by name, each a module that exports `program`. */
   readonly programs?: Readonly<Record<string, string>>;
   readonly chaos?: boolean;
@@ -91,7 +89,6 @@ export const build = Effect.fn("build.app")(function* (options: Options) {
     entry,
     programs,
     files,
-    ...(options.ledger === undefined ? {} : { ledger: options.ledger }),
     chaos: options.chaos ?? false,
     tab: { entry: path.join(APP, "src/entry/browser.tsx"), styles },
   });
