@@ -1,136 +1,275 @@
 ---
-summary: fabsh, the shell in fabrika/, with its lines, completion, typing an input by name, opening panes from a line, and summoning and talking to agents.
+summary: fabsh's language as it stands, with what each kind of line means, one current land.fab, the six words, names, caps, endings and questions; read it before you write a .fab line, an example or a plan that types into fabsh.
 ---
 
-**Approved 2026-12-06.** Carries the design approved on 2026-10-28, 2026-10-31, 2026-11-02, 2026-11-06, 2026-11-07, 2026-11-11, 2026-11-12 and 2026-11-13, in
-today's words.
+**Proposed 2026-12-16.** Written again from the decisions and ticket answers of 2026-12-10 to 2026-12-16. It replaces
+the page approved on 2026-12-06, whose pipes, bare input words, `dismiss`, `agents` and `#room` prefixes are gone.
 
-**Replaced in part, noted 2026-12-14. Not yet written again.** The answer to
-[What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)
-replaces these on this page: pipes, the model and effort slots of `summon`, free prose after `@name`, an input typed as
-a bare word, the word `agents`, and Ctrl-C on a running turn. Three decisions hold what is hard to undo:
-[0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md) (the first language has no pipe),
-[0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md) (one fabsh per
-open prompt, one input per line) and
-[0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)
-(`stop` and `kill` are final, so the word `dismiss` is gone and fabsh knows six words). Where a rule below differs,
-they are right.
+This page says what a person or an agent types in fabsh, and what a `.fab` file holds. How it looks is on
+[fabsh's screen](./fabsh-screen.md). What each word means is in [fabsh's glossary](../../../kalfa/fabsh/GLOSSARY.md).
+Where this page and an older ticket answer differ, this page is right: the answers were written while the design
+moved, and "Older spellings" below lists what to stop copying. Every rule here is **designed**: no fabsh code and no
+flow code is on main.
 
-fabsh, the shell in `fabrika/`: its lines, completion, how an input is typed by name, how a line opens panes, and the
-lines that summon and talk to agents. A typed fabsh word is one of the four equal ways to send an input, beside a
-binding, a palette pick and an agent's tool call ([0113](../../decisions/0113-people-and-agents-are-equal-callers.md)).
-fabsh is a regular program ([0155](../../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)). Each rule says **Built** when
-`fabrika/` has it, or **Designed** when it is decided with no `fabrika/` code yet. fabsh is not in `fabrika/` yet: a new pane
-shows another program until it lands.
+## The one script
+
+Copy this file, and no other, when you need an example. Ada and noor are people, forge and scout are ada's agents, and
+the room is `/public/land-7`.
 
 ```text
-a sitting, traced (designed)
-fabsh$ tracker | ticket | trace          three panes open in the pane it was typed in, side by side
-fabsh$ split right                       the same input as <prefix> %, sent by its word
-fabsh$ summon claude haiku high as scout
-  scout · claude haiku · high · on this machine · ready
-fabsh$ @scout why does post print #7 twice?    [1] scout: runs behind you; "#7 twice?" reaches scout as typed
-fabsh$ git log -3                        the prompt is yours
-  [1]+ done  @scout  (fg %scout to read the answer)
-fabsh$ dismiss scout
+// land.fab: one ticket to a merged pull request
+from /packs/fabrikalfa use build, ci, review, deliver
+
+args   --ticket build.ticket
+       --builder build.by
+       --reviewer review.by
+inputs fix builder.fix
+
+build --ticket $ticket --by $builder as builder
+ci as ci
+review --by $reviewer as reviewer
+deliver as merger
+
+@builder: pushed    -> @ci.check
+@builder: stuck     -> stopped!
+@ci: passed         -> @reviewer.check
+@ci: failed         -> @builder.fix { notes: why } max 3 per @reviewer: changes
+                       then -> stopped!
+@ci: canceled       -> stopped!
+@reviewer: changes  -> @builder.fix max 2 then -> ?
+@reviewer: approved -> @merger.ready
+@reviewer: stuck    -> stopped!
+@merger: landed     -> done!
+@merger: failed     -> @builder.fix { notes: why } max 1
+                       then -> stopped!
+@merger: replaced   -> @ci.check max 3
+                       then -> stopped!
+@merger: withdrawn  -> stopped!
+```
+
+What each program takes and emits:
+
+```text
+build    input  fix { notes }     events  pushed { head }, stuck { why }
+ci       input  check { head }    events  passed { head }, failed { why }, canceled { account }
+review   input  check { head }    events  approved { head }, changes { head, notes }, stuck { why }
+deliver  input  ready { head }    events  landed { head }, failed { why }, replaced { head }, withdrawn { account }
+```
+
+That is 12 events and 12 edges, one each. Sources: [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [0148](../../decisions/0148-a-run-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md),
+[What is CI as a program over @kalfa/ci, and what does green mean for a run?](https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435),
+[What is Delivery's interface as a program, with GitHub's merge queue as its first backend?](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681)
+and
+[What does an agent need to do one step of the run?](https://github.com/kamp-us/tea-fabrika/issues/3515#issuecomment-7730424536).
+The spelling of the `inputs` line is a lean, and so is this file as one piece: each answer changed a few lines, and
+nobody has run the file as it stands here.
+
+A sitting in that room, traced. What fabsh prints is not designed, so the right column says what happens in plain
+words:
+
+```text
+land-7> land --ticket 7 as t7
+          refused: a bare name never finds a file
+land-7> use land
+          land now works for ada, in this prompt
+land-7> land --ticket 7 --builder forge --reviewer @scout as t7
+          refused: a name carries @, with one guess: @forge
+land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
+          the room's flow starts t7; its worst case is printed
+          ...
+          t7 asks: fix the 2 notes, or land as is?
+land-7> @t7/builder fix --notes "rename the flag"
+          refused: a full name is for seeing, never for sending
+land-7> @t7 fix --notes "rename the flag"
+          t7 takes fix and passes it to its builder; the question closes
+land-7> stop @t7
+          t7 is gone for good, its four steps end, the name t7 is free
+land-7> land --ticket 7 --builder @forge --reviewer @scout as t7
+          a new process with a new id: no saved state, full caps, and
+          an edge someone typed onto the old t7 does not reach it
 ```
 
 ## Principles
 
-- **fabsh is a shell first.** A plain line is a program line; only a leading `@name` or `#room` makes it a message.
-- **One grammar, and every view reads it.** Colors, Tab, refusals and did-you-mean all read the same parse.
-- **Every input a person can send has a word.** Losing a key never loses an input.
-- **The prompt is the person's.** An agent never types into it, and nothing takes it over.
-- **Say where it runs, and never claim a place it is not.**
+- **Borrow whole from Unix, Erlang and Discord.** Each open question was settled by asking what each of the three does.
+  Nothing in one part is new. How the parts sit together is.
+- **The first thing on a line says what the line is.** No line changes meaning because a new program was installed.
+- **Everything is named.** No argument goes by position, and there is one spelling, the most explicit one.
+- **A flow is data.** Steps and edges, with no `if`, `while` or `for`, so a checker can read a whole flow before it
+  runs.
+- **A script leaves nothing open silently.** Every event has a line, every loop has a cap, and only a question waits
+  for a person.
+- **The prompt is the person's.** An agent never types into it, and no process holds it.
 
 ## Rules
 
-### Lines and the grammar
+### A line
 
-- **Designed.** fabsh is an ordinary process that takes one input, the finished line. The line being typed is the
-  state of a program on the window's node, so a typed letter shows at once, and nothing typed before Enter is saved or
-  sent ([0155](../../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md),
-  2026-12-16). A real terminal program in a pane streams its bytes through and never saves them.
-- **Designed.** The parse gives every span of a line a role: a verb, a keyword, an agent, a setting, a new name, a
-  name that refers, the words sent to an agent, or unknown with its reason. Colors, Tab, the refusal's caret and the
-  did-you-mean all read that one list; nothing reads the line with a pattern of its own.
-- **Designed.** Color is never the only cue: an unknown name also gets a word, read by a screen reader.
-- **Designed.** Mono is only for what a person types or reads as code: the line, a program's name, a path, a usage.
-  fabsh's own sentences are sans (2026-11-02). For the first run, fabsh's pane is an exception: it is one fixed-width
-  font at one size, the person's own, and fabsh's own sentences are in it too (2026-12-15). How it looks is on
-  [fabsh's screen](./fabsh-screen.md).
-- **Designed.** A pipe in a line, `a | b`, is shell syntax over the same saved messages programs send each other, one
-  message per chunk, never a second unsaved lane (2026-11-11, now [0020](../../decisions/0020-programs-meet-by-mail.md)).
-- **Designed.** A start from a line is checked against the person whose line caused it. fabsh holds no permission of
-  its own (2026-11-13).
-- **Designed.** A keyword means something only in its slot: `as` after `summon`'s settings, `on` after the name, `at`
-  after `fork`'s room. Elsewhere it is a plain word.
+- fabsh is the shell and also its language, as bash is. A file in it ends in `.fab`. One line is one input: fabsh
+  checks it and sends exactly one input onward, as the line's sender. fabsh starts nothing, owns nothing and wires
+  nothing ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)).
+- The first thing on a line tells what it is, and each kind has one receiver ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)):
 
-### An input typed by name
+```text
+starts with         it is                 goes to           example
+@name, then a word  a typed input         that process      @t7 fix --notes "rename the flag"
+@name: event ->     an edge               the room's flow   @ci: passed -> @reviewer.check
+#                   a message             the room          # @scout is the footer fix in c11?
+//                  a quiet comment       nobody            // try the footer first
+from or use         names brought in      this prompt       from /bin use join
+one of six words    a fabsh word          see below         stop @t7
+any other word      a program to start    the room's flow   build --ticket 7 --by @forge as builder
+```
 
-- **Designed.** Each input a person can send has a fabsh word, the same word its binding row carries, such as
-  `split right`. Typing it sends the same input a key or a palette pick would, with how it was given recorded as a
-  word.
-- **Designed.** A word for a mode's input, typed while its pane is not in that mode, is refused in words, such as
-  "done works while editing; t3 is reading".
-- **Designed.** An input that carries a value takes it after the word, checked by the input's own schema before
-  anything is sent.
+- There is one fabsh process per open prompt. The line being typed lives in the window and reaches fabsh only when it
+  is finished ([0155](../../decisions/0155-the-line-being-typed-lives-in-a-program-on-the-windows-node-and-fabsh-takes-only-the-finished-line.md)). Closing a prompt ends that fabsh and nothing else. Ctrl-C clears the line being typed and
+  touches no process.
+- There is no `|`, `;`, `&&`, `||`, `&` or `$( )`. Two lines stand for `;`, an edge on the good event for `&&`, an edge
+  on the bad event for `||`. The prompt always comes back at once, so `&` has nothing to write. An edge carries the
+  field where `$( )` would ([0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+- An argument is `--name value`, never a value by position. fabsh has no types of its own: a type lives in a program's
+  declaration, and a field's meaning is a named type there, so a commit cannot fill a branch.
+- A line can be turned down in three places: fabsh's own check, the permission check at the receiver's door, and the
+  receiver after a race. Each is a refusal, shown only to whoever sent the line ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- `kalfa program fabsh exec --room <room> "<line>"` hands fabsh one line with no prompt open ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)).
 
-### Completion
+### Bringing names in
 
-- **Designed.** Tab completes by what the cursor expects: a program or a verb, a setting the agent offers now, a name
-  that exists, a room. A new name gets no completion, only a hint.
-- **Designed.** Names complete from the same index rows the palette reads, so the shell and the palette never
-  disagree.
-- **Designed.** A name must match exactly, never by prefix, since a turn costs money: `@Scout` and `@scuot` are each
-  refused with one guess.
+- A path starts with `/`, ends at a space and takes no quotes. The root `/` is the project, so there is no
+  `/project/<name>`. Seven top rooms sit under it: `/bin`, `/users`, `/packs`, `/proc`, `/etc`, `/public` and
+  `/private` ([0122](../../decisions/0122-a-user-belongs-to-one-project-and-the-project-is-the-root.md), [0123](../../decisions/0123-every-container-is-a-room-and-an-entry-is-a-name-a-kind-and-an-id.md)).
+- `from <room> use <names>` brings outside names in. `use <names>` alone means the room the line is in, and
+  `from . use <names>` is the same thing written out. The line takes no `as` and has no alias ([0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
+- A script brings in every outside name, the programs in `/bin` included: `from /bin use join` ([0129](../../decisions/0129-bin-is-the-standard-library-and-its-programs-are-in-no-pack.md)).
+- At a prompt a bare first word means exactly one program, looked up in this order: a name this prompt brought in (the
+  person's `profile.fab` included), then `/bin`, then every pack. Two matches among the packs are refused with both
+  paths. There is no search path to set ([0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
+- A bare name never finds a file. A script is brought in with `use land`, and after that `land` works wherever a
+  program's name works ([0127](../../decisions/0127-a-bare-name-means-exactly-one-program-and-every-other-name-comes-in-with-use.md)).
+- A `use` line belongs to the prompt that typed it, so two people in one room can mean different things by one word.
 
-### A line opens in place
+### Steps and names
 
-- **Designed.** A line with several programs that draw, such as `tracker | ticket | trace`, opens their panes in the
-  pane it was typed in, by the split rule, sharing its space evenly. When one would be drawn under 220x120, all but the
-  first fold. One faint wash marks the line's panes.
-- **Designed.** The pane it was typed in keeps its fabsh; the first program covers it, and focus stays there (decided 2026-11-06).
-  The fabsh under it is the pane's remembered program, not a second process drawn there.
-- **Designed.** Closing one pane of a line ends that one process. Upstream learns on its next send; downstream keeps
-  what it last showed.
+- A step line starts a process from a program: `review --by $reviewer as reviewer`. `as` gives it a name, and the name
+  is optional: a process with no name runs, and cannot be reached with `@` ([0137](../../decisions/0137-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
+- A name carries `@` wherever it points at something that exists, also as an argument: `stop @t7`,
+  `--builder @forge`. It is bare only where it is made, after `as`. A program is not a process, so a program's name is
+  always bare ([0150](../../decisions/0150-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
+- A name is a label. A process is its id: saved state and sends follow the id, a restart keeps it, and a fresh start
+  under an old name is a new process that begins with nothing. A name is looked up once, when the line is read
+  ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
+- A name is free the moment its process is gone for good, and the event `released` says so. There is no `release`
+  line and no `as t7 until done` ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
+- A name lives in a flow or at the top. A room scopes no names. Lookup goes the flow's own steps, then the top
+  ([0137](../../decisions/0137-a-name-is-a-label-an-id-is-made-once-and-a-restart-keeps-the-id.md)).
+- You send to a name in the place where it was given. A name started at a room's prompt takes inputs from whoever
+  holds `use` on that room. A script's steps take inputs only from that script. A full name such as `t7/builder` is
+  for seeing (`ps`, `/proc`, the log), never for sending ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
+- A script names its own args on an `args` line and borrows each type from a program's declared arg:
+  `args --ticket build.ticket`. It names the inputs it takes, and where each one goes inside, on an `inputs` line:
+  `inputs fix builder.fix`. So a script has the parts a program has: args, inputs and events ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
+- A run names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
+  room for that person ([0148](../../decisions/0148-a-run-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md)).
 
-### Summon lines
+### Edges, caps and the worst case
 
-- **Designed.** `summon` is the one way to start an agent, and `@name` only talks to a name that already exists
-  (2026-11-12).
-- **Designed.** `summon <agent> [model] [effort] as <name> [on <place>]` starts an agent, keeps it running between
-  turns, and records who summoned it, the model the alias meant then, the effort and the name. `dismiss <name>` ends
-  it, cancelling a turn first and saying so. `agents` lists each name with its agent, model, effort, state, since when
-  and its cost so far.
-- **Designed.** A name is lower case, as a writer id is, unique per person among people, agents and connectors. A
-  taken name is refused in words with what holds it. `all`, `here`, `everyone` and `me` are kept back.
-- **Designed.** The shell owns the slots; each agent owns its words. A model or effort is checked against what that
-  agent offers now, at the summon, before any paid turn, and refused in words with its list. There is never a silent
-  fallback.
-- **Designed.** `on <place>` is refused in words until the place can run the agent; the summon's answer and `agents`
-  say where it runs.
-- **Designed.** A line that starts with `@name` sends the rest of the line to that agent exactly as typed: `#`, quotes,
-  `|`, `&` and `;` are text. The first `@name` answers; every later `@name` is a target that agent may use. To ask two
-  agents, write two lines.
-- **Designed.** An `@` line runs in the background, as if it ended in `&`, and lands in the name's inbox; a busy agent
-  queues it. One line prints when it ends, before the next prompt. `fg %scout` waits on it; `ctrl+c` then cancels the
-  turn, not the agent; `ctrl+z` holds the turn at the agent's next ask. An ask that needs a person holds the turn and
-  says so.
-- **Designed.** A line that starts with `#room` says where: `#bug-17 @scout why did this stall?` asks scout there, for
-  everyone in the room. `join #bug-17` only makes you a member; the prompt stays as it was. For the first run the prompt
-  names the pane's room, as in `land-7>` ([fabsh's screen](./fabsh-screen.md), decided 2026-12-16). `@scout` alone talks
-  in your room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding
-  those words, and records where it came from.
-- **Designed.** A turn's progress is a polite status outside the terminal, updated at most every few seconds, and its
-  reply is said once, when whole, never each piece.
+- An edge has an event on the left and an input on the right: `@ci: passed -> @reviewer.check` reads "when ci emits
+  passed, send reviewer the input check". A bare word on the right, with no `@`, means the flow itself emits that
+  event ([0131](../../decisions/0131-a-program-emits-events-and-a-flow-hears-each-one-in-order.md)).
+- An edge is checked like a TypeScript call. The event must carry every field the input takes, by name, and extra
+  fields are dropped. Where the two ends differ the edge writes the mapping: `{ notes: why }` ([0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+- A script has a line for every event its steps can emit, and the checker refuses a file with one missing and names
+  it. At a prompt lines arrive one by one, so an event may have no edge yet. It is then a notice ([0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- Two edges on one event are allowed. The flow handles the event in one go and never twice.
+- A loop is an edge that points back, and every loop has a cap. `max 3` counts for the whole flow. `then ->` says
+  where the event goes once the cap is used up, and a long line breaks before `then` ([0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md)).
+- A used-up cap stays used up. Only `per` refills one: `per @reviewer: changes` gives three fresh fixes each time the
+  reviewer asks for changes.
+- fabsh prints a flow's worst case in one line when the flow starts. It counts rounds, not dollars, and it is
+  `unknown` unless whatever refills a cap must itself stop or ask. For the script above a hand count gives 12 fixes
+  and 3 more checks. No checker has counted it.
+- A program must not emit the same event twice for one thing that happened. The flow never drops look-alike events,
+  and the caps are the net under a program that repeats itself.
+- No step retries by itself. A turn that ends with no answer makes the step emit `stuck { why }`, and a retry is a
+  capped edge.
+
+### Endings, questions and notices
+
+- `done` is success. `stopped` is an error the author planned for, with one optional field, `why`. A script writes
+  them with a bang, on the right of an arrow only: `-> done!` and `-> stopped!`. Another flow wires onto the bare
+  word: `@t7: done -> ...`.
+- Only a question waits for a person. A script writes it `-> ?`, and the answer is a typed input to that flow, such as
+  `@t7 fix` ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- A notice is an event that no edge took. It is a plain line in the room and blocks no one ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- A step that is gone for good emits `ended`, with Program's exit reason. A script with no line for it takes its
+  `stopped` ending and says why. A room's flow shows a notice, and a room never stops ([0139](../../decisions/0139-only-a-question-waits-for-a-person-a-notice-a-refusal-and-an-ended-step-never-do.md)).
+- A flow is gone for good on `done!`, `stopped!`, `stop` and `kill`. Its steps end then, last started first, each
+  asked first and then killed. A restart leaves them alone ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+
+### The six words
+
+- fabsh knows six words: `ps`, `summon`, `stop`, `kill`, `help` and `exit`. A word is not a program, so it adds
+  nothing to a flow, and no program can take its name ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+- `summon <program> as <name>` starts a process and hands it to the root program, so it outlives the flow that
+  summoned it. It is quiet when the same program already holds the name, so a profile read at every login does not
+  fail on day two ([0135](../../decisions/0135-a-plain-root-program-owns-every-process-that-no-flow-owns.md)).
+- `stop` and `kill` are final for every process. Only a crash is restarted ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)).
+- `help land` is help for the program `land`. `help @land` is help for the process named `land` ([0150](../../decisions/0150-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)).
+
+### Rooms, people and agents
+
+- A room is a place, not a process. It has one flow, the room's flow, which everyone in it builds together: each step
+  or edge typed there adds to it ([0136](../../decisions/0136-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+- A `#` line posts a message to the room the prompt is in. An `@name` inside it is a mention, and a process hears it
+  only if its declared inputs take `mention` ([0136](../../decisions/0136-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+- A person is a program like any other. Logging in starts their flow, and `profile.fab` in their home fills it one
+  line at a time ([0136](../../decisions/0136-a-room-is-a-place-not-a-process-and-it-has-one-flow.md)).
+  A line that fails is reported and skipped, so a broken profile never stops a login
+  ([What is a flow's data, and does a ticket's run run as one flow?](https://github.com/kamp-us/tea-fabrika/issues/3494#issuecomment-7670136886)).
+- An agent lives under its person, at `/users/<user>/agents/<agent>`. Its model and effort are whatever its person
+  set. Changing them is a typed input to the agent that asks first, and `summon` has no model or effort slot
+  ([What is fabsh as a program that turns a line into a flow?](https://github.com/kamp-us/tea-fabrika/issues/3508#issuecomment-7679648304)).
+- Whatever a process does for an input, it does as that input's sender, and a message carries everyone behind it
+  ([0133](../../decisions/0133-whatever-a-process-does-for-an-input-it-does-as-that-inputs-sender.md), [0143](../../decisions/0143-a-message-carries-everyone-behind-it-and-it-passes-only-if-all-of-them-may-do-it.md)).
+- An agent's mode is ask by default: what it wires waits for its person's yes. Answering a question, setting a mode,
+  changing access and changing an agent's config are permissions that start off for agents. The first language has no
+  spelling for setting one ([0149](../../decisions/0149-no-rule-in-fabsh-names-a-kind-of-member-the-four-things-closed-to-agents-become-permissions-that-start-off.md)).
+
+## Older spellings, and what replaced each
+
+These are still in ticket answers and in a few decisions' examples. None of them is current.
+
+```text
+you may find                         write instead                    why
+from "/project/kamp-us/packs/x" use  from /packs/x use                no quotes; the root is the project
+land ... short for flow land.fab     use land, then land ...          a bare name never finds a file
+@t7/builder fix                      @t7 fix, with an inputs line     a flow takes its own inputs
+as t7 until done, release t7         as t7                            a name is free when its process is gone
+green, red                           passed, failed                   ci's words
+merge as merger, merged, conflict    deliver as merger, landed, ...   Delivery's words
+hole                                 question, notice, refusal, ended four things had one word
+dismiss, agents, jobs, tell          stop or kill, ps                 six words
+a | b                                edges                            no pipe in the first language
+split right, a bare input word       @name input                      a typed input starts with @name
+#bug-17 @scout ...                   # @scout ..., typed in that room a # line posts to its own room
+summon claude haiku high as scout    summon <program> as <name>       an agent's person sets model and effort
+--builder forge                      --builder @forge                 a name carries @
+```
 
 ## What this page cannot tell us
 
-- Nobody has typed a summon or a room line in fabsh; the grammar's roles and keywords are reasoned, not tried.
-- Whether a grammar past a few keywords pays for itself waits on a second keyword-heavy line.
-- No screen reader has run on the status and reply regions.
-- How fabsh looks (where the line sits, what an answer and a running line show) has a proposal with four drawn
-  designs, never picked ([pull request 1254](https://github.com/kamp-us/tea-fabrika/pull/1254), closed). Its rules
-  are not carried here. How fabsh looks is on [fabsh's screen](./fabsh-screen.md).
-- How a line in a long room talk feels with the `#room` prefix on every line is untested.
+- Nothing here is built or run. One earlier `land.fab` ran in memory with fake programs; the file above has not.
+- Three spellings are leans, not rulings: the `inputs` line, a default on an `args` line (the screen page's
+  `land --ticket 8 as t8` needs one), and what `ps` prints for a process.
+- The bar was that a person understands the language in 15 minutes and an agent from one prompt. Nobody outside the
+  design has written a script from a cold start.
+- Still takes: an edge that sends to a gone step shows a notice, and a `-> ?` in a script with no `inputs` line is a
+  checker error.
+- How a person joins or forks a room from a line is not designed. The older `join` and `fork` lines are not among the
+  six words.
+- With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
+- Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a rerun and reaches the
+  new run.
+- The rules the 2026-12-06 page had on one parse that colors, Tab and refusals all read, on exact name matching and on
+  kept-back names (`all`, `here`, `everyone`, `me`) were not ruled again. The screen page carries Tab and refusals;
+  the rest is unsaid.
