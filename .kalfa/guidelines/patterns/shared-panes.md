@@ -4,11 +4,6 @@ summary: A pane a person shares with the agents they summon, who acts in it, how
 
 **Approved 2026-12-06.** Carries the design approved on 2026-11-04, 2026-11-05, 2026-11-06 and 2026-11-07, in today's words. The wording of the five rules under "Who acts in a pane" was proposed, not decided.
 
-**Replaced in part, noted 2026-12-14. Not yet written again.**
-[0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)
-dropped the word `dismiss`: `stop` or `kill` ends a summoned agent for good. Where a rule below says dismiss, the
-decision is right.
-
 A pane a person shares with the agents they summon: who acts in it, how a person sees who is there and where an agent
 is writing, and what happens when an agent's link drops. The summon and `@` lines are on [fabsh](../programs/fabsh.md), the
 agent's 12px mark in the title bar is on [window and chassis](../components/window-and-chassis.md), and an agent's color is on
@@ -18,11 +13,11 @@ yet.
 
 ```text
 one sitting, traced (designed; ticket and names made up)
-fabsh$ @scout run the pipeline for #7   scout's mark joins t1's title bar; the person's prompt stays theirs
+land-7> # @scout run the pipeline for 7 scout's mark joins t1's title bar; the person's prompt stays theirs
                                         scout's line shows whole, after a "✦ scout" presence label
 the plan asks "approve plan v1?"        the ticket shows Your turn and the Approve button, in t1
 Approve                                 the fact is the person's; scout has no permission to send it
-fg %scout, then ctrl+c                  scout's turn stops; t1 says "scout stopped by you"
+stop @scout                             scout ends for good; t1 says "scout stopped by you"
 scout's link drops                      its mark says "away"; about 10 minutes later, "gone"
 ```
 
@@ -46,7 +41,8 @@ scout's link drops                      its mark says "away"; about 10 minutes l
   and without it gets a refusal (decided 2026-12-06). Permissions has no relation for "may send this input" yet.
 - **Designed.** An agent sends whole lines, shown whole under its name as they begin, with no typing animation. It
   never types into the person's line.
-- **Designed.** `ctrl+c` stops the job in front, whoever's it is; `stop` stops any; `dismiss` sends the agent away. An
+- **Designed.** `ctrl+c` clears the person's own line and touches no process ([0138](../../decisions/0138-fabsh-is-one-process-per-open-prompt-and-it-sends-one-input-per-line.md)). `stop` or `kill` ends an agent for
+  good ([0141](../../decisions/0141-a-persons-stop-or-kill-is-final-and-a-flow-that-is-gone-for-good-takes-its-steps-with-it.md)). An
   agent's arrival and its lines never move focus. A handover is said in one line each way.
 - **Designed.** Following another pane, as Zed's follow does, is out: it keeps the person watching in one place and
   acting in another.
@@ -72,7 +68,7 @@ scout's link drops                      its mark says "away"; about 10 minutes l
   already summoned. A `@` to a name nobody summoned is refused with one guess. A `summon` line, typed in fabsh or in
   the palette, is the one way to start an agent; there is no separate summon row (decided 2026-11-12).
 - **Designed.** When an agent's link drops it stays summoned, and its mark says "away" in words. Messages to it wait.
-  After about 10 minutes it says "gone", and the person dismisses it or summons it again. Each change is said once,
+  After about 10 minutes it says "gone", and the person stops it or summons it again. Each change is said once,
   politely.
 - **Designed.** The ticket shows what an agent changed, as activity rows, each pointing back to the line that caused
   it. The pane shows what the agent said.
