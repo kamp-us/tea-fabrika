@@ -1,8 +1,8 @@
 // `pnpm lint:dead` runs code-graph's `--unreachable` pass with the root `node-kinds.json`. These laws
-// run the real tool, version 0.15.0, on planted trees with that real file, so what the file makes
+// run the real tool, version 0.17.0, on planted trees with that real file, so what the file makes
 // code-graph see as test support is seen before it is trusted on the repo (no check reads a list that lets broken code pass; the shared test primitives live in one workspace package).
 //
-// How code-graph 0.15.0 reads the setting (node_modules/@demlik/code-graph/dist/index.js):
+// How code-graph 0.17.0 reads the setting (node_modules/@demlik/code-graph/dist/index.js):
 //   - `testSupportFilePatterns` is a record of named groups, each a list of regular expressions
 //     (not globs), tested against a file's path from the scanned root (`NodeKindRulesSchema`,
 //     `matchingRules`). A file that matches is test support: as published, its exports are withheld
@@ -99,7 +99,7 @@ const flagged = (root: string) => {
 /** A folder name code-graph's defaults read as a test folder, which would hide a product file. */
 const TEST_PLACE = /^(tests?|fixtures?|e2e.*|test-.*)$/;
 
-// Names where code-graph 0.15.0 never judges a planted file, so law 2 would be false by its design:
+// Names where code-graph 0.17.0 never judges a planted file, so law 2 would be false by its design:
 //   - `index`: a file `index.ts` or `.tsx` is a barrel (`isBarrel`, `BARREL_SUFFIXES` in
 //     dist/index.js), so its exports are withheld as `public-entry-surface`, never `dead`.
 //   - The folders the file walk prunes (`WALK_PRUNE`) and the segments a source file may not hold
@@ -136,7 +136,7 @@ const Names = Schema.UniqueArray(Name).check(Schema.isMinLength(1), Schema.isMax
 /** As `Names`, with at least two, for a file of several. */
 const Several = Schema.UniqueArray(Name).check(Schema.isMinLength(2), Schema.isMaxLength(4));
 
-// code-graph 0.15.0 counts a use by the export's name, so an export that shares its name with one in
+// code-graph 0.17.0 counts a use by the export's name, so an export that shares its name with one in
 // another file can read as used by that file. Every planted file names its exports apart.
 const source = (names: ReadonlyArray<string>) =>
   names.map((n) => `export const ${n} = (n: number) => n + 1;\n`).join("");
@@ -152,7 +152,7 @@ const user = (uses: ReadonlyArray<readonly [string, string]>) =>
 
 const runs = { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } };
 
-// code-graph 0.15.0's own default groups (dist/index.js, `NodeKindRulesSchema`), written here as the
+// code-graph 0.17.0's own default groups (dist/index.js, `NodeKindRulesSchema`), written here as the
 // spec law 3 holds node-kinds.json to. Each spelling below is one alternative of one pattern: both
 // forms of an optional `s`, a bare `e2e` folder and one with a suffix, and both `.ts` and `.tsx`.
 const DEFAULTS = {
@@ -320,7 +320,7 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
   // an export of a `*.test-support.ts` file that nothing uses, no test and no product file, is
   // reported. A function is `dead` on the unreachable path, and a constant is an unused export on
   // the unused-export path. A helper its test uses, in the same file, stays unflagged, as law 1 says.
-  // Red on code-graph 0.15.0 as published: `judge` withholds every export of a test-like file as
+  // Red on code-graph 0.17.0 as published: `judge` withholds every export of a test-like file as
   // `test-support-surface`, and `isCandidate` drops every test-like file, both before any use is
   // counted (dist/index.js, src/query/unreachable.ts and src/query/unused-exports.ts).
   // Plant: the installed package without the build's local patch. Each unused helper is withheld,

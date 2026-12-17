@@ -62,8 +62,8 @@ Run the narrowest check that covers the change; a change to Markdown alone needs
 the records checks and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
-On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,
-`lint:boundaries`); the merge queue and main run all but `lint:dead`, which runs after merge in main's scheduled run.
+On a pull request and in the merge queue, CI's lint runs every pass but `lint:dead`, which reads the whole repo and
+runs after merge in main's scheduled run.
 So a green pull request does not prove `pnpm lint`: run it yourself before you call a code change done.
 
 ## This repo is public
