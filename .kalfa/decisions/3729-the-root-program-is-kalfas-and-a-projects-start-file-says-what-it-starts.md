@@ -29,5 +29,5 @@ runs in it, and because it needs no new idea beyond `summon`.
   start fit it?](https://github.com/kamp-us/tea-fabrika/issues/3725)
 - Nothing here is built or run.
 
-The full answer is on [Where does the first run happen, now that the system is one install and Fabrika is a
-pack?](https://github.com/kamp-us/tea-fabrika/issues/3685).
+The full answer is in [Where does the first run happen, now that the system is one install and Fabrika is a
+pack?](https://github.com/kamp-us/tea-fabrika/issues/3685#issuecomment-7825064958)
