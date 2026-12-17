@@ -100,6 +100,37 @@ const drawn: fc.Arbitrary<Drawn> = fc.record({
   settings,
 });
 
+// (h) lopsided graphs: 1 to 3 heavy units (a missed task and 1 to 3 missed tasks that depend on it) beside 2 to 6
+// weightless ones (cache hits the run honors), with jobs to spare. Weights by count rarely draw a unit of weight 2 or
+// more beside two weightless ones, so (a) and (g) alone let units of no weight pile into one job unseen.
+const lopsided: fc.Arbitrary<Drawn> = fc
+  .record({
+    heavy: fc.array(fc.integer({ min: 1, max: 3 }), { minLength: 1, maxLength: 3 }),
+    free: fc.integer({ min: 2, max: 6 }),
+    most: fc.integer({ min: 4, max: 12 }),
+    perJob: fc.integer({ min: 1, max: 2 }),
+  })
+  .map(({ heavy, free, most, perJob }) => ({
+    tasks: [
+      ...heavy.flatMap((dependents, unit) => [
+        { id: `heavy-${unit}#test`, script: true, hit: false, deps: [] },
+        ...Array.from({ length: dependents }, (_, at) => ({
+          id: `heavy-${unit}-${at}#test`,
+          script: true,
+          hit: false,
+          deps: [`heavy-${unit}#test`],
+        })),
+      ]),
+      ...Array.from({ length: free }, (_, at) => ({
+        id: `free-${at}#test`,
+        script: true,
+        hit: true,
+        deps: [],
+      })),
+    ],
+    settings: { most, perJob, ignoreCache: false },
+  }));
+
 /** Turbo's dry run, as the job reads it: more fields than the split uses. */
 const dryOf = (tasks: readonly Spec[]) => ({
   id: "dry",
@@ -223,10 +254,10 @@ law("S2: a task and every script task it reaches are in the same job", drawn, (i
 
 law(
   "S3: one job or more, at most min(most, units), and only a split with no units has an empty job",
-  drawn,
+  fc.oneof(drawn, lopsided),
   (input) => {
     // Plant: return no jobs for no tasks; or always open `most` jobs; or break a tie by job number alone, so units of
-    // no weight pile into one job and leave others empty.
+    // no weight pile into one job and leave others empty (drawn by (h)).
     const { jobs } = jobsOf(run(input));
     const { units, count } = model(input.tasks, input.settings);
 
