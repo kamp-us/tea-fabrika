@@ -6,8 +6,7 @@ import { expect, it } from "vitest";
 import { keep, run } from "./mutants.ts";
 
 // Today's CI, serving both versions. Covers mutants.ts, the mutation workflow's step that hands Stryker only the files
-// whose changed lines make a mutant (ticket 2696, laws 1 to 7 of .kalfa/quests/stryker-dry-run-PLAN.md; law 8 reads the
-// root's Stryker config, so it is mutants.repo.test.ts). The oracle is the real instrumenter inside `keep`; the model is
+// whose changed lines make a mutant (ticket 2696, laws 1 to 7 of .kalfa/quests/stryker-dry-run-PLAN.md). The oracle is the real instrumenter inside `keep`; the model is
 // "a range holds a line that makes a mutant", since each source holds one statement per line. Files are read through a
 // stand-in FileSystem, so no law writes to disk. Plants are in the commit body.
 

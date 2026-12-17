@@ -471,9 +471,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      picomatch:
-        specifier: 4.0.7
-        version: 4.0.7
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -481,9 +478,6 @@ importers:
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../fabrika/packages/vitest
-      '@types/picomatch':
-        specifier: 4.0.3
-        version: 4.0.3
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -496,9 +490,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
 
   fabrika/apps/fabrika:
     dependencies:

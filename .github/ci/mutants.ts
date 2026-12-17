@@ -2,8 +2,7 @@
 // mutant (ticket 2696). Stryker's dry run runs every test that reaches a file in `--mutate`, whatever its ranges hold, so
 // a doc comment in a widely imported file cost a 13 minute dry run for 0 mutants. Stryker has no option that skips such
 // a file, so this step asks Stryker's own instrumenter, with Stryker's own range rule and its default mutator options,
-// and passes on only the files that get a mutant Stryker will test. stryker.config.json sets none of those options
-// (law 8, mutants.repo.test.ts).
+// and passes on only the files that get a mutant Stryker will test. stryker.config.json sets none of those options.
 //
 //   MUTATE=<file:from-to,...> node .github/ci/mutants.ts
 import { fileURLToPath } from "node:url";
