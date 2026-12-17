@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch/posix.js";
 import { expect, it } from "vitest";
-import { parse, parseAllDocuments } from "yaml";
+import { parse } from "yaml";
 
 /** Case-sensitive like CI's Linux: `node:path`'s `matchesGlob` ignores case on a Mac. */
 const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(path);
@@ -11,8 +11,8 @@ const matchesGlob = (path: string, glob: string): boolean => picomatch(glob)(pat
 // Today's CI, serving both versions. Repo laws over ticket 3505's move: a package that falls out of the root workspace
 // stops being installed, tested and type-checked with no error (W1), and fabrikalfa's records check is the turbo task
 // that keeps checking the branch's own records code (W3). Each plant was run once on a scratch copy and undone, and is
-// named in the commit body. Ticket 3506 adds N1 to N3: the root installs the kalfa command and its records plugin from
-// npm, so no workspace package sits in turbo's global hash.
+// named in the commit body. N1 and N3: the root names no workspace package, by any spec, and turbo's global hash holds
+// no internal package and no config file (ticket 3658). `pnpm kalfa` runs fabrikalfa/app's own copy of the command.
 
 const repo = join(import.meta.dirname, "..", "..");
 
@@ -105,50 +105,36 @@ it("the records checks run from fabrikalfa's own package: the root task runs its
   ).toEqual([{ cache: false }, { cache: false }]);
 });
 
-const released = ["@kalfa/cli", "@kalfa/records"];
-
 /** The sections of a manifest where a dependency is named. */
 const sections = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 
-it("N1: the root package.json names no dependency by a workspace, link, file or portal spec", () => {
+/** The names of the root workspace's packages, as their package.json files give them. */
+const workspaceNames = (): ReadonlySet<string> => {
+  const globs = workspaceGlobs();
+
+  return new Set(
+    tracked
+      .filter((path) => path.endsWith("/package.json"))
+      .filter((path) => inWorkspace(path.slice(0, -"/package.json".length), globs))
+      .map((path) => fields(path)["name"])
+      .filter((name): name is string => typeof name === "string"),
+  );
+};
+
+it("N1: the root package.json names no workspace package, by any spec, and no dependency by a workspace, link, file or portal spec", () => {
   const root = fields("package.json");
   const named = sections.flatMap((section) => Object.entries(strings(root, section)));
+  const workspace = workspaceNames();
 
   expect(named.length, "the root names dependencies").toBeGreaterThan(5);
+  expect(workspace.size, "the workspace holds packages").toBeGreaterThan(10);
   expect(
-    named.filter(([, spec]) => /^(workspace|link|file|portal):/.test(spec)),
-    "each root dependency a folder of this repo would supply",
+    named.filter(([name, spec]) => workspace.has(name) || /^(workspace|link|file|portal):/.test(spec)),
+    "each root dependency that is a package of this workspace or a folder of this repo",
   ).toEqual([]);
 });
 
-it("N2: the lockfile's root importer resolves the kalfa command and its records plugin to the catalog's versions from npm", () => {
-  const catalog = (parse(text("pnpm-workspace.yaml")) as { catalog?: Record<string, unknown> }).catalog ?? {};
-  // The lockfile opens with pnpm's own tool document; the repo's packages are in the one document with `catalogs`.
-  const lock = parseAllDocuments(text("pnpm-lock.yaml"))
-    .map(
-      (document) =>
-        document.toJS() as {
-          catalogs?: unknown;
-          importers?: Record<string, Record<string, Record<string, { version?: string }> | undefined>>;
-        },
-    )
-    .find((document) => document.catalogs !== undefined);
-  const root = lock?.importers?.["."] ?? {};
-  const resolved = Object.fromEntries(
-    released.map((name) => [
-      name,
-      sections
-        .map((section) => root[section]?.[name]?.version)
-        .find((version) => version !== undefined)
-        // The lockfile appends the peers a copy was resolved with: `0.1.0(effect@4.2.1)`.
-        ?.replace(/\(.*$/, ""),
-    ]),
-  );
-
-  expect(resolved).toEqual(Object.fromEntries(released.map((name) => [name, String(catalog[name])])));
-});
-
-it("N3: turbo's global hash holds no internal package of the root", () => {
+it("N3: turbo's global hash holds no internal package of the root and no file but .gitattributes", () => {
   const dry = spawnSync(
     process.execPath,
     [join(repo, "node_modules/turbo/bin/turbo"), "run", "test", "typecheck", "--dry=json"],
@@ -166,6 +152,10 @@ it("N3: turbo's global hash holds no internal package of the root", () => {
     typeof run === "object" && run !== null && "globalCacheInputs" in run ? run.globalCacheInputs : undefined;
 
   expect(inputs).toMatchObject({ hashOfInternalDependencies: "" });
+  // A shared config lives in a package that names it, so its edit reruns that package's dependents, not every task.
+  const files = typeof inputs === "object" && inputs !== null && "files" in inputs ? inputs.files : undefined;
+
+  expect(Object.keys(typeof files === "object" && files !== null ? files : {})).toEqual([".gitattributes"]);
 }, 60_000);
 
 it("L3: a package outside frozen/ and fixtures/ is named @kalfa/ exactly when its folder is under kalfa/", () => {
