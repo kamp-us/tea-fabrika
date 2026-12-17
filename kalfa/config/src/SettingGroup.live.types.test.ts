@@ -1,5 +1,5 @@
 // Ticket 1841, kalfa/config (new work): TL1 to TL3 of the approved plan (.kalfa/quests/kalfa-config-live-PLAN.md, with its
-// Amendment 1), the type laws, written first. Only the compiler judges them: the lead's one `pnpm typecheck` reads this
+// Amendment 1), the type laws, written first. Only the compiler judges them: `turbo run typecheck` reads this
 // file, and Vitest does not typecheck, so each body holds type checks only. Each `@ts-expect-error` is a line that must not
 // compile; a plant that lets it compile leaves the directive unused, which fails the typecheck. Until `Live` has `changes`,
 // the lines below that read it are the red.

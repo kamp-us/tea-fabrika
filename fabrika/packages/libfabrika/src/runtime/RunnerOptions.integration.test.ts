@@ -1,6 +1,6 @@
 // Ticket 402, fabrika/: type law. Both runner constructors require recovery options, and the
 // runner's Layer needs ProcessManager. tsc checks the uncalled cases; the plant makes options
-// optional again or reads ProcessManager with serviceOption, and `pnpm typecheck` fails. Ticket
+// optional again or reads ProcessManager with serviceOption, and `turbo run typecheck` fails. Ticket
 // 1041 adds the chunk size: required, and the `mail.chunk` setting's byte size, so the runner keeps
 // no default of its own.
 import { Effect, type Layer } from "effect";

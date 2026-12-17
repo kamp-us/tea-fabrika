@@ -18,7 +18,7 @@ import type * as RecordPartTest from "../telemetry/RecordPartTest.ts";
 import * as RecordPartSupport from "./RecordPart.test-support.ts";
 
 // R6, a type law: a store hands its body only `Sql`, never the driver's handle, and acquiring one
-// needs a Scope. `pnpm typecheck` checks these two lines.
+// needs a Scope. `turbo run typecheck` checks these two lines.
 expectTypeOf<Parameters<Parameters<RecordPartTest.Store["use"]>[0]>[0]>().toEqualTypeOf<Sql>();
 
 expectTypeOf<Effect.Services<ReturnType<RecordPartTest.Open>>>().toEqualTypeOf<Scope.Scope>();

@@ -449,9 +449,6 @@ importers:
 
   .github/ci:
     dependencies:
-      '@kalfa/ci':
-        specifier: workspace:*
-        version: link:../../kalfa/ci
       '@kalfa/quality':
         specifier: workspace:*
         version: link:../../kalfa/quality
@@ -468,15 +465,9 @@ importers:
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../fabrika/packages/vitest
-      esbuild:
-        specifier: 'catalog:'
-        version: 0.28.2
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
-      oxc-parser:
-        specifier: 'catalog:'
-        version: 0.161.0
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
@@ -1899,9 +1890,6 @@ importers:
       '@demlik/code-graph':
         specifier: 'catalog:'
         version: 0.15.0(patch_hash=b8226b3b5507a927c94211975601d571cdac9693e6bbe07b60e8c079f3176d73)
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))

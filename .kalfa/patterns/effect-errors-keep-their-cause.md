@@ -148,7 +148,7 @@ cause is a dropped fact.
 Lint is plain oxlint with its recommended rules (`package.json:14`, `.oxlintrc.json`), so no lint rule holds any
 of this. What does:
 
-- **Not Effect's checker any more.** `pnpm typecheck` runs it at Effect's own defaults
+- **Not Effect's checker any more.** `turbo run typecheck` runs it at Effect's own defaults
   (`kalfa/quality/tsconfig.base.json`, spec 3649). There `preferSchemaTaggedError` and `instanceOfSchema` are off, and
   `errorPayloadShadowsName` and `tryCatchInEffectGen` are suggestions, which never fail `tsc`. So `tsc` no longer
   refuses `Data.TaggedError`, a shadowing payload, `instanceof` on a Schema class or a `try/catch` inside `Effect.gen`.

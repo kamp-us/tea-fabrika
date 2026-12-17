@@ -1,7 +1,7 @@
 // Ticket 921, fabrika/. Law 3 (decision 0043, rule 12): no service of `runtime/` fails with the ledger's
 // error. One block a service, added in the slice that fixes it: `RecoveryStore` in slice 1. An
 // error is matched by its `_tag`, so this file imports no ledger file. The type checker reads the
-// law; Vitest does not typecheck, so the lead and CI run it with `pnpm typecheck`.
+// law; Vitest does not typecheck, so the lead and CI run it with `turbo run typecheck`.
 // Plant: add a member tagged `LedgerError` to one method's error.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";

@@ -2,12 +2,10 @@
   "name": "@kalfa/ci",
   "version": "0.0.0",
   "private": true,
-  "description": "Our CI: ask for a build of a commit and read where it stands, with the builds of one repository seated by priority class into a fixed number of slots, every fact kept on the Ledger; a build host held in memory, and the laws every build host passes. Beside it, the docs-only classifier: which changed path is code, instruction text or docs, importing nothing at all.",
+  "description": "Our CI: ask for a build of a commit and read where it stands, with the builds of one repository seated by priority class into a fixed number of slots, every fact kept on the Ledger; a build host held in memory, and the laws every build host passes.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./DocsOnly": "./src/DocsOnly.ts",
-    "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
     "./github": "./src/github/index.ts",

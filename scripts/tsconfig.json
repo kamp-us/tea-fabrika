@@ -1,15 +1,7 @@
 {
-  // The typecheck's port (3427, ticket 766), lead tooling, in a program of its own. It imports no
-  // @demlik/tea (lint holds that, .oxlintrc.json), so it needs no duplicate-package allowance: the
-  // base's one is `.agents/**` alone (oxlint-plugins/duplicate-packages.repo.test.ts). The other scripts
-  // here are not checked yet, but the code-graph patch's laws (ticket 2758) are.
+  // Today's tooling scripts. Only the code-graph patch's laws (ticket 2758) and the configs are checked
+  // yet; the other scripts here are not. Nothing here imports @demlik/tea, so it needs no
+  // duplicate-package allowance: the base's one is `.agents/**` alone.
   "extends": "@kalfa/quality/tsconfig",
-  "include": [
-    "typecheck.ts",
-    "typecheck/*.ts",
-    "typecheck.test.ts",
-    "vitest.config.ts",
-    "vitest.integration.config.ts",
-    "code-graph-*.ts"
-  ]
+  "include": ["vitest.config.ts", "vitest.integration.config.ts", "code-graph-*.ts"]
 }

@@ -2,7 +2,7 @@
   "name": "@tea-fabrika/scripts",
   "version": "0.0.0",
   "private": true,
-  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own, and the package of its own tests (monorepo M7), which names each package they import.",
+  "description": "Today's tooling scripts and their laws: the code-graph patch's laws and the checks on the shared tools, the package of its own tests (monorepo M7), which names each package they import.",
   "type": "module",
   "scripts": {
     "test": "vitest run --exclude '**/*.visual.test.*'",
@@ -11,7 +11,6 @@
   },
   "devDependencies": {
     "@demlik/code-graph": "catalog:",
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/config": "workspace:*",
     "@kalfa/quality": "workspace:*",

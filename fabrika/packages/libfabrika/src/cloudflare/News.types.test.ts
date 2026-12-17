@@ -2,7 +2,7 @@
 // build. In the cloud files every hop that carries what a socket is told takes `News`, and every hop
 // that carries a view update on its way to a client takes `Published`. None names it `unknown`. The
 // type checker reads the law; Vitest does not typecheck, so the lead and CI run it with
-// `pnpm typecheck`.
+// `turbo run typecheck`.
 // Plant: put `unknown` back on any one of them.
 import { expectTypeOf, it } from "@effect/vitest";
 

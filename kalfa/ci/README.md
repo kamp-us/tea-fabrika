@@ -3,7 +3,7 @@
 Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
 commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-The package holds three things:
+The package holds two things:
 
 - **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
   `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
@@ -12,7 +12,6 @@ The package holds three things:
   the GitHub client, and two of the core's own dependencies (Configuration for its settings, Source control for the
   commit type); the core imports nothing of it. `@kalfa/github` is an optional peer, so a user of the core alone
   installs no GitHub client.
-- **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
 The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
 (`@kalfa/config`) and the Ledger (`@kalfa/ledger`).
@@ -317,18 +316,3 @@ also has `error.type`, the failure's tag.
 | `ci.catchUp` | `kalfa.ci.facts` (endings and cancels it kept), `kalfa.ci.started` (builds it started), `kalfa.ci.listed` (builds the host listed); `kalfa.ci.since` when something ran. Each `ci.start` of a build it starts is its child |
 
 The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.
-
-## The docs-only classifier
-
-`src/DocsOnly.ts` says what kind of change each repo-relative path is: `code` when a program or a test reads it,
-`instructions` when an agent reads it as its instructions (skill prose, `AGENTS.md`, `CLAUDE.md`, an agent's
-definition), and `docs` for Markdown that nothing reads. Markdown is docs unless a reader is named for it, so a
-`GLOSSARY.md` and every `kalfa/` Markdown file but `kalfa/config/README.md` are docs. Why: an instruction file takes a
-quick edit with no test first.
-
-No program outside this package imports it today: the changes job's classifier that once did was deleted.
-
-`DocsOnly.ts` imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime
-runs it as it is. The layer rules hold it apart from every other module of this repository, and a block in the root
-`.oxlintrc.json` refuses every other import. Its laws are in
-`src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

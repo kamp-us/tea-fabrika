@@ -414,7 +414,7 @@ describe("P10 JSON-RPC", () => {
   });
 
   // A6: answerFrame needs exactly `Routes` and fails with nothing, so it cannot reach admission or
-  // any other service. The compiler checks it (`pnpm typecheck`); Vitest does not typecheck (0527).
+  // any other service. The compiler checks it (`turbo run typecheck`); Vitest does not typecheck (0527).
   // Plant: make answerFrame also `yield*` another service, such as the hello's `Admissions`; the
   // environment is no longer exactly `Routes` and the typecheck fails.
   it("A6 type: answerFrame's environment is exactly Routes, so it cannot reach admission", () => {
