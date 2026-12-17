@@ -38,8 +38,11 @@ by any code that holds the kernel, and because the tree, rooms and the door are 
   fabrika/, now that Fabrika is a pack?](https://github.com/kamp-us/tea-fabrika/issues/3686).
 - 0118 puts the first run in fabrikalfa. Whether it still does is open in [Where does the first run happen, now that
   the system is one install and Fabrika is a pack?](https://github.com/kamp-us/tea-fabrika/issues/3685).
-- The design covers the first nine days of one person on one laptop, where workerd runs on the laptop when there is no
-  cloud account.
+- The design covers the first nine days of one person on one laptop. Alone, that person's one computer is the Mac, with
+  a ledger of its own and no workerd (0161). This line said workerd runs on the laptop when there is no cloud account,
+  which came from the brain being workerd everywhere, and 0161 replaced that.
+- **Open with it.** A room made alone lives on that Mac, and moving a room to a team's computer has no design. Day one
+  also rests on a runner outside workerd, which is not built (0161).
 
 The full answer, with what was found and what it cannot tell us, is in [Which package holds rooms, messages to a room
 and the permission check?](https://github.com/kamp-us/tea-fabrika/issues/3572#issuecomment-7804507118).
