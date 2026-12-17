@@ -37,7 +37,7 @@ const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export const HOME_FOLDER = "/home/me";
 
 /** A `History` that dies on any call: the listing verbs never read git history. */
-export const noHistory = Layer.succeed(History)(
+const noHistory = Layer.succeed(History)(
   History.of({
     top: () => Effect.die(new Error("History.top was called")),
     remotes: () => Effect.die(new Error("History.remotes was called")),

@@ -21,7 +21,7 @@ import {
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
 
-import { HOME_FOLDER, listLayers, yamlQuote } from "./cli.list.test-support.ts";
+import { listLayers, yamlQuote } from "./cli.list.test-support.ts";
 import { records } from "./cli.ts";
 import { Deletion, History, HistoryError } from "./History.ts";
 import { type Disk, type KindText, pick, ROOT } from "./Records.files.test-support.ts";
@@ -41,7 +41,7 @@ export interface Git {
 }
 
 /** Every call the stand-in was asked, by method, with its folder. */
-export interface Calls {
+interface Calls {
   readonly top: Array<string>;
   readonly remotes: Array<string>;
   readonly deleted: Array<string>;
@@ -152,7 +152,7 @@ export const failure = (exit: Exit.Exit<unknown, unknown>): unknown =>
   Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
 
 /** One group of a search's output: its heading line, its lines split into fields, and its `N more` count. */
-export interface Printed {
+interface Printed {
   readonly heading: string;
   readonly lines: ReadonlyArray<ReadonlyArray<string>>;
   readonly more: number;
@@ -192,10 +192,10 @@ export const groups = (printed: ReadonlyArray<string>): ReadonlyArray<Printed> =
 
 // ---- the model
 
-export const fold = (text: string) => text.toLowerCase();
+const fold = (text: string) => text.toLowerCase();
 
 /** How many times `wording` occurs in `text`, none overlapping, both as given. */
-export const occurrences = (text: string, wording: string): number => {
+const occurrences = (text: string, wording: string): number => {
   let count = 0;
 
   for (let at = text.indexOf(wording); at !== -1; at = text.indexOf(wording, at + wording.length)) {
@@ -217,7 +217,7 @@ export const holds = (text: string, wordings: ReadonlyArray<string>) =>
   wordings.some((wording) => fold(text).includes(fold(wording)));
 
 /** One record the model expects in a kind's group. */
-export interface Expected {
+interface Expected {
   readonly path: string;
   readonly count: number;
   readonly summary: string;
@@ -227,7 +227,7 @@ export interface Expected {
 const byCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The plan's order (C3): summary hits first, then count high to low, then path. */
-export const ranked = (hits: ReadonlyArray<Expected>): ReadonlyArray<Expected> =>
+const ranked = (hits: ReadonlyArray<Expected>): ReadonlyArray<Expected> =>
   hits.toSorted(
     (a, b) => Number(b.named) - Number(a.named) || b.count - a.count || byCodeUnits(a.path, b.path),
   );
@@ -235,7 +235,7 @@ export const ranked = (hits: ReadonlyArray<Expected>): ReadonlyArray<Expected> =
 // ---- record text and generators
 
 /** The wordings a law draws from: plain words, a phrase, non-ASCII letters, regex characters, and one that overlaps itself. */
-export const WORDINGS = [
+const WORDINGS = [
   "notes",
   "tea",
   "shelf",
@@ -293,7 +293,7 @@ const words = (pool: ReadonlyArray<string>, maxLength: number) =>
   Arbitrary.array(cased(pool), { maxLength }).pipe(Arbitrary.map((drawn) => drawn.join(" ")));
 
 /** One record as drawn: where words sit in it, and whether it has a summary. */
-export interface DrawnRecord {
+interface DrawnRecord {
   readonly stem: string;
   readonly summary: string;
   readonly front: string;
@@ -312,7 +312,7 @@ const drawnRecord: Arbitrary.Arbitrary<DrawnRecord> = Arbitrary.all({
 });
 
 /** A record's file: its words in a frontmatter value, its summary where its kind reads it, then its body. */
-export const recordText = (kind: KindText, record: DrawnRecord): string => {
+const recordText = (kind: KindText, record: DrawnRecord): string => {
   const front = `tags: ${yamlQuote(record.front)}`;
   const body = `${record.body === "" ? "plain" : record.body}\n`;
 
@@ -358,7 +358,7 @@ export const drawnKinds: Arbitrary.Arbitrary<ReadonlyArray<DrawnKind>> = Arbitra
 );
 
 /** A record's path: its kind's folder, its stem, and its place among the kind's records. */
-export const recordPath = (kind: KindText, record: DrawnRecord, n: number) =>
+const recordPath = (kind: KindText, record: DrawnRecord, n: number) =>
   `${kind.path}${record.stem}-${n}.md`;
 
 /** The disk of drawn kinds: their files, the settings text being the caller's. */
@@ -412,9 +412,6 @@ export const deletedPaths = Arbitrary.array(
   ),
 );
 
-/** The home folder as `~` names it, with no last `/`. */
-export const HOME = HOME_FOLDER;
-
 /** One private kind as the user file writes it. */
 export interface PrivateKind {
   readonly name: string;
@@ -439,7 +436,7 @@ export const reposText = (
     .join("\n");
 
 /** (f) One repo's parts, and the spellings a remote of it may have. */
-export interface RepoName {
+interface RepoName {
   readonly host: string;
   readonly owner: string;
   readonly repo: string;
