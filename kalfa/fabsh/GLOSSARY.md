@@ -23,8 +23,8 @@ _Avoid_: command, statement, instruction
 
 **Script**:
 A file of lines, ending in `.fab`. It is data, and the program `flow` runs it. A started script keeps the text it
-started with until it ends.
-_Avoid_: program (a script is data), macro, playbook
+started with until it ends. Starting a script gives a flow.
+_Avoid_: program (a script is data), macro, playbook; run as a noun for a started script, which is a flow
 
 **Profile**:
 A person's own script, `profile.fab` in their home. Logging in starts the person's flow, and the profile fills it one
@@ -54,8 +54,8 @@ The most rounds a flow can take, printed in one line when the flow starts. It co
 _Avoid_: budget, estimate, cost
 
 **Budget**:
-The dollars a run may spend before a person is asked whether it goes on. It is shown when the run starts and checked
-between turns. It asks and never stops a run by itself.
+The dollars a flow may spend before a person is asked whether it goes on. It is shown when the flow starts and checked
+between turns. It asks and never stops a flow by itself.
 _Avoid_: cap, limit, worst case, quota
 
 **Ending**:

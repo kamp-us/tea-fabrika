@@ -1,4 +1,4 @@
-# A run names two agents, one to build and one to review, and `review` refuses an agent that already builds in that room for that person
+# A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that room for that person
 
 A run names two agents: `land --ticket 7 --builder @forge --reviewer @scout`. `review` refuses to start with an agent that
 already builds in that room for that person. The owner's reason: any agent and any model can fill either seat. We also
@@ -11,7 +11,7 @@ GitHub, one agent on both the commit and the review check reads as self-review.
 
 ## Consequences
 
-- Two agents to set up, and a longer line to start a run.
+- Two agents to set up, and a longer line to start a flow.
 - Two agents on the same model give a fresh context, but not a second opinion. Nothing stops that.
 - land.fab's build and review lines change. They take `$builder` and `$reviewer`, and the reviewer's `stuck` ends the
   run:

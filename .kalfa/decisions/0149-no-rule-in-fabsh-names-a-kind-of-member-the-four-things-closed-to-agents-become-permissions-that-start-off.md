@@ -52,7 +52,7 @@ it does not hold "answer questions", so it could not hand that out.
   agent can use it, not change it.
 - 0133's take that an agent's input into a flow is refused while a question is open is not ruled, and it now has to let
   through an agent that may answer. This decision does not rule it.
-- Not decided here: what a run does when nobody at all holds the permission to answer its question.
+- Not decided here: what a flow does when nobody at all holds the permission to answer its question.
 - Checked on the makers' own pages. Discord's channel permission overwrites are set for a role or for a member. Its
   Edit Channel Permissions page says "Only permissions your bot has in the guild or parent channel (if applicable) can
   be allowed/denied (unless your bot has a `MANAGE_ROLES` overwrite in the channel)". Our second law has no such

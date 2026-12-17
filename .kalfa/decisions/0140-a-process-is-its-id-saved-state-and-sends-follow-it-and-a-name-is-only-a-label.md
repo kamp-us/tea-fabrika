@@ -8,7 +8,7 @@ args.
 
 ## Considered Options
 
-- Saved state kept under the name, so a kill and a fresh start pick the old run up: not taken, for the reason above.
+- Saved state kept under the name, so a kill and a fresh start pick the old flow up: not taken, for the reason above.
 - A name held until someone types `release t7`, with `as t7 until done` to give it back on `done` (0137's direction):
   dropped. The hold was there to protect old edges, and edges hold ids.
 - A send that means a name (0137 left sending by id as a take): dropped, because a name that changes hands in the middle
@@ -32,10 +32,10 @@ args.
 - The kernel already begins a name that is started again with nothing, on purpose: its docs say so and a law pins it. So
   the sized kernel piece "saved state kept under the same name after a kill and a fresh start" comes off the list
   (https://github.com/kamp-us/tea-fabrika/issues/3600#issuecomment-7694156267).
-- The cost of state on the id: a kill and a new start gives a full set of caps again, and a run cannot be picked up
+- The cost of state on the id: a kill and a new start gives a full set of caps again, and a flow cannot be picked up
   after a kill, so its open question is gone with it.
 - The cost of a name that is free at once: a person can reach the wrong run. Someone types `@t7 fix` a minute after a
-  rerun, means the old run and reaches the new one. Whether that needs a guard is not decided.
+  fresh start, means the old flow and reaches the new one. Whether that needs a guard is not decided.
 - The cost of sending to an id: edges do not follow a name, so after a rerun an edge is typed again. The full re-keying
   is the largest kernel piece.
 - The cost of the word pid: people may hear it as the process's id, so `ps` has to make the two plain. What `ps` prints

@@ -49,7 +49,7 @@ Four lines the prototype printed. Only the first needs a person, and after this 
   flow hears `ended` at once. A script with no line for it takes its `stopped` ending with a why, as in
   `stopped { why: builder ended (defect) }`, and its other steps end with it. A script that wants a person to decide
   writes `@builder: ended -> ?`. In a room's flow, which no script wrote, it is a notice, and a room never stops. The
-  cost: the run loses its place and its used caps, and there is still no way to bring a dead step back inside a running
+  cost: the flow loses its place and its used caps, and there is still no way to bring a dead step back inside a running
   script.
 - The lines on this in 0131, 0132, 0133, 0134 and 0135 now use these words and point here. The three posted answers
   keep the word hole as written.

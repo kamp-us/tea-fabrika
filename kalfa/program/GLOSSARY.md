@@ -241,7 +241,7 @@ Steps and edges, as data, and the process of the program `flow` that runs them: 
 event of its steps, in order, and sends an input where an edge says so. A typed line, a fabsh script and a plan an
 agent hands over all become the same data. Step and edge here are fabsh's words: a flow's step is a process it
 started, not a step in this glossary's sense.
-_Avoid_: Pipeline, workflow, graph, state machine, pipe
+_Avoid_: Pipeline, workflow, graph, state machine, pipe; run as a noun (the verb stays: a script runs)
 
 **Child**:
 A process another process started, or the app. Its parent is known by process name, so a parent
