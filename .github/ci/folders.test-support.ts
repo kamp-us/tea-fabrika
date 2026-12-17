@@ -121,10 +121,6 @@ export const readers = (read: Read, tracked: ReadonlyArray<string>): Readonly<Re
     "oxlint.overrides": field([".oxlintrc.json"], (file) =>
       objects(json(read, file), "overrides").flatMap((override) => strings(override, "files")),
     ),
-    oxfmt: field([".oxfmtrc.json"], (file) => [
-      ...strings(json(read, file), "ignorePatterns"),
-      ...objects(json(read, file), "overrides").flatMap((override) => strings(override, "files")),
-    ]),
     "layers.paths": field(["layer-rules.json"], (file) =>
       objects(json(read, file), "layers").flatMap((layer) => strings(layer, "paths")),
     ),

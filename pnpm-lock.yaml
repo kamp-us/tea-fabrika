@@ -1732,6 +1732,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      oxfmt:
+        specifier: 'catalog:'
+        version: 0.81.0
       oxlint:
         specifier: 'catalog:'
         version: 1.96.0

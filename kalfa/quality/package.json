@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Our testing, linting and formatting tooling, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
+  "description": "Our testing, linting and formatting tooling, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), /oxlint, the Effect lint rules an oxlint config loads as one plugin, and /oxfmt, the shared formatter settings a repo's oxfmt.config.ts spreads.",
   "scripts": {
     "lint:boundaries": "node src/boundaries/bin.ts",
     "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
@@ -14,6 +14,7 @@
     "./vitest": "./src/vitest/index.ts",
     "./vitest/TestDatabase": "./src/vitest/TestDatabase.ts",
     "./oxlint": "./src/oxlint/index.ts",
+    "./oxfmt": "./src/oxfmt/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "@oxlint/plugins": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "vitest": "catalog:"
   },
@@ -31,6 +33,9 @@
       "optional": true
     },
     "fast-check": {
+      "optional": true
+    },
+    "oxfmt": {
       "optional": true
     },
     "oxlint": {
@@ -47,6 +52,7 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
+    "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:",

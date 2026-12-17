@@ -2,6 +2,9 @@
   "$schema": "../../node_modules/turbo/schema.json",
   "extends": ["//"],
   "tasks": {
+    // The oxfmt settings reach no dependent's build or test: `pnpm lint` checks every file with them, outside turbo.
+    // So they stay out of transit's hash, and an edit reruns this package's own tasks alone.
+    "transit": { "inputs": ["$TURBO_DEFAULT$", "!src/oxfmt/**"] },
     "lint:boundaries": { "cache": false }
   }
 }
