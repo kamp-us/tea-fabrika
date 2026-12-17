@@ -1,0 +1,21 @@
+land accepted
+meteor accepted
+room listens to closed accepted
+use done as closure [@t7: done -> @news.publish] publish needs closure, and done carries no closure
+use an open ticket id as closure [@t7: remaining -> @news.publish { closure: ticket }] closure is a tracker.closure, and ticket is a ticket
+rename a commit to closure and call the event closed [@t7: closed -> @news.publish] closure is a tracker.closure, and closure is a commit
+skip the evidence check [@merger: landed -> @closer.close { evidence: head }] evidence is a tracker.evidence, and head is a commit
+forget a Tracker outcome @closer: remaining has no line
+unsafe control, publish takes no fields accepted
+success means closed or remaining in land accepted
+success means closed in meteor accepted
+promise closure on every land success @closer: remaining -> done! needs one of closed
+old check when a path only says done accepted
+proposed check when a path only says done @closer: remaining -> done! needs one of closed, remaining
+accidentally finish a partial order @closer: remaining -> done! needs one of closed
+land remaining -> [["remaining",{"ticket":"7","count":1}],"done"]
+land closed -> [["closed",{"closure":"ticket/7/entry/26"}],"done"]
+news.publish sends 1 same event again 0
+meteor remaining -> [["remaining",{"ticket":"42","count":1}],"stopped"]
+meteor closed -> [["closed",{"closure":"ticket/42/entry/8"}],"done"]
+land changed -> ["stopped"]

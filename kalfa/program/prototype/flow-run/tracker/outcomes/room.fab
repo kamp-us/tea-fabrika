@@ -1,0 +1,7 @@
+// Type these lines at the room prompt. The room stays up when t7 ends.
+from . use land
+from /packs/fabrikalfa use announce
+
+announce as news
+land --ticket 7 --builder @forge --reviewer @scout as t7
+@t7: closed -> @news.publish
