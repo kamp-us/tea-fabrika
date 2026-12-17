@@ -227,7 +227,7 @@ _Avoid_: connected, bound, claimed
 
 **Site**:
 The other site an outside account lives on, by its short name, such as `github`.
-_Avoid_: provider (Chat's, for a room's app), host (Code hosting's), platform, service
+_Avoid_: provider (Chat's, for a channel's app), host (Code hosting's), platform, service
 
 **Account id**:
 A site's own number for an account, never its login name.

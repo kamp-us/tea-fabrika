@@ -89,7 +89,7 @@ project.accounts(h1)                           // ReadonlyArray<OutsideAccount>:
 
 ```ts
 // Ids.ts
-/** A site's short name, as the adapter names it and as Conversation's room text names its provider (0080): `github`. */
+/** A site's short name, as the adapter names it and as Conversation's channel text names its provider (0080): `github`. */
 export const Site = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u),
 ).pipe(Schema.brand("@kalfa/identity/Site"));
@@ -431,7 +431,7 @@ About 345 product lines and 9 new test files; about 4 to 6 agent hours. Each sli
 - **Linked**: the change a key of kind `human` signs to link an outside account to its own human. _Avoid_: connected,
   bound, claimed.
 - **Site**: the other site an outside account lives on, by its short name, such as `github`. _Avoid_: provider (Chat's,
-  for a room's app), host (Code hosting's), platform, service.
+  for a channel's app), host (Code hosting's), platform, service.
 - **Account id**: a site's own number for an account, never its login name. _Avoid_: login, username, handle, user id.
 - **Authorize**: the human saying yes to our app on the site, which tells us the account's id. _Avoid_: log in, sign in
   (Identity's own), connect, OAuth.
