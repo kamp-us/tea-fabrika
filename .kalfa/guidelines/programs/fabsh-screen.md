@@ -48,7 +48,7 @@ Tab fills `@t8 raise`.
 - **Means:** For the first run, fabsh's pane is one fixed-width font, one size and one row height. Time, name and a
   one-character sign sit in columns, and the text follows. The font and its size come from the person's own config and
   the fonts on their computer; with nothing set, the system's fixed-width font. No font ships with fabsh. The prompt is
-  a prompt, never a message box.
+  a prompt, never a message box. It names the pane's room, as in `land-7>`.
 - **Why:** the UNIX paper says the shell "indicates its readiness to accept another command by typing a prompt
   character"
   ([what each generation of text screens invented](https://github.com/kamp-us/tea-fabrika/blob/4405092b8da08e5615108134a886e3974f63ed6f/.kalfa/research/text-screen-primitives.md)).
@@ -139,10 +139,10 @@ Tab fills `@t8 raise`.
 
 ## S6: four kinds of line, and only a question waits
 
-- **Means:** A question waits for a person, and it is the only row with the `?` sign. A notice is a plain row that
-  blocks no one. A refusal is told only to whoever sent the line (S8). A step that ended says so and why (S9). A
-  notice, a flow's step and a refusal can share the `·` sign; the name column (`to you` for a refusal) and the words
-  tell them apart, so none passes for another with color off.
+- **Means:** A question waits for a person, and it is the only row with the `?` sign. A talk row shows the `#` sign, as
+  it was typed. A notice is a plain row that blocks no one. A refusal is told only to whoever sent the line (S8). A step
+  that ended says so and why (S9). A notice, a flow's step and a refusal can share the `·` sign; the name column
+  (`to you` for a refusal) and the words tell them apart, so none passes for another with color off.
 - **Why:** ARIA's `status` role is "advisory information for the user but is not important enough to justify an
   alert"
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
@@ -189,8 +189,8 @@ Tab fills `@t8 raise`.
 ## S8: a refusal stays with whoever sent the line
 
 - **Means:** A refused line gets its no right under it, on its sender's screen only. The room prints nothing, and the
-  log keeps the line and its no. The no says what failed and gives one guess where there is one. When several names
-  are behind a line, the no says which name failed.
+  log keeps the line and its no. The no says what failed and gives one guess where there is one. The prompt wears the
+  stuck color once, until the next line. When several names are behind a line, the no says which name failed.
 - **Why:** NN/g: "Offer constructive advice." and "Preserve the user's input."
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** `03:13 ada > log t7`, then `03:13 to you · a name carries @. did you mean: log @t7`. On noor's screen
@@ -289,14 +289,15 @@ Tab fills `@t8 raise`.
   running, stuck. A quiet look is a theme, not a switch of fabsh's. A color that must leave again, such as a state that
   changes or your turn, sits only where it can be repainted. In the first run that is the rows above the prompt and
   look-back, since a printed row of the log never changes (S2). A color that stays true, such as who or a result at that
-  moment, may stay in the history. Color never carries a meaning alone.
+  moment, may stay in the history. So in the log `running` and `started` print plain, and an end result such as `passed`
+  or `failed` keeps its color. Color never carries a meaning alone.
 - **Why:** NO_COLOR: "It should be up to the user whether color is used, not the software author."
   ([color in terminal tools](https://github.com/kamp-us/tea-fabrika/blob/b2d06168fafd90b8942d313c12f27d2a559070d5/.kalfa/research/color-in-terminal-tools.md)).
 - **Example:** `01:44 t7 · ci: failed footer.spec.ts:41, back to builder` keeps the stuck color on `failed`, and
   `01:58 t7 · ci: passed` keeps the done color on `passed`: each stays true of its moment. The blue of your turn sits on
-  the top waiting question above the prompt, where it can leave again. The case that breaks it: the try prints
-  `02:20 t8 · builder: running` with the running color on the word, and the row never changes, so it can read as live
-  long after t8 moved on.
+  the top waiting question above the prompt, where it can leave again. The case that broke it: the try printed
+  `02:20 t8 · builder: running` with the running color on the word, and the row never changes, so it read as live long
+  after t8 moved on. That row prints plain now.
 - **Linear:** No Linear answer for a terminal. Linear's views are web pages that repaint any part.
 - **Elm or OTP:** the view reads tokens, as an Elm view reads its model; a theme swap is a new value, not new code.
 - **WCAG:** 1.4.1 Use of Color, 1.4.3 Contrast (Minimum): a color drawn as text has to reach 4.5:1, and the dark
@@ -344,7 +345,8 @@ Tab fills `@t8 raise`.
   opens on Tab, a second Tab shows it. On an empty line Tab steps through the waiting questions instead (S7). Typing
   narrows an open list, and Escape goes back to the line as it was. Tab forgives a capital and writes the real name.
   Enter runs only what is in the line and never guesses: `@Scout` is refused with one guess. A new name gets no list,
-  only a hint.
+  only a hint. The list orders names by who spoke last, then by name, and shows no description beside a name: `help`
+  holds those.
 - **Why:** fish: "If it finds exactly one possibility, it inserts it. If it finds more, it inserts the longest
   unambiguous part and then opens a menu"
   ([completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1d94329f7b6194588be7779306179df21d/.kalfa/research/fabsh-completion.md)).
@@ -360,10 +362,11 @@ Tab fills `@t8 raise`.
 
 ## S18: the faint guess learns from the room
 
-- **Means:** A faint guess after the cursor comes from your own earlier lines first, then the lines typed in the room
-  by its people and agents, newest first. A guess from the room says whose line it was, in that actor's color. Right
-  takes it, Tab stays for the list, and Enter never takes a guess. A guess leaves off a new name that is taken by now,
-  so it ends at `as` and you type the new name.
+- **Means:** A faint guess after the cursor comes from your own earlier lines first, then the lines typed in the room by
+  its people and agents, newest first. A guess from the room says whose line it was, in that actor's color. Right takes
+  it, Tab stays for the list, and Enter never takes a guess. A guess leaves off a new name that is taken by now, so it
+  ends at `as` and you type the new name. Where the guess comes from is a setting: `room`, `own` or `off`. It starts on
+  `room`.
 - **Why:** fish: "If the autosuggestion is not what you want, ignore it: it won't execute unless you accept it."
   ([completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1d94329f7b6194588be7779306179df21d/.kalfa/research/fabsh-completion.md)).
 - **Example:** ada types `la`, and her own line wins: the guess shows
@@ -379,10 +382,10 @@ Tab fills `@t8 raise`.
 
 ## S19: where the list sits and how it opens are settings
 
-- **Means:** Where the open list sits is a setting: below the prompt, in place of the waiting questions, on one more
-  row above the prompt, or on the prompt line. How it opens is a setting: on Tab, by itself after `@`, or by itself at
-  any word. A setting changes only how and where the list shows, never what a line means. A capital is never a
-  setting.
+- **Means:** Where the open list sits is a setting: below the prompt, in place of the waiting questions, on one more row
+  above the prompt, or on the prompt line. How it opens is a setting: on Tab, by itself after `@`, or by itself at any
+  word. A setting changes only how and where the list shows, never what a line means. A capital is never a setting. The
+  list starts below the prompt, and it starts opening on Tab.
 - **Why:** readline makes it a switch whether the list is "listed immediately instead of ringing the bell."
   ([completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1d94329f7b6194588be7779306179df21d/.kalfa/research/fabsh-completion.md)).
 - **Example:** `stop @t` and Tab, under each place: below shows `@t7  @t8  @t9  (3)` under `land-7> stop @t`; in place

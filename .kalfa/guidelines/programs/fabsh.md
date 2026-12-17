@@ -117,9 +117,10 @@ fabsh$ dismiss scout
   turn, not the agent; `ctrl+z` holds the turn at the agent's next ask. An ask that needs a person holds the turn and
   says so.
 - **Designed.** A line that starts with `#room` says where: `#bug-17 @scout why did this stall?` asks scout there, for
-  everyone in the room. `join #bug-17` only makes you a member; the prompt stays `fabsh$`. `@scout` alone talks in your
-  room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding those
-  words, and records where it came from.
+  everyone in the room. `join #bug-17` only makes you a member; the prompt stays as it was. For the first run the prompt
+  names the pane's room, as in `land-7>` ([fabsh's screen](./fabsh-screen.md), decided 2026-12-16). `@scout` alone talks
+  in your room of two with scout. `fork #bug-17 as bar at "footer"` makes a new room from the newest message holding
+  those words, and records where it came from.
 - **Designed.** A turn's progress is a polite status outside the terminal, updated at most every few seconds, and its
   reply is said once, when whole, never each piece.
 
