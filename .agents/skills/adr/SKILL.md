@@ -14,6 +14,9 @@ Write an ADR only when all three hold: the decision is hard to reverse, a reader
 find it surprising, and it was a real trade-off between options. Anything else is a setting, a
 guideline in the docs, or nothing to record.
 
+Every line of a decision is the owner's ruling or a fact you checked. A guess of your own (an order, a limit, what may
+come later) goes on the ticket as an open point.
+
 Draft a new decision as `.kalfa/decisions/0000-<slug>.md`. Once its pull request is open, rename it with `git mv` to
 the pull request's number, written as GitHub gives it, with no extra zeros, and push again. If the pull request is
 already open when you write the file, use its number from the start. One decision per docs pull request: a pull

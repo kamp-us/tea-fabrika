@@ -4,8 +4,8 @@
 [`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Before you read or write a record, run `pnpm kalfa records`
 for each kind, where it lives and what goes in it, and `pnpm kalfa records <kind>` for that kind's records. Before a
 plan, a design or a question to the owner, run `pnpm kalfa records search <wording> <wording>...` with 2 or 3 wordings
-and read every hit. When a hit says something was dropped or moved, read the ticket it names. Knowledge that lives only
-in a chat or an agent's memory is in the wrong place: write it here.
+(the thing, the act, the industry's word) and read every hit. When a hit says something was dropped or moved, read the
+ticket it names. Knowledge that lives only in a chat or an agent's memory is in the wrong place: write it here.
 
 **Standard tools first.** Use each tool's defaults and its own configuration (GitHub, Vitest, Turborepo, oxlint, pnpm,
 git). Custom tooling is added only as a kalfa package or part of one, and only where no tool holds the line
@@ -35,8 +35,9 @@ gets its root cause fixed the same day.
 ## How a change lands
 
 Each pull request takes the lead skill's steps; CI and the merge queue land it. Landing needs no person: the agent
-that opened the pull request queues it (`gh pr merge --auto`) and sees it merge. No agent approves a pull request or
-answers a question the machine put to a person. Read [designing](./.kalfa/guidelines/practice/designing.md) before a
+that opened the pull request queues it (`gh pr merge --auto`) and sees it merge. It then removes its worktree; work
+that is not on main goes to a branch on GitHub first. No agent approves a pull request or answers a question the
+machine put to a person. Read [designing](./.kalfa/guidelines/practice/designing.md) before a
 plan or a question to the owner, and [changing the product](./.kalfa/guidelines/practice/changing-the-product.md)
 before a change a person sees. Before a paid model run, estimate the cost, try a handful of cases, then scale, and
 record each run's cost in dollars. Move files with `git mv`. On a `pnpm-lock.yaml` conflict, take either side and run
