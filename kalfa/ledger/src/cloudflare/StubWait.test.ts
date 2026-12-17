@@ -286,7 +286,6 @@ it.effect.prop(
   ({ name }) =>
     Effect.gen(function* () {
       for (const bad of BAD_NAMES) {
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a name sent past its type, as a caller from JavaScript may
         const exit = yield* Effect.exit(Effect.scoped(Layer.build(Reader.layer(bad as string))));
 
         expect(answerKind(exit), `${Inspectable.toStringUnknown(bad)}: dies`).toBe("defect");

@@ -5,7 +5,6 @@
 // A block that several pages share is here once, at the top level. A page's own blocks sit in a function named for
 // the page, so their names stay apart and the tutorial's runs do not run here; the one test block runs as a test.
 // D24 plant: drop `: Diagnostic.Place` from one example below, and tsc refuses `formatPlace` on it.
-/* oxlint-disable anti-slop-effect/no-manual-tagged-construction -- the docs show a caller writing a place as plain data, and each example is checked as written */
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";

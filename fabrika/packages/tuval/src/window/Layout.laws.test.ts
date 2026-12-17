@@ -187,6 +187,7 @@ const draw = (d: Desk) =>
     createElement(Desk, {
       workspace: d.w,
       tiles: d.tiles,
+      // oxlint-disable-next-line react/no-children-prop -- Desk's children is a render function its props require; as createElement's third argument tsc refuses it
       children: (t: Tile) => createElement("p", null, `body of ${t.shows}`),
     }),
   );

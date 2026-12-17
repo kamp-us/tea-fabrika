@@ -55,9 +55,7 @@ const answerOf = <A extends Json>(exit: Exit.Exit<A, { readonly _tag: string }>)
       });
 
 /** A probe's Effect run to its end in the object, as a promise of its answer. */
-const answered = (effect: Effect.Effect<Json>): Promise<Json> =>
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call answers a promise
-  Effect.runPromise(effect);
+const answered = (effect: Effect.Effect<Json>): Promise<Json> => Effect.runPromise(effect);
 
 /** The Ledger object the probes measure: the SQLite ledger on the platform's storage, through the probe's own two-line adapter. */
 export class ProbeLedgers extends DurableObject<unknown> {
@@ -84,7 +82,6 @@ export class ProbeLedgers extends DurableObject<unknown> {
       name: ctx.id.name ?? null,
     };
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the ledger's build is too
     const built = Effect.runSyncExit(
       Layer.buildWithScope(SqliteLedger.layer(database), Scope.makeUnsafe()).pipe(
         Effect.map((made) => Context.get(made, RemoteLedger)),
@@ -200,7 +197,6 @@ export class ProbeSpinner extends DurableObject<unknown> {
   }
 }
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (1797)
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);

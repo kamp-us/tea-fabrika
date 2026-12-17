@@ -94,7 +94,6 @@ type Verdict = "in" | AdmissionRefused | "none";
 const verdict = (name: string, answer: unknown): Verdict => {
   const read = Result.try((): Verdict => {
     if (Predicate.isPromiseLike(answer)) {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: an admission answered a Promise past its types, and this is the only way to hear its rejection.
       answer.then(undefined, () => undefined);
 
       return "none";

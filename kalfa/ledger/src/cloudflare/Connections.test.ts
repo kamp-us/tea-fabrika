@@ -967,7 +967,6 @@ const withSockets = (standIn: StandIn) => {
 
 /** A request as the platform hands one to `fetch`: Node's own, which holds every member the class reads. */
 const platformRequest = (url: string, headers: Record<string, string>): cf.Request =>
-  // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Node's Request stands in for the platform's, whose extra members the class never reads
   new Request(url, { headers }) as unknown as cf.Request;
 
 // S15. Plant: accept a socket with no sign-in (an unsigned client reads the ledger); answer a plain request with the gateway's upgrade.

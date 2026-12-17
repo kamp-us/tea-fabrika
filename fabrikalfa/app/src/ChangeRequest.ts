@@ -1,4 +1,3 @@
-// oxlint-disable-next-line no-restricted-imports -- edge: signed change request asks use Code hosting's schemas and writers (X1)
 import {
   ChangeRequest,
   ChangeRequests,

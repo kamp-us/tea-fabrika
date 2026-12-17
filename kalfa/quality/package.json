@@ -2,13 +2,14 @@
   "name": "@kalfa/quality",
   "version": "0.0.0",
   "private": true,
-  "description": "Our testing, linting, formatting and type-check settings, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), /oxlint, the Effect lint rules an oxlint config loads as one plugin, /oxfmt, the shared formatter settings a repo's oxfmt.config.ts spreads, and /tsconfig, the TypeScript base every package's tsconfig extends.",
+  "description": "Our testing, linting, formatting and type-check settings, one subpath per tool: /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), /oxlint, the oxlint baseline a repo's root config extends, /oxlint/react, the React Compiler rules a package with views adds, /oxfmt, the shared formatter settings a repo's oxfmt.config.ts spreads, and /tsconfig, the TypeScript base every package's tsconfig extends.",
   "type": "module",
   "exports": {
     "./tsconfig": "./tsconfig.base.json",
     "./vitest": "./src/vitest/index.ts",
     "./vitest/TestDatabase": "./src/vitest/TestDatabase.ts",
-    "./oxlint": "./src/oxlint/index.ts",
+    "./oxlint": "./src/oxlint/baseline.json",
+    "./oxlint/react": "./src/oxlint/react.json",
     "./oxfmt": "./src/oxfmt/index.ts",
     "./package.json": "./package.json"
   },
@@ -24,7 +25,6 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
@@ -35,7 +35,6 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@oxlint/plugins": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
     "oxfmt": "catalog:",
@@ -43,9 +42,6 @@
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
-    "@oxlint/plugins": {
-      "optional": true
-    },
     "fast-check": {
       "optional": true
     },

@@ -30,13 +30,11 @@ export const answer = (ledger: RemoteLedger["Service"], call: Call): Stream.Stre
   switch (call._tag) {
     case "Append": {
       // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
       const id = call.id as EntryId;
       const options =
         call.expectedRevision === undefined
           ? undefined
-          : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
-            { expectedRevision: call.expectedRevision as Revision };
+          : { expectedRevision: call.expectedRevision as Revision };
 
       return Stream.fromEffect(
         Effect.map(Effect.exit(ledger.append(call.stream, id, call.entry, options)), (exit) => ({
@@ -48,7 +46,6 @@ export const answer = (ledger: RemoteLedger["Service"], call: Call): Stream.Stre
     }
     case "Wait":
       return Stream.fromEffect(
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
         Effect.map(Effect.exit(ledger.wait(call.stream, call.after as Revision)), (exit) => ({
           _tag: "Waited" as const,
           ref: call.ref,
@@ -57,12 +54,10 @@ export const answer = (ledger: RemoteLedger["Service"], call: Call): Stream.Stre
       );
     case "Read": {
       // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
       const options: ReadOptions | undefined =
         call.types === undefined ? undefined : ({ types: call.types } as ReadOptions);
 
       return ending(
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
         ledger.read(call.stream, call.after as Revision, options),
         (entry) => ({ _tag: "Line", ref: call.ref, entry }),
         (exit) => ({ _tag: "Ended", ref: call.ref, exit }),
@@ -71,7 +66,6 @@ export const answer = (ledger: RemoteLedger["Service"], call: Call): Stream.Stre
     case "Follow":
       // A follow never ends cleanly: its stream ends only when it fails, or when the call is stopped.
       return ending(
-        // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
         ledger.follow(call.stream, call.after as Revision),
         (entry) => ({ _tag: "Line", ref: call.ref, entry }),
         (exit) => ({ _tag: "Ended", ref: call.ref, exit }),

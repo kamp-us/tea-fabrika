@@ -860,7 +860,6 @@ export const FAULT_IDS: ReadonlyArray<FaultId> = ["p", "o", "u", "q", "x", "y", 
 /** A system error of a tag, as the read of `path` fails with it. */
 const system = (tag: PlatformError.SystemErrorTag, path: string, cause?: unknown) =>
   PlatformError.systemError({
-    // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
     _tag: tag,
     module: "FileSystem",
     method: "readFileString",

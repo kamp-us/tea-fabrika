@@ -61,7 +61,6 @@ const errorCode = (cause: unknown): string | undefined =>
 
 /** Imports the module at a URL: a module that throws as it loads is `load`. */
 const imported = (href: string): Effect.Effect<Record<string, unknown>, Unloaded> =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a package named at run time is loaded only by import(), which answers a Promise
   Effect.tryPromise({ try: () => import(href), catch: () => new Unloaded({ reason: "load" }) });
 
 /** What a copy's manifest says of its bin: `bin` as text, or a table that has `kalfa`. */

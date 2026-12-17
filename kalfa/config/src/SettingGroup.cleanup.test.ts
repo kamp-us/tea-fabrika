@@ -227,7 +227,6 @@ const lostFolder = [
 ];
 
 const refusalAt = (step: string, path: string, tag: PlatformError.SystemErrorTag) =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
   PlatformError.systemError({
     _tag: tag,
     module: "FileSystem",

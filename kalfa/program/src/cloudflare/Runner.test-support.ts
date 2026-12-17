@@ -728,7 +728,6 @@ export const world = (options: WorldOptions = {}) =>
           kv: new Map(),
           alarm: undefined,
           alarms: [],
-          // oxlint-disable-next-line fabrika/no-type-assertions -- test: the runner is built over the state right below
           runner: undefined as unknown as Runner,
           trouble: undefined,
           calls: 0,

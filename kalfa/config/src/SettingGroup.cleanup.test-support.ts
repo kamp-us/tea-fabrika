@@ -154,7 +154,6 @@ export const sceneFor = (draw: CleanupDraw, site: Site, root: string, relativeRe
     folder: `${dir}/${draw.cleanup.folder}`,
     /** What the disk answers to a removal it refuses: a drawn refusal. */
     refused: PlatformError.systemError({
-      // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
       _tag: draw.disk.read,
       module: "FileSystem",
       method: "remove",
@@ -162,7 +161,6 @@ export const sceneFor = (draw: CleanupDraw, site: Site, root: string, relativeRe
     }),
     /** What the disk answers to a removal that leaves the folder in place: a drawn answer that means left. */
     kept: PlatformError.systemError({
-      // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect PlatformError requires its own system error tag
       _tag: draw.cleanup.left,
       module: "FileSystem",
       method: "remove",

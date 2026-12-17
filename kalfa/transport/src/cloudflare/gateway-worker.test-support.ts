@@ -158,7 +158,6 @@ export class GatewayGate extends DurableObject<Env> {
   }
 }
 
-// oxlint-disable-next-line import/no-default-export -- edge: workerd loads a Worker by its default export (1797)
 export default {
   // `/<object>/<role>`: the first segment names the object, so each run has an object of its own.
   async fetch(request: cf.Request, env: Env): Promise<cf.Response> {

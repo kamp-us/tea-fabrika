@@ -2,7 +2,6 @@
 // the README and this file and checks that every block is here, apart from import lines, which sit together at the top.
 // Change a block in one and the same block in the other.
 // Plant: write `Subcommand.make` with no `layer` in one example below, and tsc refuses it.
-/* oxlint-disable anti-slop-effect/no-manual-tagged-construction -- the README shows a caller writing a place as plain data, and each example is checked as written */
 import { expectTypeOf, it } from "@effect/vitest";
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";

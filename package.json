@@ -12,7 +12,7 @@
     "lint-queue": "pnpm run --no-bail \"/^lint:(?!dead$)/\"",
     "lint-prose": "pnpm run --no-bail \"/^lint:(records|format)$/\"",
     "lint:records": "turbo run lint:records lint:runbooks --filter=@kampus/fabrikalfa",
-    "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
+    "lint:oxlint": "oxlint",
     "lint:format": "oxfmt --check",
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
     "lint:boundaries": "turbo run lint:boundaries --filter=@kalfa/quality",

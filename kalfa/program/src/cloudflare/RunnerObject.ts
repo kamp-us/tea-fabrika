@@ -168,7 +168,6 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
   const ledgerLayer = stub(target.namespace, target.name).pipe(
     Layer.provideMerge(Reader.layer(place)),
   );
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the stub, the reader and the app's services build at once
   const context = Effect.runSync(
     Layer.buildWithScope(
       Layer.merge(ledgerLayer, options.services?.(env) ?? Layer.empty),
@@ -187,7 +186,6 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
 
   return {
     start: (call) =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
       Effect.runPromise(
         decodeStart(call).pipe(
           Effect.mapError(() => new Error("start: the call is not a start")),
@@ -196,9 +194,7 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
           Effect.flatMap((answer) => Effect.orDie(encodeAnswer(answer))),
         ),
       ),
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
     woken: (call) => Effect.runPromise(runner.woken(call)),
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
     alarm: () => Effect.runPromise(runner.alarm),
   };
 };
