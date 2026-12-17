@@ -53,8 +53,10 @@ export const base = defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     // Vitest's own reporters, then its JSON report. Vitest's own list is its console reporter (`minimal` when an agent
-    // runs it), and on GitHub Actions also `github-actions`: each failing test becomes an annotation that names it, and
-    // the job summary gets Vitest's table. Turbo passes GITHUB_* to every task. The JSON report goes to the package's
+    // runs it), and on GitHub Actions also `github-actions`: a failing test becomes an annotation that names it when its
+    // error's stack reaches the test file. A failure from inside an async fast-check property is not annotated yet (its
+    // name is in the failed job's log; https://github.com/kamp-us/tea-fabrika/issues/3720). The job summary gets
+    // Vitest's table. Turbo passes GITHUB_* to every task. The JSON report goes to the package's
     // `.turbo/test-report.json`, which turbo keeps with the test task. No run passes a reporter flag, so CI and an
     // agent box run the same `turbo run test` and share the remote cache: turbo hashes the arguments after `--`.
     reporters: [...configDefaults.reporters, "json"],

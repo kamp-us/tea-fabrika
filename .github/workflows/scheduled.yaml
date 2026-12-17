@@ -4,7 +4,9 @@ name: scheduled
 # plain tests their change reaches (check.yaml, turbo `--affected`); this runs everything, the integration and visual
 # tests included, at full depth. Every push to main starts it, and a daily catch-up. GitHub's concurrency group holds
 # one run per ref and at most one waiting, so landings close together test the newest head once the running one ends.
-# A red run is the record: its page and its annotations name the failing tests.
+# A red run is the record. Its page annotates a failing test by name when the error's stack reaches the test file; a
+# failure from inside an async fast-check property is not annotated yet, and its name is in the failed job's log
+# (https://github.com/kamp-us/tea-fabrika/issues/3720).
 #
 #   what           legs   how
 #   tests          2      `test` (every package's plain tests), `integration`; turbo runs each
@@ -41,9 +43,11 @@ env:
 
 jobs:
   # The plain and integration tests, in one matrix of two legs, so one `fail-fast` stops both: `test` runs every
-  # package's plain tests, `integration` every package's `test:integration`. Turbo runs each package's own script, nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is
-  # not installed here, as in check.yaml. A failing test prints Vitest's GitHub annotation, which names it on the run's
-  # page (the shared Vitest base keeps Vitest's own reporters).
+  # package's plain tests, `integration` every package's `test:integration`. Turbo runs each package's own script,
+  # nothing narrowed, at full depth. Today's version (`frozen/`) is its own workspace and is not installed here, as in
+  # check.yaml. The shared Vitest base keeps Vitest's own reporters, so a failing test whose error's stack reaches the
+  # test file prints an annotation that names it on the run's page. A failure from inside an async fast-check property
+  # prints none yet; its name is in the job's log (https://github.com/kamp-us/tea-fabrika/issues/3720).
   tests:
     runs-on: ubuntu-latest
     # A backstop past the test step's own limit (TURBO_RUN_TIMEOUT_MINUTES), which ends the step `failure`.
