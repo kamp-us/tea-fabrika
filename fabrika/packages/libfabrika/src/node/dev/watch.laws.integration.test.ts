@@ -525,7 +525,8 @@ describe("P15 slice 1: the watcher", () => {
                     } else if (move === "compiler") {
                       yield* fs.writeFileString(
                         path.join(home, "programs", short, "view.tsx"),
-                        'export function Bad() { "use no memo"; return <div />; }\nglobalThis.__p15View = Bad;\n',
+                        // A clock read in render is a Compiler finding, and "use no memo" hides none (ticket 3455).
+                        'export function Bad() { "use no memo"; return <div>{Date.now()}</div>; }\nglobalThis.__p15View = Bad;\n',
                       );
                       text += 'import "./view.tsx";\n';
                     }
