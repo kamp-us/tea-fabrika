@@ -12,13 +12,13 @@ its names are the "today's name" notes below.
 ### Tickets
 
 **Ticket**:
-One piece of work a person can see, with a title, a body and its criteria. Each fact about it is kept, and its status
-is worked out from those facts; nobody writes a status by hand.
-_Avoid_: issue (Code hosting's), task (Dispatch's), card, item, story
+One piece of work with a title, a body and its criteria. The project keeps the same **Ticket** and its history when
+the **Provider** changes.
+_Avoid_: issue (GitHub's), task (Dispatch's), card, item, story
 
 **Provider**:
-The code that connects Tracker to one place tickets live, such as GitHub's issues, our own ledger or a folder of
-Markdown files. It turns that place's words into these.
+A link between Tracker and a place where people see and change **Tickets**. The GitHub provider shows a **Ticket** as
+an issue and brings edits back for Tracker to check.
 _Avoid_: backend, adapter, store, source
 
 **File**:
@@ -28,8 +28,8 @@ _Avoid_: open, create, report, submit; `filed` (today's name, same word)
 ### Statuses
 
 **Status**:
-Where a ticket is: triage, backlog, todo, in progress, done, canceled or duplicate. It is worked out from the
-ticket's facts.
+Where a **Ticket** stands, one of triage, backlog, todo, in progress, done, canceled or duplicate.
+Tracker works it out from the facts on the **Ticket**, so nobody sets it by hand.
 _Avoid_: state, stage, column, step; `State` with `open` and `closed` (today's name)
 
 **Triage**:
@@ -54,8 +54,8 @@ The status of an accepted ticket parked for later. No agent takes work from it.
 _Avoid_: icebox, someday, later
 
 **Todo**:
-The status of an accepted ticket that nobody has started. An agent takes work from todo, and only a ticket that is
-not blocked.
+The **Status** of an accepted **Ticket** that nobody has started. An agent looking for a new **Ticket** takes
+only one in todo with nothing blocking it.
 _Avoid_: ready, ready for agent, open, unstarted; `ready-for-agent` (today's label)
 
 **In progress**:
@@ -91,7 +91,7 @@ _Avoid_: later, defer, postpone, park; `later` (today's name)
 ### Who is on it
 
 **Assignee**:
-The one person or agent on a ticket now. A ticket has at most one; with none it has no assignee.
+The one person or agent responsible for a **Ticket**, if anyone. Assignment alone never reserves the **Ticket** for a run.
 _Avoid_: owner, claimant, holder, worker, hands (Dispatch's)
 
 **Assign**:
@@ -170,7 +170,7 @@ Free text a person adds to a pick.
 _Avoid_: comment, reason, message (Program's)
 
 **Settled**:
-A question with a pick. The first pick settles it, from the tracker's window or from chat; later picks change nothing.
+A **Question** with an accepted **Pick**. The first valid **Pick** settles it everywhere, and later picks change nothing.
 _Avoid_: answered, resolved, closed; `Answered` and `answered` (today's names)
 
 **Withdrawn**:
