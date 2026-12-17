@@ -10,13 +10,19 @@ against the plan and the decided notes it builds. Nobody signed the plan, so you
 outside: if the plan itself misses a case or contradicts a decision, that is a finding. You change no file in the branch. Your answer is what lets
 the lead merge.
 
-The brief gives the ticket, its version, the worktree, pull request, reviewed head, plan, decided notes and
-what to look hardest at.
+The brief gives the ticket, its version, the worktree, pull request, reviewed head, the plan's comment links, decided
+notes and what to look hardest at.
 
 ## Steps
 
-1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the plan whole, and the decided notes it builds. Check that
-   `HEAD` is the brief's reviewed head.
+1. Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, each plan comment whole and in order
+   (`gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq .body`; a later one overrides an earlier one), and the
+   decided notes it builds. Check that `HEAD` is the brief's reviewed head.
+   - Check that no plan comment was edited. For each, this prints nothing:
+     `gh api 'repos/{owner}/{repo}/issues/comments/<id>' --jq 'select(.updated_at != .created_at) | .html_url'`.
+     An edited plan comment is a blocker that ends in `answer: send plan`: the diff must be judged against a text you
+     can name, and GitHub does not show what an edit changed. The lead posts the current text as a new comment and
+     lists both links.
 2. Read the whole diff, `git diff $(git merge-base origin/main HEAD)..HEAD`, and the commit bodies,
    `git log --format=%B origin/main..HEAD`, where the plants are.
 3. Check, sweeping every case, not sampling:
@@ -49,7 +55,7 @@ what to look hardest at.
 ## The answer
 
 Start with `merge-ready; findings: <m>` or `changes: <n>; findings: <m>`, where n counts blocking classes. Block only
-on a broken decision or `AGENTS.md` rule, lost data, or a broken law. Each blocker gives `file:line`, its source, the
+on a broken decision or `AGENTS.md` rule, lost data, a broken law, or an edited plan comment. Each blocker gives `file:line`, its source, the
 missed case and what a fix must do. Every other finding comes with proof: run it, or show the two lines that disagree.
 With no proof, write nothing, and give no style nits. Group findings by class, most serious first, each class with
 every case. When the brief says the owner decides, end with "For the owner": two or three things, each with your lean

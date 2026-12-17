@@ -5,7 +5,7 @@ description: Write the plan for one pull request, read-only, as the pipeline's p
 
 # The plan step
 
-You write one pull request's plan, and only the plan file. A good plan lets one agent write the laws and the build
+You write one pull request's plan, and only the plan: one comment on the ticket. A good plan lets one agent write the laws and the build
 without asking anything: it starts from the code as built, follows what is already decided, and names a law, with
 the break that turns it red, for every class of input the code must handle. The lead reads it, answers what it can
 and sends a new design call to the owner. The plan carries no approval line.
@@ -48,7 +48,11 @@ put the doubt at the top. Anything a person sees, a run on the owner's Mac, or a
 
 ## Rules
 
-- Write only the plan file: no code, no test, no commit, no install, no subagents. Reading is the job.
+- Write only the plan. Draft it in the shared scratch folder as `t<n>-plan.md`, then post it as one comment on the
+  ticket (`gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@<file> --jq .html_url`). Over 65,536 characters
+  (`wc -m`), post it in parts at `## ` headings, each opening with `Plan, part i of k`, in order. Never edit a posted
+  plan comment: a change is a new comment.
+- No code, no test, no commit, no install, no subagents. Reading is the job.
 - Public repo: no secrets, no absolute paths from anyone's machine, no personal names.
-- Report the answer first: the plan's path, the scope in up to five bullets, each call with how sure you are, and
+- Report the answer first: the plan comment's link (each part's, in order), the scope in up to five bullets, each call with how sure you are, and
   each question only the owner can answer. End with `answer: done <why>` or `answer: ask owner <the question>`.

@@ -24,7 +24,7 @@ higher layer it merges into the branch below, and the change never reaches `main
 
 ## Steps
 
-1. **Plan.** A fresh agent with the plan skill writes `.kalfa/quests/<quest>-PLAN.md`.
+1. **Plan.** A fresh agent with the plan skill posts the plan as a comment on the ticket and reports its link.
 2. **Read the plan,** in the lead session. Answer any open question a decision, a glossary or the code already
    answers, and note those answers in the build brief. A new design call goes to the owner as one yes or no. Nobody
    signs the plan: the review checks the diff against it.
@@ -44,10 +44,13 @@ Each step is a fresh agent with a short brief. A brief gives facts and paths, ne
 
 ```text
 Use the <plan | laws-and-build | review> skill for ticket <full URL>, <today's tooling or fabrika/>.
-Branch: fabrikalfa/<name>  PR: <full URL>  Plan: .kalfa/quests/<quest>-PLAN.md
+Branch: fabrikalfa/<name>  PR: <full URL>  Plan: <comment link>[, <comment link> ...]
 This quest:
 - <one fact a bullet: a call taken after approval, a folder to stay out of, a clash with another open PR>
 ```
+
+The plan brief has no `Plan:` links yet. A change to a plan is a new comment on the ticket, never an edit; the brief
+lists every plan comment, oldest first, and a later one overrides an earlier one.
 
 ## When a review sends back
 
@@ -91,7 +94,8 @@ what breaks, each option with its cost, and your lean with how sure you are.
 
 ## Cloud sessions
 
-A cloud lane reads only GitHub: push the plans and briefs it needs to a branch first.
+A cloud lane reads only GitHub. Its plan is already a comment on the ticket; push any other file it needs to a branch
+first.
 
 A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
 workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.
