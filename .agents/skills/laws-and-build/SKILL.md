@@ -11,7 +11,7 @@ and the build turns them green without bending them.
 
 The brief gives the ticket, its version (`fabrika/` or today's), the worktree, branch, pull request and plan.
 Read `AGENTS.md`, `fabrika/AGENTS.md` for `fabrika/` work, the plan whole (an amendment overrides the body), and the code it
-points to. Open the neighbors of each file you write and the pattern docs `kalfa records patterns` lists for that
+points to. Open the neighbors of each file you write and the pattern docs `pnpm kalfa records patterns` lists for that
 code, so your code reads like theirs. Read `node_modules/effect/AGENTS.md` before you write Effect code.
 
 ## Laws

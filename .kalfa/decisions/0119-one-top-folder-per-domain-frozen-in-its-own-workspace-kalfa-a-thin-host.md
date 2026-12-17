@@ -27,8 +27,9 @@ frozen/         today's version: apps/ packages/ programs/ adapters/ bin/ fixtur
   installed copy when a global one runs. `Subcommand` is the steady contract: a breaking change to it is a major version.
 - Records is a package that adds the `records` command to kalfa. It is not one of kalfa's six core pieces
   (0116). It sat in `fabrikalfa/` for a time and is back in `kalfa/records/` since decision 0120: any repo can use it.
-- The root `package.json` holds only external tools. It installs published `@kalfa/cli` and the records package from
-  npm, so `kalfa records search` works anywhere and the root stays out of turbo's hash.
+- The root `package.json` holds only external tools, so the root stays out of turbo's hash. It names no kalfa package,
+  not even a published one (spec [3649](https://github.com/kamp-us/tea-fabrika/issues/3649)): `pnpm kalfa` runs the
+  copy `fabrikalfa/app` names as `workspace:*`, so the branch's own records code answers.
 
 ## Considered Options
 
