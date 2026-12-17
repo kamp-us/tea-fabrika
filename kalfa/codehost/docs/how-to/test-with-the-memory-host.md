@@ -143,6 +143,6 @@ read fails. Use it in a test that waits for a change. It runs only on the memory
 
 ## Keep it out of product code
 
-The memory host's controls change the host at will, so it belongs only in tests. The package's source repository holds
-that line with lint: an oxlint `no-restricted-imports` rule refuses `@kalfa/codehost/memory` outside test files, test
-support files, `*Test.ts` files and fixtures. Add the same rule to your own lint config if you want the same line.
+The memory host's controls change the host at will, so it belongs only in tests. To hold that line with lint, add an
+oxlint `no-restricted-imports` rule that refuses `@kalfa/codehost/memory` outside test files, test support files,
+`*Test.ts` files and fixtures.
