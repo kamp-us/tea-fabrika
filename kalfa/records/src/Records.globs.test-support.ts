@@ -13,7 +13,7 @@ const words = (minLength: number, maxLength: number) =>
   Arbitrary.array(pick(WORDS), { minLength, maxLength });
 
 /** A TOML array of basic strings: JSON's escapes are TOML's. */
-export const tomlList = (items: ReadonlyArray<string>) =>
+const tomlList = (items: ReadonlyArray<string>) =>
   `[${items.map((item) => JSON.stringify(item)).join(", ")}]`;
 
 /** A globs kind as a settings file writes it: `files` and no `path`. */
@@ -32,9 +32,9 @@ export const globsKind = (
 // ---- (a) kind blocks
 
 /** (a) Which of `path` and `files` a kind block writes. */
-export const KEY_SETS = ["path only", "files only", "both", "neither"] as const;
+const KEY_SETS = ["path only", "files only", "both", "neither"] as const;
 
-export type KeySet = (typeof KEY_SETS)[number];
+type KeySet = (typeof KEY_SETS)[number];
 
 /** (a) One kind block: a name, a prompt and one of the four key sets, each passing every other check. */
 export const keyedKind = Arbitrary.all({
@@ -118,7 +118,7 @@ export const brokenGlob = (fault: (typeof GLOB_FAULTS)[number], good: string, at
 // ---- (c) disks
 
 /** (c) Folder names a `.gitignore` may name, never one of `WORDS`, so a drawn folder is ignored only when meant. */
-export const IGNORED_WORDS = ["cache", "build", "tmp"] as const;
+const IGNORED_WORDS = ["cache", "build", "tmp"] as const;
 
 /** (c) Where a file sits: in plain folders, or under a folder the walk skips when the `.gitignore` names it. */
 const UNDER = ["plain", "plain", "node_modules", "worktree", ".git", "ignored"] as const;
@@ -160,7 +160,7 @@ export const drawnIgnore = Arbitrary.schema(
   ),
 );
 
-export type Ignore = Option.Option<{
+type Ignore = Option.Option<{
   readonly nodeModules: boolean;
   readonly worktrees: boolean;
   readonly words: ReadonlyArray<(typeof IGNORED_WORDS)[number]>;
@@ -225,7 +225,7 @@ export const distinctPaths = (paths: ReadonlyArray<string>): ReadonlyArray<strin
 // ---- (d) nested files
 
 /** (d) A package folder name, never one of `WORDS`, so a drawn folder outside it is never inside it. */
-export const PACKAGES = ["pkg", "lib", "app"] as const;
+const PACKAGES = ["pkg", "lib", "app"] as const;
 
 /** (d) Files named `NOTE.md`, inside the package or outside it, some in the folder the package's `!` glob names. */
 export const nestedDraw = Arbitrary.all({
