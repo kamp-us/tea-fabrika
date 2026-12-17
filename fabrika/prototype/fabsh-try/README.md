@@ -32,10 +32,11 @@ word at the prompt:
   (ruled 2026-12-16).
 - `fold off|on`: `off` is the start. Ruled by the owner on 2026-12-16: in the first run every step of a flow prints as
   its own row, and nothing is folded. `on` is the older way, kept to compare.
-- `pick top|cycle`: what Tab does on an empty line. `top` is the start and the ruled way: Tab fills the answer to the
-  top waiting question. `cycle` is an idea being tried, not ruled: each Tab fills the next waiting question's answer
-  and lights its row, Shift+Tab goes back, past either end is the empty line again, Escape clears, and Enter sends
-  what is in the line. A hand-typed answer lights its row too. When more wait than have a row, the rows slide.
+- `pick cycle|top`: what Tab does on an empty line. `cycle` is the start. Ruled by the owner on 2026-12-16: each Tab
+  fills the next waiting question's answer and lights its row, Shift+Tab goes back, past either end is the empty line
+  again, Escape clears, and Enter sends what is in the line. A hand-typed answer lights its row too. When more wait
+  than have a row, the rows slide. `top` is the older way, kept to compare: Tab fills the answer to the top waiting
+  question, and a second Tab does nothing.
 - `busy` and `questions N`: `busy` makes new flows stop at a question for the person until five wait. At most three
   waiting questions get a row above the prompt, oldest first, and the last row counts the rest (ruled 2026-12-16).
   `questions N` changes the three.

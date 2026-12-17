@@ -18,7 +18,7 @@
 // A capital is not a switch (ruled 2026-12-16): Tab forgives it and writes the real name. Enter is exact, so @Scout is
 // refused with one guess.
 // Run: node fabsh-try.mjs [live|lines] [--fast] [--ids] [--stop=N] [--color=off|state|names|accents|all|rich|tokens|tokens-light|family|family-light]
-//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N] [--fold=off|on] [--pick=top|cycle] [--two]
+//        [--list=below|over|row|inline] [--open=tab|at|all] [--guess=room|own|off] [--busy] [--questions=N] [--fold=off|on] [--pick=cycle|top] [--two]
 const out = process.stdout, inp = process.stdin;
 const args = process.argv.slice(2);
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
@@ -33,10 +33,11 @@ let busy = args.includes("--busy"), maxq = Number(opt("questions", 3));   // bus
 // way, where a flow's steps fold into its newest row.
 const FOLDS = ["off", "on"];
 let fold = opt("fold", "off") === "on";
-// pick: what Tab does on an empty line. top (ruled): it fills the answer to the top waiting question. cycle (an idea
-// being tried, not ruled): each Tab fills the next waiting question's answer, Shift+Tab goes back, Enter sends the line.
-const PICKS = ["top", "cycle"];
-let pick = opt("pick", "top");
+// pick: what Tab does on an empty line. cycle is the start (ruled 2026-12-16): each Tab fills the next waiting
+// question's answer and lights its row, Shift+Tab goes back, Enter sends the line. top is the older way: Tab fills
+// the answer to the top waiting question and a second Tab does nothing.
+const PICKS = ["cycle", "top"];
+let pick = opt("pick", "cycle");
 if (!inp.isTTY || !out.isTTY) { console.error("fabsh-try needs a terminal"); process.exit(1); }
 
 const sgr = (c, s) => `\x1b[${c}m${s}\x1b[0m`;
