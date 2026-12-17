@@ -1,14 +1,13 @@
 // The root's Vitest config. Each workspace package runs its own tests with its own config (its `test` script, turbo's
 // `test` task); the root lists them as projects, so `vitest run <path>` from here runs any test with its package's
 // settings. Today's frozen version has its own workspace and Vitest config (`frozen/`, 0119), and this one never reads
-// it. Stryker reads this config without its projects (the mutation skill's run.sh), with the test files it names.
+// it.
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { base } from "./kalfa/quality/src/vitest/index.ts";
 
 // The base's reporters are a package run's; a run from here prints to the console alone, as Vitest's default. Its
-// changed-tests setting is a package run's too: a hand run from here runs every file it is given, and Stryker reads this
-// config.
+// changed-tests setting is a package run's too: a hand run from here runs every file it is given.
 const {
   reporters: _reporters,
   outputFile: _outputFile,
@@ -21,16 +20,8 @@ export default defineConfig({
   test: {
     ...shared,
     // `fixtures/` holds toy repos whose tests are their subject, not this repo's tests. `frozen/` is its own workspace.
-    // `.claude/skills` links to `.agents/skills`. `.stryker-tmp/` is Stryker's backup copy of the files it mutates in
-    // place.
-    exclude: [
-      ...configDefaults.exclude,
-      "**/fixtures/**",
-      "**/dist/**",
-      "frozen/**",
-      ".claude/**",
-      ".stryker-tmp/**",
-    ],
+    // `.claude/skills` links to `.agents/skills`.
+    exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", "frozen/**", ".claude/**"],
     projects: [
       "{kalfa,fabrika/packages,fabrika/programs,fabrika/apps}/*/vitest.config.ts",
       "fabrikalfa/*/vitest.config.ts",
