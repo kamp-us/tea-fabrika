@@ -20,7 +20,7 @@ The makers' reading, one question per file:
 and [completion at a prompt](https://github.com/kamp-us/tea-fabrika/blob/af78eb1d94329f7b6194588be7779306179df21d/.kalfa/research/fabsh-completion.md).
 
 ```text
-the room land-7 on ada's screen, from the terminal try (some rows left out; the run is made up)
+the room land-7 on ada's screen, from the terminal try (some rows left out; the flows are made up)
 01:10  ada      >  land --ticket 7 --builder @forge --reviewer @scout as t7
 01:44  t7       ·  ci: failed footer.spec.ts:41, back to builder
 01:52  t7       ·  ci: running, try 2
@@ -39,7 +39,7 @@ the room land-7 on ada's screen, from the terminal try (some rows left out; the 
 land-7>
 ```
 
-Ada and noor are people. scout and forge are agents. t7, t8 and t9 are flows, each a ticket's run. Two questions wait
+Ada and noor are people. scout and forge are agents. t7, t8 and t9 are flows, one for each ticket. Two questions wait
 on ada in the rows above her prompt. Tab on the empty prompt fills `@t7 fix`, the answer to the top one, and a second
 Tab fills `@t8 raise`.
 
@@ -260,7 +260,7 @@ Tab fills `@t8 raise`.
 - **Why:** Erlang: "a Pid of a terminated process may be reused as a Pid for a new process after a while."
   ([the shared room](https://github.com/kamp-us/tea-fabrika/blob/7f34c35b8f6b2aff655eb95af34a490792b4ee50/.kalfa/research/fabsh-screen-makers.md)).
 - **Example:** the case that breaks it: the try's `ps` prints `@t7` and its newest step, with no id, no life and no
-  starter. When t7 ends and a new run takes the name `t7`, the two runs print the same row
+  starter. When t7 ends and a new flow takes the name `t7`, the two flows print the same row
   ([0140](../../decisions/0140-a-process-is-its-id-saved-state-and-sends-follow-it-and-a-name-is-only-a-label.md)).
 - **Linear:** No Linear answer: Linear lists no processes. Its agent session has one of six state words.
 - **Elm or OTP:** Erlang's observer lists each process's Pid, a description, reductions, memory and MsgQ, with no

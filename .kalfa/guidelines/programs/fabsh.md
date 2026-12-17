@@ -55,7 +55,7 @@ review   input  check { head }    events  approved { head }, changes { head, not
 deliver  input  ready { head }    events  landed { head }, failed { why }, replaced { head }, withdrawn { account }
 ```
 
-That is 12 events and 12 edges, one each. Sources: [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [0148](../../decisions/0148-a-run-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md),
+That is 12 events and 12 edges, one each. Sources: [0132](../../decisions/0132-a-flow-is-data-steps-and-edges-with-no-if-while-or-for.md), [0148](../../decisions/0148-a-flow-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md),
 [What is CI as a program over @kalfa/ci, and what does green mean for a run?](https://github.com/kamp-us/tea-fabrika/issues/3513#issuecomment-7725182435),
 [What is Delivery's interface as a program, with GitHub's merge queue as its first backend?](https://github.com/kamp-us/tea-fabrika/issues/3514#issuecomment-7726180681)
 and
@@ -165,8 +165,8 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
 - A script names its own args on an `args` line and borrows each type from a program's declared arg:
   `args --ticket build.ticket`. It names the inputs it takes, and where each one goes inside, on an `inputs` line:
   `inputs fix builder.fix`. So a script has the parts a program has: args, inputs and events ([0125](../../decisions/0125-a-name-started-in-a-room-is-open-and-what-a-script-started-is-closed.md)).
-- A run names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
-  room for that person ([0148](../../decisions/0148-a-run-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md)).
+- A flow names two agents, one to build and one to review, and `review` refuses an agent that already builds in that
+  room for that person ([0148](../../decisions/0148-a-flow-names-two-agents-one-to-build-and-one-to-review-and-review-refuses-the-builder.md)).
 
 ### Edges, caps and the worst case
 
@@ -243,6 +243,6 @@ any other word      a program to start    the room's flow   build --ticket 7 --b
   checker error.
 - How a person joins or forks a room from a line is not designed.
 - With no `$( )`, a value sent by hand is copied off the screen. The first run will tell whether that hurts.
-- Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a rerun and reaches the
-  new run.
+- Whether a name that is free at once needs a guard: someone types `@t7 fix` a minute after a fresh start and reaches
+  the new flow.
 - Not ruled: whether a name must match exactly, and which names are kept back.

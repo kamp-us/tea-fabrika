@@ -19,7 +19,7 @@ deletes them with it (0102).
 - A stop while waiting leaves nothing on GitHub. A stop while queued takes the change out.
 - A kill during the minutes a change spends in GitHub's queue can still land it in the first run.
 - GitHub checks its own rules again when the step adds a change, and refuses if they are not met.
-- Sessions keep landing their own pull requests with auto-merge (0095). Only the run's step works this way.
+- Sessions keep landing their own pull requests with auto-merge (0095). Only a flow's step works this way.
 - GitHub's docs do not say that the queue lands the exact commit its checks ran on, which is 0060's point. We rely on
   the queue as today (0095) until land.
 - Nothing here is built or run.

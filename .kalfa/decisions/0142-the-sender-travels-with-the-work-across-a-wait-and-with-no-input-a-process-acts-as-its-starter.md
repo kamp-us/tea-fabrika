@@ -7,7 +7,7 @@ only delivers a fact, and a wait that changed the sender would wash it away.
 
 ## Considered Options
 
-- The answer comes back as the system: not taken. Every wait would wash the sender away, and an agent could start a run
+- The answer comes back as the system: not taken. Every wait would wash the sender away, and an agent could start a flow
   and get past its own person's limits.
 - With no input behind an act there is no sender, so nothing fires: not taken, because then a process can do nothing on
   its own.
@@ -33,7 +33,7 @@ only delivers a fact, and a wait that changed the sender would wash it away.
   ```
 
 - The cost of the first rule: the kernel has to keep the sender with the waiting work. If the asker is removed from the
-  project during the wait, the run stops at the next step until someone sends it on as themselves.
+  project during the wait, the flow stops at the next step until someone sends it on as themselves.
 - The cost of the second rule: a process is power left running. It is checked each time, so removing the person cuts it
   off. The kernel has to save who started each process.
 - Checked on the makers' own pages: Linux's credentials(7) page says a child process created by `fork` inherits copies

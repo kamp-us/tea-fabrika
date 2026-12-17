@@ -8,7 +8,7 @@ edited file. The repo's research already found that a pull request can drop its 
 
 ## Considered Options
 
-- Review as the only guard: not taken. In the ticket's run the reviewer is an agent, so the same planted line could
+- Review as the only guard: not taken. In a ticket's flow the reviewer is an agent, so the same planted line could
   mislead it too.
 
 ## Consequences

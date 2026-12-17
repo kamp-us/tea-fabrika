@@ -13,7 +13,7 @@ gone (0140), and the whole app would put the bot's power within reach of a bug i
 - The app as a whole as the subject, as the planned line with `app:fabrikalfa` as the pusher had it: not taken. A bug in
   any process, or text that fools an agent inside one, would reach the bot's power.
 - A process nobody started sends as the app, and the app passes every check: not taken. One bug in any such process
-  would let outside text steer a run with full power.
+  would let outside text steer a flow with full power.
 
 ## Consequences
 
@@ -32,7 +32,7 @@ gone (0140), and the whole app would put the bot's power within reach of a bug i
 
 - The cost of a line per program: one line per program per power, and more code than today, which knows only the app as
   a whole.
-- The cost for a process nobody started: every power it needs is a line someone writes, and a missing one stops the run
+- The cost for a process nobody started: every power it needs is a line someone writes, and a missing one stops the flow
   with a refusal. A person, or a flow someone started, has to act on what such a process reports.
 - This names the asker that [How does a fabrikalfa program push a commit as the GitHub
   bot?](https://github.com/kamp-us/tea-fabrika/issues/3481#issuecomment-7473966737) left open, and replaces its planned
