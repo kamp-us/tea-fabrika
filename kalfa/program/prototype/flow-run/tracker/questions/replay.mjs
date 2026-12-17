@@ -23,8 +23,8 @@ const match = declare("match", {
 const programs = { ...declarations, match };
 function read(name, args) {
   const text = readFileSync(new URL(name + ".fab", import.meta.url), "utf8");
-  // Translate only for the older parser. It wants quotes around paths and no @ in an inputs declaration.
-  const script = parse(text.replace(/^from (\S+) use /gm, 'from "$1" use ').replace(/^inputs (\w+) @/gm, "inputs $1 "));
+  // Only the old parser wants quotes around paths.
+  const script = parse(text.replace(/^from (\S+) use /gm, 'from "$1" use '));
   const used = script.uses.flatMap((x) => x.names);
   const data = resolve(script, args, programs);
   console.log(

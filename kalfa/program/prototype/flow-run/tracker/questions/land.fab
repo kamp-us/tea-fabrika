@@ -5,8 +5,7 @@ args --ticket build.ticket
      --builder build.by
      --reviewer review.by
 
-// The exact spelling of inputs is still open.
-inputs fix @builder.fix
+inputs fix builder.fix
 
 build --ticket $ticket --by $builder as builder
 ci as ci

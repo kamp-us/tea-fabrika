@@ -5,8 +5,7 @@ from /packs/fabrikalfa use close
 args --ticket close.ticket
      --judge match.judge
 
-// The exact spelling of inputs is still open.
-inputs pick @sky.pick
+inputs pick sky.pick
 
 camera --roof west as west
 camera --roof east as east

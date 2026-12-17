@@ -22,7 +22,9 @@ meteor --ticket 42 --judge @noor as night
 The lines in the table show the short form for one open question. An answer has to identify the exact question.
 The program name, step name and input are separate. Both scripts start `close` as `closer`. The merge and the
 print receipt each give their own reason to call `@closer.close`. The public names and the exact spelling of
-`inputs` are proposals. [The folder tree ruling](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)
+`inputs` are proposals. Both drafts follow [the fabsh language page](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/guidelines/programs/fabsh.md)
+for imports and inputs. The page's example ends at a merge. This draft also tries closing the ticket.
+[The folder tree ruling](https://github.com/kamp-us/tea-fabrika/issues/3571#issuecomment-7691006706)
 puts imports on their own lines. [Decision 0150](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0150-a-name-carries-at-wherever-it-is-used-and-is-bare-only-where-it-is-made.md)
 marks an existing actor with `@`.
 
@@ -30,7 +32,7 @@ marks an existing actor with `@`.
 
 From this folder, run `node replay.mjs` after installing the workspace dependencies. The two parts are independent.
 
-1. The earlier checker accepted both sets of imports and edges after adapting the paths and input spelling for
+1. The earlier checker accepted both sets of imports and edges after quoting the paths for
    its parser. The old runner matches answers by the destination step. It settled the question in land, where the
    capped arrow remembers the builder. In meteor the direct question has no destination. Both picks reached the
    same step and the question stayed open. The [prototype decision](https://github.com/kamp-us/tea-fabrika/issues/3573#issuecomment-7691007060)
@@ -38,6 +40,21 @@ From this folder, run `node replay.mjs` after installing the workspace dependenc
 2. Two simulated replies raced on the real memory Ledger. Each tried to append at the revision where the same
    question opened. We tried each order. One pick was saved each time. A late reply to q42 left q43 open.
    An exact retry returned the first placement. A changed pick under the same id was refused.
+
+## A close that comes back after a reopen
+
+Run `node reopen.mjs` here. This separate check uses the SQLite Ledger and a scratch file that the program removes.
+It closes and opens the database between the first close and a simulated reopen. There is no GitHub request or
+Tracker implementation. The entries stand in for decisions that passed the project's checks.
+
+1. The first close gets revision 2, but its caller loses the reply. A reopen gets revision 3.
+2. Repeating the original close returns revision 2. The ticket's latest entry is still the reopen.
+3. A new id with the old revision fails. The old id with a different commit fails too.
+4. Giving that old work a new id **and** the latest revision records a new close at revision 4.
+   The Ledger sees a fresh write. Only Tracker knows the work belonged to the earlier opening.
+
+This shows why a receipt for an earlier close cannot tell the caller if the ticket is closed now. It cannot tell
+whether an edit on GitHub happened before or after the change on the Ledger.
 
 ## Limits
 
